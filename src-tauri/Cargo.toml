@@ -48,6 +48,8 @@ tauri-plugin-dialog = "2"
 # platform install; `src/update` only decides where it looks.
 tauri-plugin-updater = "2"
 semver = "1"
+# APK signatures are minisign, the same format the desktop updater verifies.
+minisign-verify = "0.2"
 thiserror.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 

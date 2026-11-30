@@ -17,9 +17,10 @@ export function UpdateProvider(props: ParentProps) {
   const update = useSettingsUpdate();
 
   onMount(() => {
-    // Only the desktop shell can install an update; a phone updates through
-    // the store. A failed check at launch stays silent on purpose - the user
-    // did not ask for it, and a toast about being offline is noise.
+    // Both platforms install updates: the desktop through the updater plugin,
+    // Android through the system installer once the APK is verified.
+    // A failed check at launch stays silent on purpose - the user did not ask
+    // for it, and a toast about being offline is noise.
     if (!engine.desktop) return;
     void update.check({ background: true }).then((found) => {
       if (!found) return;

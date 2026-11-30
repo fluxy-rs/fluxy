@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { commands, type IpcError } from "../bindings";
 
@@ -18,6 +19,22 @@ export type UpdateProgress = {
 
 const GITCODE_RELEASES = "https://gitcode.com/fluxy-rs/fluxy-releases/releases";
 const GITHUB_RELEASES = "https://github.com/fluxy-rs/fluxy/releases";
+
+/**
+ * Does this WebView need the legacy APK?
+ *
+ * The release ships two Android builds: the normal one, and one whose
+ * stylesheet was rewritten for engines that never update (the car head unit
+ * runs Chrome 95). Individual `translate` arrived in Chrome 104, and it is the
+ * property the centring relies on, so its absence is the test.
+ */
+export function needsLegacyStylesheet(): boolean {
+  try {
+    return !CSS.supports("translate", "0 0");
+  } catch {
+    return false;
+  }
+}
 
 /** The browser's zone, or null when the environment refuses to report one. */
 export function currentTimeZone(): string | null {
@@ -59,7 +76,7 @@ function unwrap<T>(result: { status: "ok"; data: T } | { status: "error"; error:
  * link uses.
  */
 export async function checkUpdate(): Promise<UpdateInfo | null> {
-  return unwrap(await commands.checkUpdate(currentTimeZone()));
+  return unwrap(await commands.checkUpdate(currentTimeZone(), needsLegacyStylesheet()));
 }
 
 /**
@@ -69,13 +86,23 @@ export async function checkUpdate(): Promise<UpdateInfo | null> {
  * update finished would update a bar that no longer exists, and it has to be
  * removed even when the install fails.
  */
+/**
+ * Download and install, forwarding progress events until the command settles.
+ *
+ * On Android the backend returns the APK it verified; the system installer is
+ * the only thing allowed to replace a package, so the file is opened through
+ * the mobile plugin, which already knows how to hand an APK to it.
+ */
 export async function installUpdate(onProgress: (progress: UpdateProgress) => void): Promise<void> {
   let unlisten: UnlistenFn | undefined;
   try {
     unlisten = await listen<UpdateProgress>("update-progress", (event) =>
       onProgress(event.payload),
     );
-    unwrap(await commands.installUpdate());
+    const apk = unwrap(await commands.installUpdate());
+    if (apk) {
+      await invoke("plugin:fluxy-mobile|openFile", { path: apk });
+    }
   } finally {
     unlisten?.();
   }
