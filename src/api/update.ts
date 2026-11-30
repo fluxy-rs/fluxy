@@ -16,7 +16,7 @@ export type UpdateProgress = {
   percent: number | null;
 };
 
-const GITCODE_RELEASES = "https://gitcode.com/fluxy-rs/fluxy/releases";
+const GITCODE_RELEASES = "https://gitcode.com/fluxy-rs/fluxy-releases/releases";
 const GITHUB_RELEASES = "https://github.com/fluxy-rs/fluxy/releases";
 
 /** The browser's zone, or null when the environment refuses to report one. */

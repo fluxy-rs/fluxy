@@ -20,7 +20,7 @@ vi.mock("../bindings", () => ({
   },
 }));
 
-const GITCODE = "https://gitcode.com/fluxy-rs/fluxy/releases";
+const GITCODE = "https://gitcode.com/fluxy-rs/fluxy-releases/releases";
 const GITHUB = "https://github.com/fluxy-rs/fluxy/releases";
 
 const listenMock = vi.mocked(listen);

@@ -52,8 +52,11 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -uo pipefail
-          API='https://api.gitcode.com/api/v5/repos/fluxy-rs/fluxy'
-          MIRROR="https://gitcode.com/fluxy-rs/fluxy/releases/download/$TAG"
+          # A plain repository, not the source mirror: a GitCode image repository
+          # refuses releases ("this operation is not allowed because the repository
+          # is an image repository"), so assets live beside it.
+          API='https://api.gitcode.com/api/v5/repos/fluxy-rs/fluxy-releases'
+          MIRROR="https://gitcode.com/fluxy-rs/fluxy-releases/releases/download/$TAG"
           case "$TAG" in *-*) STATUS=pre ;; *) STATUS=latest ;; esac
           failures=0
 
