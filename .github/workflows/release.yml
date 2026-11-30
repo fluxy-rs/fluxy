@@ -244,12 +244,12 @@ jobs:
           gh release upload "$TAG" "$artifact" --clobber
           name=$(basename "$artifact")
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$name"
-          jq -n --arg v "${TAG#v}" --arg p "$platform" --arg s "$(cat "$sig")" --arg u "$url" '{version: $v, platforms: {($p): {signature: $s, url: $u}}}' > updater-entry.json
-          cat updater-entry.json
+          jq -n --arg v "${TAG#v}" --arg p "$platform" --arg s "$(cat "$sig")" --arg u "$url" '{version: $v, platforms: {($p): {signature: $s, url: $u}}}' > "updater-entry-$platform.json"
+          cat "updater-entry-$platform.json"
       - uses: actions/upload-artifact@v4
         with:
           name: updater-entry-${{ matrix.os }}
-          path: updater-entry.json
+          path: updater-entry-*.json
           if-no-files-found: ignore
 
   android:
@@ -383,7 +383,7 @@ jobs:
           jq -s 'reduce .[] as $e ({}; {version: $e.version, platforms: ((.platforms // {}) + $e.platforms)})' \
             "${entries[@]}" > latest.json
           cat latest.json
-          gh release upload "$TAG" latest.json --clobber
+          gh release upload "$TAG" latest.json --clobber -R "$GITHUB_REPOSITORY"
 
   publish-gitcode:
     name: Mirror assets to GitCode
