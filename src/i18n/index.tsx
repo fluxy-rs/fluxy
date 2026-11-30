@@ -622,6 +622,8 @@ const zh: Messages = {
   "settings.update.manual": "到发布页手动下载",
   "settings.update.releasePage": "查看发布页",
   "settings.update.releaseFailed": "无法打开发布页：{message}",
+  "settings.update.foundToast": "发现新版本 {version}，可以更新了。",
+  "settings.update.availableTitle": "有新版本 {version}，点击更新",
   "error.title": "引擎没有响应",
   "error.body": "应用没有拿到本机引擎的状态。请确认桌面壳已经启动，然后重试。",
   "error.desktopTitle": "这是桌面应用",
@@ -1314,6 +1316,8 @@ const en: Messages = {
   "settings.update.manual": "Download from the release page",
   "settings.update.releasePage": "View the release page",
   "settings.update.releaseFailed": "Could not open the release page: {message}",
+  "settings.update.foundToast": "Version {version} is available.",
+  "settings.update.availableTitle": "Version {version} is ready — click to update",
   "error.title": "Engine is not responding",
   "error.body":
     "The app could not read the local engine. Confirm the desktop shell is running, then try again.",

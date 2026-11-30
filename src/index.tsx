@@ -5,6 +5,7 @@ import { HashRouter, Navigate, Route } from "@solidjs/router";
 import { AppShell } from "./components/AppShell";
 import { I18nProvider } from "./i18n";
 import { EngineProvider } from "./state/engine";
+import { UpdateProvider } from "./state/update";
 import { ThemeProvider } from "./theme";
 import { ClipboardPage } from "./pages/ClipboardPage";
 import { HelpPage } from "./pages/HelpPage";
@@ -60,18 +61,20 @@ render(
     <ThemeProvider>
       <I18nProvider>
         <EngineProvider>
-          <HashRouter root={AppShell}>
-            <Route path="/" component={HomeRedirect} />
-            <Route path="/devices" component={RootPage} />
-            <Route path="/devices/:deviceId" component={DeviceDetail} />
-            <Route path="/send" component={MobilePage} />
-            <Route path="/chat" component={ChatPage} />
-            <Route path="/chat/:deviceId" component={ChatPage} />
-            <Route path="/clipboard" component={ClipboardPage} />
-            <Route path="/settings" component={SettingsPage} />
-            <Route path="/settings/advanced" component={AdvancedSettingsPage} />
-            <Route path="/help" component={HelpPage} />
-          </HashRouter>
+          <UpdateProvider>
+            <HashRouter root={AppShell}>
+              <Route path="/" component={HomeRedirect} />
+              <Route path="/devices" component={RootPage} />
+              <Route path="/devices/:deviceId" component={DeviceDetail} />
+              <Route path="/send" component={MobilePage} />
+              <Route path="/chat" component={ChatPage} />
+              <Route path="/chat/:deviceId" component={ChatPage} />
+              <Route path="/clipboard" component={ClipboardPage} />
+              <Route path="/settings" component={SettingsPage} />
+              <Route path="/settings/advanced" component={AdvancedSettingsPage} />
+              <Route path="/help" component={HelpPage} />
+            </HashRouter>
+          </UpdateProvider>
         </EngineProvider>
       </I18nProvider>
     </ThemeProvider>

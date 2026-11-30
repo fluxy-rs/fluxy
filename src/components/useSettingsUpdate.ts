@@ -52,21 +52,30 @@ export function useSettingsUpdate() {
     setPhase("error");
   }
 
-  async function check() {
-    if (busy()) return;
-    setPhase("checking");
-    setFailure(null);
-    setInfo(null);
+  /// Check for an update.
+  ///
+  /// `background` is the launch check: it must not flash the settings
+  /// section into "checking", and a failure there is not the user's business
+  /// - the manual check reports errors, the silent one does not.
+  async function check(options: { background?: boolean } = {}) {
+    if (busy()) return info();
+    if (!options.background) {
+      setPhase("checking");
+      setFailure(null);
+      setInfo(null);
+    }
     try {
       const found = await checkUpdate();
       if (found) {
         setInfo(found);
         setPhase("available");
-      } else {
+      } else if (!options.background) {
         setPhase("upToDate");
       }
+      return found;
     } catch (cause) {
-      fail(cause);
+      if (!options.background) fail(cause);
+      return null;
     }
   }
 

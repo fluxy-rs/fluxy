@@ -5,7 +5,8 @@ import { releasesPageUrl } from "../api/update";
 import { useI18n } from "../i18n";
 import { useEngine } from "../state/engine";
 import { Button, Progress, toast } from "../ui";
-import { type SettingsUpdate, useSettingsUpdate } from "./useSettingsUpdate";
+import type { SettingsUpdate } from "./useSettingsUpdate";
+import { useUpdate } from "../state/update";
 
 /**
  * Software updates for the desktop shell: check, download in place, restart.
@@ -18,7 +19,7 @@ import { type SettingsUpdate, useSettingsUpdate } from "./useSettingsUpdate";
 export function SettingsUpdateSection() {
   const engine = useEngine();
   const { t } = useI18n();
-  const update = useSettingsUpdate();
+  const update = useUpdate();
   const version = () => engine.snapshot()?.status.version ?? "?";
 
   function openReleasePage() {
