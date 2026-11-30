@@ -111,8 +111,14 @@ mod tests {
 
     #[test]
     fn the_target_picks_its_own_key() {
-        let normal = Target { abi: "aarch64", legacy: false };
-        let legacy = Target { abi: "aarch64", legacy: true };
+        let normal = Target {
+            abi: "aarch64",
+            legacy: false,
+        };
+        let legacy = Target {
+            abi: "aarch64",
+            legacy: true,
+        };
         assert_eq!(normal.key(), "android-aarch64");
         assert_eq!(legacy.key(), "android-aarch64-legacy");
     }
@@ -120,7 +126,10 @@ mod tests {
     #[test]
     fn a_newer_manifest_offers_the_apk() {
         let m = manifest("0.2.0-alpha.6", &["android-aarch64"]);
-        let target = Target { abi: "aarch64", legacy: false };
+        let target = Target {
+            abi: "aarch64",
+            legacy: false,
+        };
         let entry = select(&m, &version("0.2.0-alpha.5"), target).expect("an update");
         assert!(entry.url.ends_with("android-aarch64.apk"));
     }
@@ -128,7 +137,10 @@ mod tests {
     #[test]
     fn the_same_or_older_version_is_not_an_update() {
         let m = manifest("0.2.0-alpha.5", &["android-aarch64"]);
-        let target = Target { abi: "aarch64", legacy: false };
+        let target = Target {
+            abi: "aarch64",
+            legacy: false,
+        };
         assert!(select(&m, &version("0.2.0-alpha.5"), target).is_none());
         assert!(select(&m, &version("0.2.0-beta.1"), target).is_none());
     }
@@ -136,14 +148,23 @@ mod tests {
     #[test]
     fn a_manifest_without_our_apk_is_not_an_update() {
         let m = manifest("0.2.0-alpha.6", &["android-x86_64"]);
-        let target = Target { abi: "aarch64", legacy: false };
+        let target = Target {
+            abi: "aarch64",
+            legacy: false,
+        };
         assert!(select(&m, &version("0.2.0-alpha.5"), target).is_none());
     }
 
     #[test]
     fn the_legacy_target_reads_the_legacy_apk() {
-        let m = manifest("0.2.0-alpha.6", &["android-aarch64", "android-aarch64-legacy"]);
-        let target = Target { abi: "aarch64", legacy: true };
+        let m = manifest(
+            "0.2.0-alpha.6",
+            &["android-aarch64", "android-aarch64-legacy"],
+        );
+        let target = Target {
+            abi: "aarch64",
+            legacy: true,
+        };
         let entry = select(&m, &version("0.2.0-alpha.5"), target).expect("an update");
         assert!(entry.url.ends_with("android-aarch64-legacy.apk"));
     }

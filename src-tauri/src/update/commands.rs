@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::contract::IpcError;
 
@@ -35,6 +35,10 @@ pub struct UpdateInfo {
 }
 
 /// What the last check found, taken by the install call.
+///
+/// Desktop only: Android keeps its own pending APK, because the plugin cannot
+/// install there and its handle would never be read.
+#[cfg(not(target_os = "android"))]
 #[derive(Default)]
 pub struct PendingUpdate(Mutex<Option<tauri_plugin_updater::Update>>);
 

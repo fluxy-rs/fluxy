@@ -71,13 +71,19 @@ async fn fetch_manifest(url: &str) -> Result<Manifest, String> {
         .build()
         .map_err(|error| error.to_string())?
         .get(url)
-        .header(reqwest::header::USER_AGENT, concat!("fluxy/", env!("CARGO_PKG_VERSION")))
+        .header(
+            reqwest::header::USER_AGENT,
+            concat!("fluxy/", env!("CARGO_PKG_VERSION")),
+        )
         .send()
         .await
         .map_err(|error| format!("manifest: {error}"))?
         .error_for_status()
         .map_err(|error| format!("manifest: {error}"))?;
-    response.json().await.map_err(|error| format!("manifest: {error}"))
+    response
+        .json()
+        .await
+        .map_err(|error| format!("manifest: {error}"))
 }
 
 /// Find the APK this build should update to.
@@ -97,7 +103,10 @@ pub async fn check(
     };
     let url = manifest_url(source, &release.tag, &release.github_manifest);
     let manifest = fetch_manifest(&url).await?;
-    let target = Target { abi: current_abi(), legacy };
+    let target = Target {
+        abi: current_abi(),
+        legacy,
+    };
     let Some(entry) = manifest::select(&manifest, &current, target) else {
         return Ok(None);
     };
@@ -110,13 +119,20 @@ pub async fn check(
 }
 
 /// Download the APK and verify it; returns the path the installer should open.
-pub async fn install(app: &AppHandle, pending: &PendingApk, pubkey: &str) -> Result<PathBuf, String> {
+pub async fn install(
+    app: &AppHandle,
+    pending: &PendingApk,
+    pubkey: &str,
+) -> Result<PathBuf, String> {
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(300))
         .build()
         .map_err(|error| error.to_string())?
         .get(&pending.url)
-        .header(reqwest::header::USER_AGENT, concat!("fluxy/", env!("CARGO_PKG_VERSION")))
+        .header(
+            reqwest::header::USER_AGENT,
+            concat!("fluxy/", env!("CARGO_PKG_VERSION")),
+        )
         .send()
         .await
         .map_err(|error| format!("download: {error}"))?

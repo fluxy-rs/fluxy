@@ -22,6 +22,7 @@ pub mod manifest;
 #[cfg(target_os = "android")]
 pub mod android;
 
+#[cfg(not(target_os = "android"))]
 pub use commands::PendingUpdate;
 
 /// The manifest every publishable release carries.

@@ -103,6 +103,7 @@ pub fn run() {
             let engine = Engine::load(paths)
                 .map_err(|error| std::io::Error::other(format!("load engine: {error}")))?;
             app.manage(AppState::new(engine));
+            #[cfg(not(target_os = "android"))]
             app.manage(update::PendingUpdate::default());
             #[cfg(target_os = "android")]
             app.manage(update::android::PendingApkState::default());
