@@ -1,5 +1,11 @@
 import { createSignal } from "solid-js";
-import { Copy, Info, Share2, TextCursorInput as TextSelect, Trash as Trash2 } from "../../lib/icons";
+import {
+  Copy,
+  Info,
+  Share2,
+  TextCursorInput as TextSelect,
+  Trash as Trash2,
+} from "../../lib/icons";
 import type { ChatMessageView, TransferSummary } from "../../bindings";
 import type { useI18n } from "../../i18n";
 import type { MessageAction } from "../MessageActions";

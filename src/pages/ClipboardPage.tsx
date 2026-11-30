@@ -1,6 +1,19 @@
 import { platformLabel } from "../lib/platform";
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
-import { ArrowDownLeft, ArrowUpRight, Check, Clipboard, Clock3, Clock as History, Inbox, LoaderCircle, LockKeyhole, Send, ShieldCheck, X } from "../lib/icons";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Check,
+  Clipboard,
+  Clock3,
+  Clock as History,
+  Inbox,
+  LoaderCircle,
+  LockKeyhole,
+  Send,
+  ShieldCheck,
+  X,
+} from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { EmptyState } from "../components/EmptyState";
