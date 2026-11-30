@@ -7,6 +7,7 @@
 export { default as ArrowDown } from "lucide-solid/icons/arrow-down";
 export { default as ArrowDownLeft } from "lucide-solid/icons/arrow-down-left";
 export { default as ArrowLeft } from "lucide-solid/icons/arrow-left";
+export { default as CircleArrowUp } from "lucide-solid/icons/circle-arrow-up";
 export { default as ArrowUpRight } from "lucide-solid/icons/arrow-up-right";
 export { default as Ban } from "lucide-solid/icons/ban";
 export { default as Check } from "lucide-solid/icons/check";

@@ -1,0 +1,48 @@
+import { createContext, useContext, onMount, type ParentProps } from "solid-js";
+import { useI18n } from "../i18n";
+import { useEngine } from "./engine";
+import { toast } from "../ui";
+import { useSettingsUpdate, type SettingsUpdate } from "../components/useSettingsUpdate";
+
+const UpdateContext = createContext<SettingsUpdate>();
+
+/// One update state for the whole window.
+///
+/// The sidebar badge, the settings section and the launch check all read the
+/// same signals: two independent copies would disagree the moment one of them
+/// starts a download.
+export function UpdateProvider(props: ParentProps) {
+  const engine = useEngine();
+  const { t } = useI18n();
+  const update = useSettingsUpdate();
+
+  onMount(() => {
+    // Only the desktop shell can install an update; a phone updates through
+    // the store. A failed check at launch stays silent on purpose - the user
+    // did not ask for it, and a toast about being offline is noise.
+    if (!engine.desktop) return;
+    void update.check({ background: true }).then((found) => {
+      if (!found) return;
+      toast.info(t("settings.update.foundToast", { version: found.version }), {
+        action: { label: t("settings.update.install"), onClick: () => void update.install() },
+        duration: 12_000,
+      });
+    });
+  });
+
+  return <UpdateContext.Provider value={update}>{props.children}</UpdateContext.Provider>;
+}
+
+/// Shared state when the app is running.
+///
+/// Components are also rendered on their own in tests, where the provider is
+/// absent; a single fallback instance keeps them working and behaves the same,
+/// minus the launch check that only the provider performs.
+let fallback: SettingsUpdate | null = null;
+
+export function useUpdate(): SettingsUpdate {
+  const shared = useContext(UpdateContext);
+  if (shared) return shared;
+  fallback ??= useSettingsUpdate();
+  return fallback;
+}
