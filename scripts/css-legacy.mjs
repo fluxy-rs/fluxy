@@ -228,6 +228,14 @@ function selfTest() {
   });
 }
 
+// Only the legacy APK carries the lowered sheet. A modern WebView gets the
+// stylesheet as Tailwind wrote it: the lowering exists for engines that never
+// update, and it is a rewrite, so it should not be the default artefact.
+if (!process.argv.includes("--self-test") && process.env.FLUXY_LEGACY_CSS !== "1") {
+  console.log("css legacy: modern build, nothing to lower");
+  process.exit(0);
+}
+
 if (process.argv.includes("--self-test")) {
   const ok = await selfTest();
   if (!ok) process.exit(1);

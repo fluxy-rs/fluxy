@@ -21,7 +21,18 @@ missing or dead — start `bun run dev` and restart the app.
 bun run android:keystore                  # once, for release builds
 bun run android:build                     # debug APK, arm64
 bun run android:build -- --release        # signed release (needs the keystore)
+bun run android:build -- --release --legacy-css   # the same app for old WebViews
 ```
+
+The normal APK ships Tailwind's stylesheet as written. `--legacy-css` builds a
+second APK whose stylesheet has been rewritten for engines that never update
+(car head units on Chrome 95: no `@layer`, no range media queries, no
+`oklch()`/`color-mix()`, no `dvh`, no individual `translate`/`rotate`/`scale`).
+It is a separate artefact on purpose - the lowering is a rewrite, and a
+current WebView should get the original. The release workflow attaches both
+and the notes tell users to fall back to `-legacy` when the normal APK looks
+wrong. The **Build** row in Help → Environment ends in `legacy css` when that
+variant is the one running.
 
 Keep `cargo check --target …` away from the target directory that
 `tauri android build` uses, or ring's build script caches incompatible state and

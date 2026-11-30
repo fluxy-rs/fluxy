@@ -20,7 +20,8 @@ function buildId(): string {
     }
   })();
   const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
-  return `${commit} @ ${stamp}`;
+  const variant = process.env.FLUXY_LEGACY_CSS === "1" ? " legacy css" : "";
+  return `${commit} @ ${stamp}${variant}`;
 }
 
 // https://vite.dev/config/
