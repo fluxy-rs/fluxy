@@ -390,6 +390,7 @@ jobs:
     needs: [create-release, updater-manifest]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # No checkout: every gh call names the repository explicitly.
     steps:
       - name: Check the token
         id: token
@@ -408,18 +409,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p gitcode-assets
-          gh release download "$TAG" --dir gitcode-assets --clobber
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir gitcode-assets --clobber
           ls -lh gitcode-assets
       - name: Create the GitCode release and upload
         if: steps.token.outputs.enabled == 'true'
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
         run: |
           set -euo pipefail
           API='https://api.gitcode.com/api/v5/repos/fluxy-rs/fluxy'
+          MIRROR="https://gitcode.com/fluxy-rs/fluxy/releases/download/$TAG"
           case "$TAG" in *-*) STATUS=pre ;; *) STATUS=latest ;; esac
-          BODY=$(gh release view "$TAG" --json body --jq .body || true)
-          gh release view "$TAG" --json body --jq .body > /dev/null 2>&1 || BODY=''
+
+          # Reuse the GitHub body, so both pages read the same.
+          BODY=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body --jq .body)
+
+          # GitCode addresses releases by tag and does not report an id.
           code=$(curl -sS -o release.json -w '%{http_code}' -G "$API/releases/tags/$TAG" -H 'Accept: application/json' --data-urlencode "access_token=$GITCODE_TOKEN")
           if [ "$code" = 404 ]; then
             jq -n --arg tag "$TAG" --arg name "Fluxy $TAG" --arg body "$BODY" --arg status "$STATUS" \
@@ -427,19 +433,41 @@ jobs:
             curl -fsS -X POST "$API/releases?access_token=$GITCODE_TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json' --data-binary @payload.json > /dev/null
           elif [ "$code" != 200 ]; then
             echo "::error::GitCode release lookup returned $code"
+            cat release.json || true
             exit 1
           fi
+
+          # Two steps per asset: ask for a pre-signed URL, then PUT. The
+          # signature covers the headers, so they must be sent unchanged.
           upload() {
             local file="$1" name="$2" info url
             info=$(curl -fsS -G "$API/releases/$TAG/upload_url" -H 'Accept: application/json' --data-urlencode "access_token=$GITCODE_TOKEN" --data-urlencode "file_name=$name")
             url=$(jq -r '.url // empty' <<<"$info")
-            [ -n "$url" ] || { echo "no upload url for $name"; return 1; }
+            if [ -z "$url" ]; then
+              echo "::error::no upload url for $name"
+              return 1
+            fi
             local -a headers=()
             while IFS= read -r kv; do headers+=(-H "$kv"); done < <(jq -r '.headers | to_entries[] | "\(.key): \(.value)"' <<<"$info")
             curl -fsS -X PUT "${headers[@]}" --upload-file "$file" "$url" > /dev/null
             echo "uploaded $name"
           }
-          for file in gitcode-assets/*; do upload "$file" "$(basename "$file")"; done
+
+          for file in gitcode-assets/*; do
+            name=$(basename "$file")
+            # The manifest is uploaded last, pointing at the mirror.
+            if [ "$name" = "latest.json" ]; then
+              continue
+            fi
+            upload "$file" "$name"
+          done
+
+          # The client takes the manifest from this mirror and does not rewrite
+          # what is inside it, so the download URLs have to name GitCode.
+          jq --arg base "$MIRROR" '.platforms |= with_entries(.value.url = ($base + "/" + (.value.url | split("/") | last)))' \
+            gitcode-assets/latest.json > latest-gitcode.json
+          cat latest-gitcode.json
+          upload latest-gitcode.json latest.json
 
   publish:
     name: Publish the release
