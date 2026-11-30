@@ -22,6 +22,9 @@ const root = resolve(import.meta.dirname, "..", "..");
 const args = process.argv.slice(2);
 const release = args.includes("--release");
 const splitPerAbi = args.includes("--split-per-abi");
+// A second artefact for engines that never update: the same app with the
+// stylesheet rewritten into what Chrome 95 understands.
+const legacyCss = args.includes("--legacy-css");
 
 // --target takes one or more architectures, either as separate values
 // (--target aarch64 armv7) or by repeating the flag.
@@ -121,6 +124,7 @@ if (!ndkHome) fail("no NDK under the Android SDK");
 
 const env = {
   ...process.env,
+  FLUXY_LEGACY_CSS: legacyCss ? "1" : "0",
   JAVA_HOME: javaHome,
   ANDROID_HOME: androidHome,
   ANDROID_SDK_ROOT: androidHome,
@@ -145,7 +149,9 @@ if (release) {
   }
 }
 const skipBuild = args.includes("--skip-build");
-if (!skipBuild) console.log(`building APK (${flavor}, ${targets.join(", ")})`);
+if (!skipBuild) {
+  console.log(`building APK (${flavor}, ${targets.join(", ")}${legacyCss ? ", legacy css" : ""})`);
+}
 const apkRoot = join(root, "src-tauri", "gen", "android", "app", "build", "outputs", "apk");
 const buildArgs = ["x", "tauri", "android", "build"];
 if (!release) buildArgs.push("--debug");
@@ -245,7 +251,7 @@ if (bad > 0) fail(`${bad} native libraries are not 16 KB aligned`);
 
 // The release workflow names each asset from the ABI next to its path.
 if (splitPerAbi) {
-  const manifest = join(root, "target", "android-apks.txt");
+  const manifest = join(root, "target", legacyCss ? "android-apks-legacy.txt" : "android-apks.txt");
   writeFileSync(
     manifest,
     `${apks.map((apk) => `${abisByApk.get(apk).join(",") || "unknown"} ${apk}`).join("\n")}\n`,

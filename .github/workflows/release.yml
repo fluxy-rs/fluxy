@@ -119,6 +119,26 @@ jobs:
             gh release create "$TAG" "${args[@]}"
           fi
 
+          # Tell people which APK to install when the normal one looks wrong.
+          # Appended once so a re-run does not stack copies of the paragraph.
+          if ! gh release view "$TAG" --json body -q .body | grep -q -- "-legacy.apk"; then
+            body=$(gh release view "$TAG" --json body -q .body)
+            note=$(cat <<'EOF'
+          
+          ## Android APKs
+          
+          Two variants are attached per ABI; they are the same app, with the same signature, and nothing else differs.
+          
+          - `Fluxy-<tag>-<abi>.apk` — the normal build.
+          - `Fluxy-<tag>-<abi>-legacy.apk` — the same build with the stylesheet rewritten for old WebViews (Chrome 95, e.g. some car head units).
+          
+          If the normal APK renders with a broken layout, invisible text or the wrong colours, install the `-legacy` one instead. The **Help → Environment** card shows which stylesheet is running: the *Build* row ends in `legacy css` for that variant.
+          EOF
+            )
+            gh release edit "$TAG" --notes "$body$note"
+            echo "release notes: legacy APK paragraph added"
+          fi
+
   desktop:
     name: Desktop (${{ matrix.os }})
     needs: [preflight, create-release]
@@ -266,6 +286,20 @@ jobs:
             sleep 15
           done
           exit 1
+      - name: Build the signed legacy APKs
+        # Same app, stylesheet rewritten for engines that never update (the car
+        # head unit runs Chrome 95). Shipped beside the normal APKs, not instead
+        # of them: the lowering is a rewrite, and a current WebView should get
+        # Tailwind's own output.
+        run: |
+          for attempt in 1 2 3; do
+            if bun run android:build -- --release --legacy-css --split-per-abi --target aarch64 x86_64; then
+              exit 0
+            fi
+            echo "legacy android build attempt $attempt failed; retrying" >&2
+            sleep 15
+          done
+          exit 1
       - name: Upload the APKs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -279,6 +313,15 @@ jobs:
             cp "$apk" "$asset"
             gh release upload "$TAG" "$asset" --clobber
           done < target/android-apks.txt
+          if [ ! -s target/android-apks-legacy.txt ]; then
+            echo "::error::the legacy build produced no APK manifest"
+            exit 1
+          fi
+          while read -r abi apk; do
+            asset="Fluxy-${TAG}-${abi}-legacy.apk"
+            cp "$apk" "$asset"
+            gh release upload "$TAG" "$asset" --clobber
+          done < target/android-apks-legacy.txt
 
   publish:
     name: Publish the release
