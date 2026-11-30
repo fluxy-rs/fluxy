@@ -10,8 +10,8 @@ clap.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-fluxy-app = { path = "../../crates/fluxy-app", version = "0.2.0-alpha.3" }
-fluxy-core = { path = "../../crates/fluxy-core", version = "0.2.0-alpha.3" }
-fluxy-net = { path = "../../crates/fluxy-net", version = "0.2.0-alpha.3" }
+fluxy-app = { path = "../../crates/fluxy-app", version = "0.2.0-alpha.4" }
+fluxy-core = { path = "../../crates/fluxy-core", version = "0.2.0-alpha.4" }
+fluxy-net = { path = "../../crates/fluxy-net", version = "0.2.0-alpha.4" }
 tempfile.workspace = true
 uuid.workspace = true
