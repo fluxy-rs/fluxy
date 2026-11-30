@@ -28,7 +28,7 @@ pub const GITCODE_TIMEZONE: &str = "Asia/Shanghai";
 
 /// GitCode's read-only release list. No token: the repo is public.
 const GITCODE_RELEASES_API: &str =
-    "https://api.gitcode.com/api/v5/repos/fluxy-rs/fluxy/releases?per_page=30";
+    "https://api.gitcode.com/api/v5/repos/fluxy-rs/fluxy-releases/releases?per_page=30";
 
 /// GitHub's release list, for prerelease builds.
 const GITHUB_RELEASES_API: &str =
