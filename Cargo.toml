@@ -54,7 +54,6 @@ getrandom = { version = "0.4", features = ["sys_rng"] }
 blake3 = { version = "1", features = ["rayon"] }
 rayon = "1"
 hex = "0.4"
-zeroize = { version = "1", features = ["derive"] }
 
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
