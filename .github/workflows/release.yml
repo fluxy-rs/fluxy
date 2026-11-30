@@ -387,7 +387,10 @@ jobs:
 
   publish-gitcode:
     name: Mirror assets to GitCode
-    needs: [create-release, updater-manifest]
+    # The APKs are assets too: without waiting for that job the mirror runs
+    # before they exist and silently uploads everything else.
+    needs: [create-release, updater-manifest, android]
+    if: ${{ !cancelled() && needs.updater-manifest.result == 'success' }}
     # Separate workflow so a mirror failure can be dispatched again on its own
     # without rebuilding every bundle.
     uses: ./.github/workflows/mirror-gitcode.yml
