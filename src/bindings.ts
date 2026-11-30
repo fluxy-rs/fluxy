@@ -14,6 +14,14 @@ export const commands = {
 	 *  can legitimately carry are accepted.
 	 */
 	openExternal: (url: string) => typedError<null, IpcError>(__TAURI_INVOKE("open_external", { url })),
+	checkUpdate: (timezone: string | null) => typedError<{
+	version: string,
+	currentVersion: string,
+	date: string | null,
+	notes: string | null,
+} | null, IpcError>(__TAURI_INVOKE("check_update", { timezone })),
+	installUpdate: () => typedError<null, IpcError>(__TAURI_INVOKE("install_update")),
+	restartApp: () => __TAURI_INVOKE<void>("restart_app"),
 	eventsSubscribe: (channel: Channel<AppEventEnvelope>) => typedError<SubscriptionInfo, IpcError>(__TAURI_INVOKE("events_subscribe", { channel })),
 	identityRotate: () => typedError<EngineStatusView, IpcError>(__TAURI_INVOKE("identity_rotate")),
 	pairStart: (deviceId: string) => typedError<PairingChallengeView, IpcError>(__TAURI_INVOKE("pair_start", { deviceId })),
@@ -624,6 +632,13 @@ export type TransferSummary = {
 };
 
 export type TrustEvent = { type: "added"; peer: PeerSummary } | { type: "updated"; peer: PeerSummary } | { type: "removed"; device_id: string };
+
+export type UpdateInfo = {
+	version: string,
+	currentVersion: string,
+	date: string | null,
+	notes: string | null,
+};
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

@@ -6,6 +6,7 @@ pub mod network;
 pub mod notify;
 pub mod startup;
 pub mod transfer;
+pub mod update;
 
 use std::time::Duration;
 
@@ -52,6 +53,10 @@ pub fn run() {
         // so registering it unconditionally breaks the desktop build.
         .plugin(desktop_or_mobile_barcode())
         .plugin(tauri_plugin_dialog::init())
+        // Registering on mobile too keeps this chain one expression: the plugin
+        // compiles everywhere and reports UnsupportedOs there, which no caller
+        // reaches because Android updates through the store.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_fluxy_mobile::init())
         .invoke_handler(commands::specta_builder().invoke_handler())
         .on_window_event(|window, event| {
@@ -98,6 +103,7 @@ pub fn run() {
             let engine = Engine::load(paths)
                 .map_err(|error| std::io::Error::other(format!("load engine: {error}")))?;
             app.manage(AppState::new(engine));
+            app.manage(update::PendingUpdate::default());
 
             #[cfg(target_os = "android")]
             install_android_file_manager(app);

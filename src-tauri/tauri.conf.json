@@ -44,13 +44,28 @@
     "licenseFile": "../LICENSE",
     "windows": {
       "wix": {
-        "language": ["en-US", "zh-CN"]
+        "language": [
+          "en-US",
+          "zh-CN"
+        ]
       },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["English", "SimpChinese"],
+        "languages": [
+          "English",
+          "SimpChinese"
+        ],
         "displayLanguageSelector": false
       }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU2NTY5OTYyRDIxOEZCQjgKUldTNCt4alNZcGxXNXNFUWpFMGlvTmRWMllNbDhnVU1EdmhqM1JwRmVNOTVSajJyT1UxemZpa3YK",
+      "endpoints": [
+        "https://github.com/fluxy-rs/fluxy/releases/latest/download/latest.json"
+      ]
     }
   }
 }

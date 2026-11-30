@@ -44,6 +44,12 @@ tauri-plugin-notification = "2"
 # Opening links from a message: the WebView must never navigate away from the app.
 webbrowser = "1"
 tauri-plugin-dialog = "2"
+# Automatic updates: the plugin owns download, signature verification and the
+# platform install; `src/update` only decides where it looks.
+tauri-plugin-updater = "2"
+semver = "1"
+thiserror.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 
 # The platform clipboard is a desktop capability; Android provides its own

@@ -5,6 +5,7 @@ import { LocalDeviceSettings } from "../components/LocalDeviceSettings";
 import { PageFrame } from "../components/PageFrame";
 import { PageTitle } from "../components/PageTitle";
 import { SettingsLinkRow } from "../components/SettingsRow";
+import { SettingsUpdateSection } from "../components/SettingsUpdateSection";
 import { useI18n, type Locale } from "../i18n";
 import { useTheme, type ThemePreference } from "../theme";
 import { Button, Dialog, toast } from "../ui";
@@ -30,9 +31,6 @@ export function SettingsPage() {
   const theme = useTheme();
   const [dialogOpen, setDialogOpen] = createSignal(false);
   const [rotating, setRotating] = createSignal(false);
-  // Android 16 gates LAN access behind a runtime permission. Without it
-  // discovery silently finds nothing, so the page has to say so rather than
-  // looking like there is simply no peer around.
   let rotateTrigger: HTMLButtonElement | undefined;
 
   const snapshot = () => engine.snapshot()!;
@@ -127,6 +125,8 @@ export function SettingsPage() {
         </section>
 
         <LocalDeviceSettings />
+
+        <SettingsUpdateSection />
 
         <section
           class="overflow-hidden rounded-lg border border-border bg-card"
