@@ -1,5 +1,5 @@
 import type { Component } from "solid-js";
-import { Clipboard, MessageCircle, Settings, Users } from "lucide-solid";
+import { Clipboard, MessageCircle, Settings, Users } from "./lib/icons";
 
 export type NavIcon = Component<{ size?: number; class?: string }>;
 

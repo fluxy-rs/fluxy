@@ -1,5 +1,5 @@
 import { Show, mergeProps } from "solid-js";
-import { X } from "lucide-solid";
+import { X } from "../../../lib/icons";
 import { Button } from "../../button";
 import { callEventHandler } from "../../utils";
 import { useDialogContext } from "../../dialog";

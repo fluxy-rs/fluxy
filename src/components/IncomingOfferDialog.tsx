@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { For, Show } from "solid-js";
-import { Check, X } from "lucide-solid";
+import { Check, X } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { Button, Dialog, toast } from "../ui";

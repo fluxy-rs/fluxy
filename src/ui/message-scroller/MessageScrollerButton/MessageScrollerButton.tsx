@@ -1,6 +1,6 @@
 import { Show, createEffect, mergeProps, splitProps, type ValidComponent } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { ArrowDown } from "lucide-solid";
+import { ArrowDown } from "../../../lib/icons";
 import { clsx } from "../../utils";
 import { useMessageScrollerContext } from "../message-scroller.context";
 import type { MessageScrollerButtonProps } from "../message-scroller.types";

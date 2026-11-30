@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import { MessageCircle, ShieldCheck } from "lucide-solid";
+import { MessageCircle, ShieldCheck } from "../../lib/icons";
 import type { ChatConversationView } from "../../bindings";
 import { useI18n } from "../../i18n";
 import { formatClock } from "../../lib/format";

@@ -1,5 +1,5 @@
 import { Show, type JSX } from "solid-js";
-import { ChevronRight } from "lucide-solid";
+import { ChevronRight } from "../lib/icons";
 
 /**
  * One settings line: label and explanation on the left, the control on the right.

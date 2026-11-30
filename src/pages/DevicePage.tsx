@@ -1,7 +1,7 @@
 import { platformLabel } from "../lib/platform";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { A, useNavigate, useParams } from "@solidjs/router";
-import { Ban, MessageCircle, ShieldCheck, Users, Wifi, WifiOff } from "lucide-solid";
+import { Ban, MessageCircle, ShieldCheck, Users, Wifi, WifiOff } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { Button, Dialog, toast } from "../ui";

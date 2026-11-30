@@ -1,13 +1,4 @@
-import {
-  File,
-  FileArchive,
-  FileAudio,
-  FileCode,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  FileVideo,
-} from "lucide-solid";
+import { File, FileArchive, FileMusic as FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FilePlay as FileVideo } from "./icons";
 
 /**
  * Which glyph a transfer gets, chosen from its extension.

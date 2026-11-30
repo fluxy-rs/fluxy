@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import { Copy, Network, ShieldAlert } from "lucide-solid";
+import { Copy, Network, ShieldAlert } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { Button, toast } from "../ui";
