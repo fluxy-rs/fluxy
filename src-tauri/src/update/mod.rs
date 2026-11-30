@@ -1,15 +1,15 @@
-//! Where the updater looks: GitHub Releases, or the GitCode mirror.
+//! Where the updater looks: which release exists, and where its bytes live.
 //!
-//! The choice is the system time zone. A `Asia/Shanghai` machine is almost
-//! certainly a mainland-China user, where GitHub releases are slow or
-//! unreachable; everyone else gets GitHub. No proxy sniffing: the app has no
-//! proxy configuration of its own, and a user behind a system proxy still
-//! reaches GitHub fine - his browser does too, so the same host is right for
-//! the update.
+//! Discovery is always GitHub's release list, every region, one request. The
+//! download follows the time zone: a `Asia/Shanghai` machine is almost
+//! certainly a mainland-China user, where GitHub's release assets are throttled
+//! or unreachable, so the signed manifest and the installers come from the
+//! GitCode mirror of the published assets. Everyone else downloads from GitHub.
 //!
-//! Stable builds read `releases/latest`; prerelease builds read the release
-//! list and take the newest release that is genuinely newer, preferring a
-//! stable one (so a tester moves back to stable the moment it exists).
+//! The mirror is only ever a *host*, never a source of truth: it carries the
+//! same signed manifests, and the signature is what decides whether an update
+//! is installed. Its release list API is not used - it answered 429 under the
+//! shared anonymous quota, and nothing forces us to ask it.
 
 use std::time::Duration;
 
@@ -23,19 +23,19 @@ pub use commands::PendingUpdate;
 /// The manifest every publishable release carries.
 const UPDATER_MANIFEST: &str = "latest.json";
 
-/// The time zone that selects the mirror.
+/// The time zone that selects the mirror for downloads.
 pub const GITCODE_TIMEZONE: &str = "Asia/Shanghai";
 
-/// GitCode's read-only release list. No token: the repo is public.
-const GITCODE_RELEASES_API: &str =
-    "https://api.gitcode.com/api/v5/repos/fluxy-rs/fluxy-releases/releases?per_page=30";
-
-/// GitHub's release list, for prerelease builds.
+/// GitHub's release list. One request answers both channels: a stable build
+/// takes the newest non-prerelease from it, a prerelease build the newest that
+/// is genuinely newer.
 const GITHUB_RELEASES_API: &str =
     "https://api.github.com/repos/fluxy-rs/fluxy/releases?per_page=30";
 
 const GITHUB_ACCEPT: &str = "application/vnd.github+json";
-const GITCODE_ACCEPT: &str = "application/json";
+
+/// Releases are mirrored here as assets; the tag names the release folder.
+const GITCODE_MANIFEST_BASE: &str = "https://gitcode.com/fluxy-rs/fluxy-releases/releases/download";
 
 /// A release list is a few hundred KB; anything near this is not one.
 const RELEASES_API_MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -54,14 +54,14 @@ pub enum Error {
 
 type Result<T, E = Error> = std::result::Result<T, E>;
 
-/// Which release host the updater talks to.
+/// Which host the installers are downloaded from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateSource {
     Github,
     Gitcode,
 }
 
-/// The time zone decides, and nothing else does.
+/// The time zone decides the download host, and nothing else does.
 pub fn source_for_timezone(timezone: Option<&str>) -> UpdateSource {
     match timezone.map(str::trim) {
         Some(GITCODE_TIMEZONE) => UpdateSource::Gitcode,
@@ -103,8 +103,8 @@ impl Release {
     }
 }
 
-/// The release a prerelease build should move to: newest stable if there is
-/// one, otherwise the newest prerelease. Never older than what is running.
+/// The release to move to: newest stable if there is one, otherwise the newest
+/// prerelease. Never older than what is running.
 pub fn select_release<'a>(current: &Version, releases: &'a [Release]) -> Option<&'a Release> {
     let mut stable: Option<(Version, &Release)> = None;
     let mut prerelease: Option<(Version, &Release)> = None;
@@ -130,7 +130,7 @@ pub fn select_release<'a>(current: &Version, releases: &'a [Release]) -> Option<
     stable.or(prerelease).map(|(_, release)| release)
 }
 
-/// A stable build on GitCode takes the newest published stable release.
+/// A stable build only ever moves to a non-prerelease.
 pub fn select_stable_release<'a>(
     current: &Version,
     releases: &'a [Release],
@@ -145,29 +145,11 @@ pub fn select_stable_release<'a>(
         .map(|(_, release)| release)
 }
 
-/// The chosen release: where its manifest is, and whether the download URL in
-/// it has to be rewritten to this release's own tag.
+/// The chosen release: its tag, and the GitHub manifest it published.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseSource {
-    pub endpoint: String,
     pub tag: String,
-    pub retag_download: bool,
-}
-
-fn github_release_source(release: &Release) -> Option<ReleaseSource> {
-    Some(ReleaseSource {
-        endpoint: release.updater_manifest()?.to_owned(),
-        tag: release.tag_name.clone(),
-        retag_download: true,
-    })
-}
-
-fn gitcode_release_source(release: &Release) -> Option<ReleaseSource> {
-    Some(ReleaseSource {
-        endpoint: release.updater_manifest()?.to_owned(),
-        tag: release.tag_name.clone(),
-        retag_download: false,
-    })
+    pub github_manifest: String,
 }
 
 /// `tauri-action` writes every manifest as `releases/latest/download/<file>`,
@@ -181,14 +163,26 @@ pub fn retag_manifest_url(url: &str, tag: &str) -> String {
     )
 }
 
-async fn fetch_release_list(url: &str, accept: &str) -> Result<Vec<Release>> {
+/// Where the signed manifest for `tag` is fetched from.
+///
+/// The mirror publishes the same file under the same tag, so the choice is a
+/// URL rewrite - and because GitCode has no list API in play, an update check
+/// never depends on it.
+pub fn manifest_url(source: UpdateSource, tag: &str, github_manifest: &str) -> String {
+    match source {
+        UpdateSource::Gitcode => format!("{GITCODE_MANIFEST_BASE}/{tag}/{UPDATER_MANIFEST}"),
+        UpdateSource::Github => retag_manifest_url(github_manifest, tag),
+    }
+}
+
+async fn fetch_release_list() -> Result<Vec<Release>> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()?;
     let response = client
-        .get(url)
+        .get(GITHUB_RELEASES_API)
         .header(reqwest::header::USER_AGENT, USER_AGENT)
-        .header(reqwest::header::ACCEPT, accept)
+        .header(reqwest::header::ACCEPT, GITHUB_ACCEPT)
         .send()
         .await?
         .error_for_status()?;
@@ -200,27 +194,61 @@ async fn fetch_release_list(url: &str, accept: &str) -> Result<Vec<Release>> {
 }
 
 /// Pick the release the current build should update to, if any.
-pub async fn release_source(
-    source: UpdateSource,
-    current: &Version,
-    stable: bool,
-) -> Result<Option<ReleaseSource>> {
-    match source {
-        UpdateSource::Gitcode => {
-            let releases = fetch_release_list(GITCODE_RELEASES_API, GITCODE_ACCEPT).await?;
-            let release = if stable {
-                select_stable_release(current, &releases)
-            } else {
-                select_release(current, &releases)
-            };
-            Ok(release.and_then(gitcode_release_source))
-        }
-        UpdateSource::Github => {
-            if stable {
-                return Ok(None);
-            }
-            let releases = fetch_release_list(GITHUB_RELEASES_API, GITHUB_ACCEPT).await?;
-            Ok(select_release(current, &releases).and_then(github_release_source))
-        }
+pub async fn release_source(current: &Version, stable: bool) -> Result<Option<ReleaseSource>> {
+    let releases = fetch_release_list().await?;
+    let selected = if stable {
+        select_stable_release(current, &releases)
+    } else {
+        select_release(current, &releases)
+    };
+    Ok(selected.and_then(|release| {
+        Some(ReleaseSource {
+            tag: release.tag_name.clone(),
+            github_manifest: release.updater_manifest()?.to_owned(),
+        })
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_timezone_selects_the_host() {
+        assert_eq!(
+            source_for_timezone(Some("Asia/Shanghai")),
+            UpdateSource::Gitcode
+        );
+        assert_eq!(
+            source_for_timezone(Some("Europe/Berlin")),
+            UpdateSource::Github
+        );
+        assert_eq!(source_for_timezone(None), UpdateSource::Github);
+    }
+
+    #[test]
+    fn the_mirror_manifest_is_addressed_by_tag() {
+        let url = manifest_url(
+            UpdateSource::Gitcode,
+            "v0.2.0-alpha.4",
+            "https://github.com/fluxy-rs/fluxy/releases/download/v0.2.0-alpha.4/latest.json",
+        );
+        assert_eq!(
+            url,
+            "https://gitcode.com/fluxy-rs/fluxy-releases/releases/download/v0.2.0-alpha.4/latest.json"
+        );
+    }
+
+    #[test]
+    fn a_prerelease_manifest_is_retagged_to_its_own_release() {
+        let url = manifest_url(
+            UpdateSource::Github,
+            "v0.2.0-alpha.4",
+            "https://github.com/fluxy-rs/fluxy/releases/latest/download/latest.json",
+        );
+        assert_eq!(
+            url,
+            "https://github.com/fluxy-rs/fluxy/releases/download/v0.2.0-alpha.4/latest.json"
+        );
     }
 }

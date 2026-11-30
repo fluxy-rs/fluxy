@@ -12,7 +12,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use super::{UpdateSource, release_source, retag_manifest_url, source_for_timezone};
+use super::{manifest_url, release_source, source_for_timezone};
 use crate::contract::IpcError;
 
 /// The download progress event; `src/api/update.ts` listens for this name.
@@ -51,18 +51,14 @@ pub async fn check_update(
     let source = source_for_timezone(timezone.as_deref());
     // A prerelease build must see prereleases; a stable build must not.
     let stable = current.pre.is_empty();
-    let chosen = release_source(source, &current, stable)
-        .await
-        .map_err(|error| IpcError::internal(error.to_string()))?;
-
+    // Discovery is GitHub, always: it answers one request per check and does
+    // not depend on the mirror's quota. The time zone only picks the host the
+    // signed manifest and the installers are downloaded from.
     let builder = app.updater_builder();
-    let updater = match chosen {
-        Some(release) => {
-            let endpoint = if release.retag_download {
-                retag_manifest_url(&release.endpoint, &release.tag)
-            } else {
-                release.endpoint
-            };
+    let updater = match release_source(&current, stable).await {
+        Ok(Some(release)) => {
+            let endpoint = manifest_url(source, &release.tag, &release.github_manifest);
+            tracing::info!(tag = %release.tag, ?source, %endpoint, "update check");
             let url = endpoint
                 .parse()
                 .map_err(|error| IpcError::internal(format!("bad endpoint: {error}")))?;
@@ -72,16 +68,19 @@ pub async fn check_update(
                 .build()
                 .map_err(|error| IpcError::internal(error.to_string()))?
         }
-        // No newer release in the mirror list: nothing to fetch. For a stable
-        // build on GitHub the endpoint in tauri.conf.json answers instead; it
-        // is `releases/latest`, and GitHub guarantees that one is stable.
-        None if source == UpdateSource::Github && stable => builder
-            .build()
-            .map_err(|error| IpcError::internal(error.to_string()))?,
-        None => {
+        Ok(None) => {
             state.store(None);
             return Ok(None);
         }
+        // A stable build still has the endpoint in tauri.conf.json
+        // (`releases/latest`) as a fallback when the API is unreachable.
+        Err(error) if stable => {
+            tracing::warn!(%error, "release list failed; falling back to the configured endpoint");
+            builder
+                .build()
+                .map_err(|error| IpcError::internal(error.to_string()))?
+        }
+        Err(error) => return Err(IpcError::internal(error.to_string())),
     };
 
     let update = updater
