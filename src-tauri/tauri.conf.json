@@ -62,7 +62,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU2NTY5OTYyRDIxOEZCQjgKUldTNCt4alNZcGxXNXNFUWpFMGlvTmRWMllNbDhnVU1EdmhqM1JwRmVNOTVSajJyT1UxemZpa3YK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA0OEI0MTcxNERCRDY2QkIKUldTN1pyMU5jVUdMQk84UXBKaTNzQWRVMDZmSjg4VS9XREt0Q1lRRGo2Z2NyNGxYS01FeHhGcUEK",
       "endpoints": [
         "https://github.com/fluxy-rs/fluxy/releases/latest/download/latest.json"
       ]
