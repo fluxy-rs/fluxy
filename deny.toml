@@ -63,6 +63,10 @@ allow = [
     "BSL-1.0",
     "MPL-2.0",
     "Unlicense",
+    # webpki-roots - the Mozilla root store that rustls uses for the updater's
+    # HTTPS requests - ships its data under the Community Data License
+    # Agreement (Permissive 2.0): a permissive, attribution-free data licence.
+    "CDLA-Permissive-2.0",
 ]
 # r-efi offers MIT, Apache-2.0, or LGPL-2.1-or-later; the first two are fine and
 # are what we rely on, so the LGPL arm is not a redistribution obligation.
