@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../bindings";
 import {
   checkUpdate,
+  needsLegacyStylesheet,
   currentTimeZone,
   installUpdate,
   isMissingReleaseError,
@@ -80,7 +81,7 @@ describe("update commands", () => {
     commandsMock.checkUpdate.mockResolvedValueOnce({ status: "ok", data: update });
 
     await expect(checkUpdate()).resolves.toEqual(update);
-    expect(commandsMock.checkUpdate).toHaveBeenCalledWith(currentTimeZone());
+    expect(commandsMock.checkUpdate).toHaveBeenCalledWith(currentTimeZone(), needsLegacyStylesheet());
   });
 
   it("forwards progress and unsubscribes after a successful install", async () => {

@@ -17,6 +17,10 @@ use semver::Version;
 use serde::Deserialize;
 
 pub mod commands;
+pub mod manifest;
+
+#[cfg(target_os = "android")]
+pub mod android;
 
 pub use commands::PendingUpdate;
 

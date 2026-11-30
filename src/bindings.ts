@@ -14,13 +14,25 @@ export const commands = {
 	 *  can legitimately carry are accepted.
 	 */
 	openExternal: (url: string) => typedError<null, IpcError>(__TAURI_INVOKE("open_external", { url })),
-	checkUpdate: (timezone: string | null) => typedError<{
+	/**
+	 *  Check whether a newer release exists.
+	 * 
+	 *  `legacy` is the Android stylesheet variant: an old WebView needs the APK
+	 *  whose CSS was lowered, and only the page knows how old its engine is.
+	 */
+	checkUpdate: (timezone: string | null, legacy: boolean | null) => typedError<{
 	version: string,
 	currentVersion: string,
 	date: string | null,
 	notes: string | null,
-} | null, IpcError>(__TAURI_INVOKE("check_update", { timezone })),
-	installUpdate: () => typedError<null, IpcError>(__TAURI_INVOKE("install_update")),
+} | null, IpcError>(__TAURI_INVOKE("check_update", { timezone, legacy })),
+	/**
+	 *  Download and install the checked update.
+	 * 
+	 *  On Android this returns the APK path: the caller opens it, which starts the
+	 *  system installer for a package the app may not replace itself.
+	 */
+	installUpdate: () => typedError<string | null, IpcError>(__TAURI_INVOKE("install_update")),
 	restartApp: () => __TAURI_INVOKE<void>("restart_app"),
 	eventsSubscribe: (channel: Channel<AppEventEnvelope>) => typedError<SubscriptionInfo, IpcError>(__TAURI_INVOKE("events_subscribe", { channel })),
 	identityRotate: () => typedError<EngineStatusView, IpcError>(__TAURI_INVOKE("identity_rotate")),

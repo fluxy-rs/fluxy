@@ -104,6 +104,8 @@ pub fn run() {
                 .map_err(|error| std::io::Error::other(format!("load engine: {error}")))?;
             app.manage(AppState::new(engine));
             app.manage(update::PendingUpdate::default());
+            #[cfg(target_os = "android")]
+            app.manage(update::android::PendingApkState::default());
 
             #[cfg(target_os = "android")]
             install_android_file_manager(app);
