@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { CircleAlert, Copy, RefreshCw } from "lucide-solid";
+import { CircleAlert, Copy, RefreshCw } from "../lib/icons";
 import { useI18n } from "../i18n";
 import { Button, toast } from "../ui";
 import { copyText, errorDetails } from "../lib/format";

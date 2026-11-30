@@ -1,5 +1,5 @@
 import { Show, splitProps } from "solid-js";
-import { Check } from "lucide-solid";
+import { Check } from "../../../lib/icons";
 import { clsx } from "../../utils";
 import { useContextMenuRadioGroup } from "../context-menu.context";
 import { useContextMenuEntry } from "../context-menu.entry";

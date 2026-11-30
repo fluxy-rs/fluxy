@@ -3,7 +3,7 @@ import type { DialogCloseProps } from "./DialogClose.types";
 import { Button } from "../../button";
 import { callEventHandler, clsx } from "../../utils";
 import { classes } from "./DialogClose.styles";
-import { X } from "lucide-solid";
+import { X } from "../../../lib/icons";
 import { useDialogContext } from "../Dialog";
 
 export const DialogClose = (props: DialogCloseProps) => {

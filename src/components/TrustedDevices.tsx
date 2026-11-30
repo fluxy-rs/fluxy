@@ -1,6 +1,6 @@
 import { platformLabel } from "../lib/platform";
 import { For, Show, createSignal } from "solid-js";
-import { LoaderCircle, ShieldCheck, Trash2 } from "lucide-solid";
+import { LoaderCircle, ShieldCheck, Trash as Trash2 } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { Button, Dialog, toast } from "../ui";

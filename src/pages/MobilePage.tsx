@@ -16,7 +16,7 @@ import type {
   PeerSummary,
 } from "../bindings";
 import type { PairingChallenge } from "../state/engine";
-import { ChevronDown, Keyboard, MessageCircle, QrCode, ScanLine } from "lucide-solid";
+import { ChevronDown, Keyboard, MessageCircle, QrCode, ScanLine } from "../lib/icons";
 import { shortId } from "../lib/format";
 import { parsePairingPayload } from "../lib/pairing";
 

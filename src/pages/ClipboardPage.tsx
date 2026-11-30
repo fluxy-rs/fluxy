@@ -6,14 +6,14 @@ import {
   Check,
   Clipboard,
   Clock3,
-  History,
+  Clock as History,
   Inbox,
   LoaderCircle,
   LockKeyhole,
   Send,
   ShieldCheck,
   X,
-} from "lucide-solid";
+} from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { EmptyState } from "../components/EmptyState";

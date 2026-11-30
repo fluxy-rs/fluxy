@@ -1,6 +1,6 @@
 import { Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { Checkbox } from "../ui/checkbox";
-import { LoaderCircle, ShieldAlert, ShieldCheck } from "lucide-solid";
+import { LoaderCircle, ShieldAlert, ShieldCheck } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { Button, Dialog } from "../ui";

@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { ChevronLeft, Link2, Wifi, WifiOff } from "lucide-solid";
+import { ChevronLeft, Link2, Wifi, WifiOff } from "../../lib/icons";
 import { useI18n } from "../../i18n";
 
 /** Who is on the other end, and whether they are reachable right now. */

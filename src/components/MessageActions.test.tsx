@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library";
 import { describe, expect, it, vi } from "vitest";
-import { Copy, Trash2 } from "lucide-solid";
+import { Copy, Trash as Trash2 } from "../lib/icons";
 import { I18nProvider } from "../i18n";
 import { MessageActions } from "./MessageActions";
 

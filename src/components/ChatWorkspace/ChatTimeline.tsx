@@ -1,5 +1,5 @@
 import { For, Show, createMemo } from "solid-js";
-import { MessageCircle } from "lucide-solid";
+import { MessageCircle } from "../../lib/icons";
 import type { ChatMessageView, TransferAction, TransferSummary } from "../../bindings";
 import { useI18n } from "../../i18n";
 import {

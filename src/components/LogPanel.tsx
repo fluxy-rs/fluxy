@@ -1,5 +1,5 @@
 import { For, Show, createSignal } from "solid-js";
-import { FileText, RefreshCw } from "lucide-solid";
+import { FileText, RefreshCw } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { Button } from "../ui";

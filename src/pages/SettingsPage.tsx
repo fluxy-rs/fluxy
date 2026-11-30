@@ -1,5 +1,5 @@
 import { For, createSignal } from "solid-js";
-import { LoaderCircle, Monitor, Moon, RotateCcw, ShieldAlert, Sun } from "lucide-solid";
+import { LoaderCircle, Monitor, Moon, RotateCcw, ShieldAlert, Sun } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { LocalDeviceSettings } from "../components/LocalDeviceSettings";
 import { PageFrame } from "../components/PageFrame";

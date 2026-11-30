@@ -1,5 +1,5 @@
 import { Show, createSignal, onMount } from "solid-js";
-import { ArrowLeft, Copy } from "lucide-solid";
+import { ArrowLeft, Copy } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { LogPanel } from "../components/LogPanel";
 import { NetworkDiagnostics } from "../components/NetworkDiagnostics";

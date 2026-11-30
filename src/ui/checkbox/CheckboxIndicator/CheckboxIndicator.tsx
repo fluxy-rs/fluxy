@@ -1,6 +1,6 @@
 import { clsx } from "../../utils";
 import { classes } from "./CheckboxIndicator.styles";
-import { Check } from "lucide-solid";
+import { Check } from "../../../lib/icons";
 import { Show } from "solid-js";
 
 export const CheckboxIndicator = (props: { checked: boolean }) => {

@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { Paperclip, Send, WifiOff } from "lucide-solid";
+import { Paperclip, Send, WifiOff } from "../../lib/icons";
 import { Button, Textarea } from "../../ui";
 import { useI18n } from "../../i18n";
 

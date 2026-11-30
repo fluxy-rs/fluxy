@@ -1,4 +1,4 @@
-import { QrCode, ShieldCheck, Wifi } from "lucide-solid";
+import { QrCode, ShieldCheck, Wifi } from "../lib/icons";
 import { createSignal } from "solid-js";
 import { Button } from "../ui";
 import { useEngine } from "../state/engine";

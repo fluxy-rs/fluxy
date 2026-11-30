@@ -30,12 +30,12 @@ export default defineConfig(() => ({
 
   define: { __BUILD_ID__: JSON.stringify(buildId()) },
 
-  // lucide-solid ships one file per icon. Without pre-bundling, a dev page that
-  // imports a handful of them pulls in two thousand separate module requests
-  // and the first paint never arrives.
-  optimizeDeps: {
-    include: ["lucide-solid"],
-  },
+  // Deliberately no optimizeDeps entry for lucide-solid. Its `solid` export
+  // condition points at the unconverted .jsx tree - one module per icon,
+  // 2313 of them - so Vite answered "Cannot optimize dependency" and then
+  // crawled the whole tree on every start: tens of seconds of CPU with every
+  // module request waiting behind it. Imports go to `lucide-solid/icons/<x>`
+  // instead, which resolves to the one icon that file uses.
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
@@ -56,8 +56,11 @@ export default defineConfig(() => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // 3. tell Vite to ignore watching `src-tauri`, and the two directories
+      // that dwarf the source tree: cargo writes tens of thousands of files to
+      // `target/`, and watching them costs a recursive scan at startup plus an
+      // event storm on every build.
+      ignored: ["**/src-tauri/**", "**/target/**", "**/dist/**", "**/.tmp/**"],
     },
   },
 }));

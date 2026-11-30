@@ -4,7 +4,7 @@ import { copyText } from "../lib/format";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { PairingQrDialog } from "./PairingQrDialog";
-import { QrCode } from "lucide-solid";
+import { QrCode } from "../lib/icons";
 import { toast } from "../ui";
 import { isActivePath, primaryNav } from "../nav";
 

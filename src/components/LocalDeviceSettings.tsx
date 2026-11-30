@@ -1,5 +1,5 @@
 import { Show, createEffect, createSignal, on } from "solid-js";
-import { FolderOpen, Check, LoaderCircle } from "lucide-solid";
+import { FolderOpen, Check, LoaderCircle } from "../lib/icons";
 import { SettingsRow } from "./SettingsRow";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";

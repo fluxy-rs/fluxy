@@ -1,6 +1,6 @@
 import { createSignal, Show, splitProps } from "solid-js";
 import { clsx } from "../../utils";
-import { Check } from "lucide-solid";
+import { Check } from "../../../lib/icons";
 import { useContextMenuEntry } from "../context-menu.entry";
 import { contextMenuCheckableItemClass, contextMenuIndicatorClass } from "../context-menu.styles";
 import { createChangeEventDetails } from "../context-menu.utils";

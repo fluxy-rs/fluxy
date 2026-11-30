@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import { Copy, LifeBuoy, MonitorSmartphone, ShieldAlert, Waypoints } from "lucide-solid";
+import { Copy, LifeBuoy, MonitorSmartphone, ShieldAlert, Waypoints } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { RoutedSheet } from "../components/RoutedSheet";

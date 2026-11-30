@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { MessageCircle, Paperclip } from "lucide-solid";
+import { MessageCircle, Paperclip } from "../../lib/icons";
 import { useI18n } from "../../i18n";
 import { MessageActions } from "../MessageActions";
 import { ChatComposer } from "./ChatComposer";

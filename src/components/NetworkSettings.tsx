@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
-import { Check, Copy, LoaderCircle, Network, RotateCcw, ShieldAlert, Wifi } from "lucide-solid";
+import { Check, Copy, LoaderCircle, Network, RotateCcw, ShieldAlert, Wifi } from "../lib/icons";
 import type { InterfaceOptionView } from "../bindings";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";

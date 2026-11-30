@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import { LoaderCircle, Radio, ShieldCheck, Unplug, Wifi } from "lucide-solid";
+import { LoaderCircle, Radio, ShieldCheck, Unplug, Wifi } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { EmptyState } from "./EmptyState";

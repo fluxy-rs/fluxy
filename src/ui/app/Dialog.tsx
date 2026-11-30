@@ -8,7 +8,7 @@ import {
   DialogTitle,
   type DialogProps,
 } from "../dialog";
-import { X } from "lucide-solid";
+import { X } from "../../lib/icons";
 import { useI18n } from "../../i18n";
 import { Show, createEffect, onCleanup, splitProps, type JSX } from "solid-js";
 
