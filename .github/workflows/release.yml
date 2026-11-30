@@ -152,6 +152,11 @@ jobs:
       # The AppImage bundler runs linuxdeploy, itself an AppImage. Runners
       # without FUSE cannot mount it; this makes it self-extract instead.
       APPIMAGE_EXTRACT_AND_RUN: "1"
+      # The updater signature. Without the key the bundles still build, but
+      # no client would install them, so a release missing these is a
+      # release nobody can auto-update from.
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -218,6 +223,34 @@ jobs:
           fi
           printf '%s\n' "${files[@]}"
           gh release upload "$TAG" "${files[@]}" --clobber
+      - name: Publish the updater entry
+        # tauri build writes <installer>.sig beside the bundle. One entry per
+        # platform lands in latest.json, pointing at the asset just uploaded.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sig=$(find target/release/bundle -type f -name '*.sig' | head -1)
+          if [ -z "$sig" ]; then
+            echo "::warning::no updater signature; is TAURI_SIGNING_PRIVATE_KEY set?"
+            exit 0
+          fi
+          artifact="${sig%.sig}"
+          case "$RUNNER_OS" in
+            Windows) platform=windows-x86_64 ;;
+            Linux) platform=linux-x86_64 ;;
+            macOS) platform=darwin-aarch64 ;;
+          esac
+          gh release upload "$TAG" "$artifact" --clobber
+          name=$(basename "$artifact")
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$name"
+          jq -n --arg v "${TAG#v}" --arg p "$platform" --arg s "$(cat "$sig")" --arg u "$url" '{version: $v, platforms: {($p): {signature: $s, url: $u}}}' > updater-entry.json
+          cat updater-entry.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: updater-entry-${{ matrix.os }}
+          path: updater-entry.json
+          if-no-files-found: ignore
 
   android:
     name: Android APK
@@ -322,6 +355,91 @@ jobs:
             cp "$apk" "$asset"
             gh release upload "$TAG" "$asset" --clobber
           done < target/android-apks-legacy.txt
+
+  updater-manifest:
+    name: Updater manifest
+    needs: [create-release, desktop]
+    # A missing desktop build means nothing to point the updater at; a failed
+    # one has already failed the workflow, so this job only runs on success.
+    if: needs.desktop.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: updater-entry-*
+          path: entries
+          merge-multiple: true
+      - name: Merge the entries into latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          entries=(entries/*.json)
+          if [ ${#entries[@]} -eq 0 ]; then
+            echo '::error::no updater entries; check the signing key secret'
+            exit 1
+          fi
+          jq -s 'reduce .[] as $e ({}; {version: $e.version, platforms: ((.platforms // {}) + $e.platforms)})' \
+            "${entries[@]}" > latest.json
+          cat latest.json
+          gh release upload "$TAG" latest.json --clobber
+
+  publish-gitcode:
+    name: Mirror assets to GitCode
+    needs: [create-release, updater-manifest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check the token
+        id: token
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          if [ -z "$GITCODE_TOKEN" ]; then
+            echo '::warning::GITCODE_TOKEN is not set; skipping the GitCode mirror'
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download the release assets
+        if: steps.token.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p gitcode-assets
+          gh release download "$TAG" --dir gitcode-assets --clobber
+          ls -lh gitcode-assets
+      - name: Create the GitCode release and upload
+        if: steps.token.outputs.enabled == 'true'
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          set -euo pipefail
+          API='https://api.gitcode.com/api/v5/repos/fluxy-rs/fluxy'
+          case "$TAG" in *-*) STATUS=pre ;; *) STATUS=latest ;; esac
+          BODY=$(gh release view "$TAG" --json body --jq .body || true)
+          gh release view "$TAG" --json body --jq .body > /dev/null 2>&1 || BODY=''
+          code=$(curl -sS -o release.json -w '%{http_code}' -G "$API/releases/tags/$TAG" -H 'Accept: application/json' --data-urlencode "access_token=$GITCODE_TOKEN")
+          if [ "$code" = 404 ]; then
+            jq -n --arg tag "$TAG" --arg name "Fluxy $TAG" --arg body "$BODY" --arg status "$STATUS" \
+              '{tag_name: $tag, name: $name, body: $body, release_status: $status}' > payload.json
+            curl -fsS -X POST "$API/releases?access_token=$GITCODE_TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json' --data-binary @payload.json > /dev/null
+          elif [ "$code" != 200 ]; then
+            echo "::error::GitCode release lookup returned $code"
+            exit 1
+          fi
+          upload() {
+            local file="$1" name="$2" info url
+            info=$(curl -fsS -G "$API/releases/$TAG/upload_url" -H 'Accept: application/json' --data-urlencode "access_token=$GITCODE_TOKEN" --data-urlencode "file_name=$name")
+            url=$(jq -r '.url // empty' <<<"$info")
+            [ -n "$url" ] || { echo "no upload url for $name"; return 1; }
+            local -a headers=()
+            while IFS= read -r kv; do headers+=(-H "$kv"); done < <(jq -r '.headers | to_entries[] | "\(.key): \(.value)"' <<<"$info")
+            curl -fsS -X PUT "${headers[@]}" --upload-file "$file" "$url" > /dev/null
+            echo "uploaded $name"
+          }
+          for file in gitcode-assets/*; do upload "$file" "$(basename "$file")"; done
 
   publish:
     name: Publish the release
