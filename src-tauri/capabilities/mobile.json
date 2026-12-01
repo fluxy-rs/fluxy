@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "mobile",
+  "description": "The camera scanner does not exist on the desktop build, and neither does its permission schema there; keeping it in its own capability keeps tauri-build from looking for it on a platform that has no such plugin.",
+  "platforms": ["android", "iOS"],
+  "windows": ["main"],
+  "permissions": ["barcode-scanner:default"]
+}

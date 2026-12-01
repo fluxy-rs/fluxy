@@ -57,6 +57,12 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 # The platform clipboard is a desktop capability; Android provides its own
 # through the mobile plugin (docs/MOBILE_PLAN.md, ClipboardPort).
 tauri-plugin-fluxy-mobile.workspace = true
+
+# The scanner crate is #![cfg(mobile)]: it has no symbols on a desktop build,
+# and declaring it there only built its dependency tree for nothing.
+# It stays declared for the capability schemas tauri-build resolves on
+# Android, where `barcode-scanner:default` is granted.
+[target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-barcode-scanner.workspace = true
 
 [target.'cfg(not(target_os = "android"))'.dependencies]

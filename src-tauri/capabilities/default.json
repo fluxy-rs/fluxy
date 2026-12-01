@@ -6,7 +6,6 @@
   "permissions": [
     "core:default",
     "fluxy-mobile:default",
-    "barcode-scanner:default",
     "notification:default"
   ]
 }

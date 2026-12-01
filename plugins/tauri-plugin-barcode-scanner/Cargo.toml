@@ -61,22 +61,15 @@ notes = ""
 name = "tauri_plugin_barcode_scanner"
 path = "src/lib.rs"
 
-[dependencies.log]
-version = "0.4.21"
-
-[dependencies.serde]
-version = "1"
-features = ["derive"]
-
-[dependencies.serde_json]
-version = "1"
-
-[dependencies.tauri]
-version = "2.12"
-default-features = false
-
-[dependencies.thiserror]
-version = "2"
+# The crate is `#![cfg(mobile)]`, so on every other target it is empty and these
+# would be compiled for nothing. `cfg(mobile)` is a custom cfg Cargo does not
+# evaluate, hence the platform list.
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+log = "0.4.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2.12", default-features = false }
+thiserror = "2"
 
 [build-dependencies.tauri-plugin]
 version = "2.7.1"
