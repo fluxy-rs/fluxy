@@ -43,12 +43,14 @@ impl PendingApkState {
     }
 }
 
-/// The ABI this build runs as.
+/// The ABI this build runs as, spelled the way Android and the release assets
+/// spell it: `arm64-v8a`, not Rust's `aarch64`. The manifest keys come from
+/// the APK file names, so the two vocabularies have to agree here.
 pub fn current_abi() -> &'static str {
     match std::env::consts::ARCH {
-        "aarch64" => "aarch64",
+        "aarch64" => "arm64-v8a",
         "x86_64" => "x86_64",
-        _ => "aarch64",
+        _ => "arm64-v8a",
     }
 }
 

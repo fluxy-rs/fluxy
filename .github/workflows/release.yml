@@ -407,10 +407,13 @@ jobs:
 
   updater-manifest:
     name: Updater manifest
-    needs: [create-release, desktop]
+    # The Android entries are published by their own job; without waiting for
+    # it the manifest is built from the desktop artefacts alone and the phones
+    # never see the APKs.
+    needs: [create-release, desktop, android]
     # A missing desktop build means nothing to point the updater at; a failed
     # one has already failed the workflow, so this job only runs on success.
-    if: needs.desktop.result == 'success'
+    if: ${{ !cancelled() && needs.desktop.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

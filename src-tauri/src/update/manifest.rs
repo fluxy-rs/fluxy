@@ -35,7 +35,7 @@ pub struct Manifest {
 /// Which APK a device should be offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Target {
-    /// `aarch64` or `x86_64` - the ABI the APK was built for.
+    /// `arm64-v8a` or `x86_64` - the ABI the APK was built for, in Android's spelling.
     pub abi: &'static str,
     /// The stylesheet was rewritten for an old WebView (Chrome 95 on a car
     /// head unit). The normal APK is preferred everywhere else.
