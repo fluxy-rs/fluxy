@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createSignal, onSettled } from "solid-js";
 
 /**
  * Whether the window is too small for the two-column layout.
@@ -14,12 +14,12 @@ export function createCompact() {
     typeof window === "undefined" ? false : window.matchMedia(query).matches,
   );
 
-  onMount(() => {
+  onSettled(() => {
     const media = window.matchMedia(query);
     setCompact(media.matches);
     const listener = (event: MediaQueryListEvent) => setCompact(event.matches);
     media.addEventListener("change", listener);
-    onCleanup(() => media.removeEventListener("change", listener));
+    return () => media.removeEventListener("change", listener);
   });
 
   return compact;

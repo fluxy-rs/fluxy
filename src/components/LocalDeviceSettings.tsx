@@ -1,10 +1,10 @@
-import { Show, createEffect, createSignal, on } from "solid-js";
+import { Show, createEffect, createSignal } from "solid-js";
 import { FolderOpen, Check, LoaderCircle } from "../lib/icons";
 import { SettingsRow } from "./SettingsRow";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { Button, Input, toast } from "../ui";
-import { Switch } from "../ui/switch";
+import { Switch } from "@neut/ui/components/switch";
 
 /**
  * Device name and desktop-notification preferences. Both are persisted by the
@@ -30,12 +30,10 @@ export function LocalDeviceSettings() {
   // Adopt a name that changed outside this field (identity reset, another
   // window) unless the user is in the middle of typing.
   createEffect(
-    on(
-      () => settings().device_name,
-      (value) => {
-        if (document.activeElement !== field) setName(value);
-      },
-    ),
+    () => settings().device_name,
+    (value) => {
+      if (document.activeElement !== field) setName(value);
+    },
   );
 
   function revert() {
@@ -172,7 +170,7 @@ export function LocalDeviceSettings() {
               id="device-name"
               ref={field}
               value={name()}
-              maxLength={64}
+              maxlength={64}
               autocomplete="off"
               spellcheck={false}
               aria-invalid={nameError() ? "true" : undefined}

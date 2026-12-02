@@ -1,4 +1,4 @@
-import { Toaster, toast as neutToast } from "../toast";
+import { Toaster, toast as neutToast } from "@neut/ui/components/toast";
 
 export const toast = neutToast;
 

@@ -1,4 +1,4 @@
-import { createEffect, onCleanup, onMount } from "solid-js";
+import { createEffect, onSettled } from "solid-js";
 
 /**
  * Keeps a scroller at the tail while the conversation grows.
@@ -18,30 +18,31 @@ export function useFollowTail(input: {
   let lastDeviceId: string | undefined;
   let lastCount = 0;
 
-  createEffect(() => {
-    const deviceId = input.deviceId();
-    const count = input.count();
-    const switched = deviceId !== lastDeviceId;
-    const grew = count > lastCount;
-    lastDeviceId = deviceId;
-    lastCount = count;
-    if (!switched && !grew) return;
-    if (!switched && !pinned) return;
-    queueMicrotask(() => {
-      const list = input.viewport();
-      if (!list) return;
-      list.scrollTop = list.scrollHeight;
-      pinned = true;
-    });
-  });
+  createEffect(
+    () => ({ deviceId: input.deviceId(), count: input.count() }),
+    ({ deviceId, count }) => {
+      const switched = deviceId !== lastDeviceId;
+      const grew = count > lastCount;
+      lastDeviceId = deviceId;
+      lastCount = count;
+      if (!switched && !grew) return;
+      if (!switched && !pinned) return;
+      queueMicrotask(() => {
+        const list = input.viewport();
+        if (!list) return;
+        list.scrollTop = list.scrollHeight;
+        pinned = true;
+      });
+    },
+  );
 
-  onMount(() => {
+  onSettled(() => {
     const list = input.viewport();
     if (!list) return;
     const onScroll = () => {
       pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
     };
     list.addEventListener("scroll", onScroll, { passive: true });
-    onCleanup(() => list.removeEventListener("scroll", onScroll));
+    return () => list.removeEventListener("scroll", onScroll);
   });
 }

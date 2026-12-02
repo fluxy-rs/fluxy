@@ -1,7 +1,7 @@
 /* @refresh reload */
 import { Show } from "solid-js";
-import { render } from "solid-js/web";
-import { HashRouter, Navigate, Route } from "@solidjs/router";
+import { render } from "@solidjs/web";
+import { createRouter, defineRoutes, hashHistory, useNavigate } from "@solidjs/router";
 import { AppShell } from "./components/AppShell";
 import { I18nProvider } from "./i18n";
 import { EngineProvider } from "./state/engine";
@@ -40,9 +40,14 @@ function RootPage() {
  * would try first - as a blank page, because only /devices/:id existed. The
  * list lives at /devices now, so a stale bookmark and the brand in the rail
  * both land somewhere sensible.
+ *
+ * Router 2 removed `<Navigate>`; its 1.x body was a synchronous
+ * `navigate(href, { replace: true })` in setup, so that is what this is.
  */
 function HomeRedirect() {
-  return <Navigate href="/devices" />;
+  const navigate = useNavigate();
+  navigate("/devices", { replace: true });
+  return null;
 }
 
 /// One device's details. Desktop shows it beside the list; a phone has no room
@@ -56,24 +61,32 @@ function DeviceDetail() {
   );
 }
 
+// Router 2 defines the tree as data, not as <Route> children. Keep this list in
+// step with src/nav.ts: the rail marks a destination active by its href.
+const routes = defineRoutes([
+  { path: "/", component: HomeRedirect },
+  { path: "/devices", component: RootPage },
+  { path: "/devices/:deviceId", component: DeviceDetail },
+  { path: "/send", component: MobilePage },
+  { path: "/chat", component: ChatPage },
+  { path: "/chat/:deviceId", component: ChatPage },
+  { path: "/clipboard", component: ClipboardPage },
+  { path: "/settings", component: SettingsPage },
+  { path: "/settings/advanced", component: AdvancedSettingsPage },
+  { path: "/help", component: HelpPage },
+]);
+
+// One router per app, created once. Hash history on purpose: the desktop shell
+// serves the bundle from tauri.localhost and the phone from inside the APK.
+const Router = createRouter({ routes, history: hashHistory() });
+
 render(
   () => (
     <ThemeProvider>
       <I18nProvider>
         <EngineProvider>
           <UpdateProvider>
-            <HashRouter root={AppShell}>
-              <Route path="/" component={HomeRedirect} />
-              <Route path="/devices" component={RootPage} />
-              <Route path="/devices/:deviceId" component={DeviceDetail} />
-              <Route path="/send" component={MobilePage} />
-              <Route path="/chat" component={ChatPage} />
-              <Route path="/chat/:deviceId" component={ChatPage} />
-              <Route path="/clipboard" component={ClipboardPage} />
-              <Route path="/settings" component={SettingsPage} />
-              <Route path="/settings/advanced" component={AdvancedSettingsPage} />
-              <Route path="/help" component={HelpPage} />
-            </HashRouter>
+            <Router>{(props) => <AppShell>{props.children}</AppShell>}</Router>
           </UpdateProvider>
         </EngineProvider>
       </I18nProvider>

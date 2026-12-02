@@ -11,7 +11,7 @@ import {
   AttachmentDescription,
   AttachmentMedia,
   AttachmentTitle,
-} from "../../ui/attachment";
+} from "@neut/ui/components/attachment";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -19,10 +19,11 @@ import {
   ContextMenuPortal,
   ContextMenuSeparator,
   ContextMenuTrigger,
-} from "../../ui/context-menu";
-import { Message, MessageContent } from "../../ui/message";
+} from "@neut/ui/components/context-menu";
+import { Message, MessageContent } from "@neut/ui/components/message";
 import { TransferActions } from "../TransferActions";
 import { attachmentState, transferLabel } from "./ChatWorkspace.utils";
+import { ariaBoolean } from "../../lib/aria";
 
 /**
  * A file in the conversation.
@@ -97,8 +98,10 @@ export function FileCard(props: {
           </ContextMenuPortal>
         </ContextMenu>
         <div
-          class="flex flex-wrap items-center gap-2 text-label text-muted-foreground"
-          classList={{ "self-end": sent(), "flex-row-reverse": sent() }}
+          class={[
+            "flex flex-wrap items-center gap-2 text-label text-muted-foreground",
+            { "self-end": sent(), "flex-row-reverse": sent() },
+          ]}
         >
           <time class="font-mono text-label">
             {formatClock(props.transfer.created_at_ms, locale())}
@@ -145,7 +148,7 @@ function AttachmentSummary(props: { transfer: TransferSummary }) {
         <AttachmentTitle>{props.transfer.file_name}</AttachmentTitle>
         <AttachmentDescription>
           {formatBytes(props.transfer.bytes_total)} · {transferLabel(props.transfer, t)}
-          <span classList={{ invisible: !moving() }}>
+          <span class={{ invisible: !moving() }}>
             {" · "}
             {percent()}%
             <Show when={props.transfer.bytes_per_second > 0}>
@@ -157,9 +160,11 @@ function AttachmentSummary(props: { transfer: TransferSummary }) {
         {/* The track stays mounted and only its ink hides: unmounting it
             mid-batch collapses the card and makes the scrollbar jump. */}
         <span
-          class="mt-1 block h-1 w-full overflow-hidden rounded-full bg-muted"
-          classList={{ invisible: !moving() }}
-          aria-hidden={!moving()}
+          class={[
+            "mt-1 block h-1 w-full overflow-hidden rounded-full bg-muted",
+            { invisible: !moving() },
+          ]}
+          aria-hidden={ariaBoolean(!moving())}
         >
           <span class="block h-full rounded-full bg-primary" style={{ width: `${percent()}%` }} />
         </span>

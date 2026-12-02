@@ -1,4 +1,7 @@
-import { Textarea as NeutTextarea, type TextareaProps } from "../textarea";
+import { Textarea as NeutTextarea } from "@neut/ui/components/textarea";
+import { omit, type ComponentProps } from "solid-js";
+
+type Props = ComponentProps<typeof NeutTextarea>;
 
 /**
  * The chat composer's textarea.
@@ -8,6 +11,7 @@ import { Textarea as NeutTextarea, type TextareaProps } from "../textarea";
  * imports from `../ui` like every other control instead of reaching into the
  * component tree.
  */
-export function Textarea(props: TextareaProps) {
-  return <NeutTextarea {...props} />;
+export function Textarea(props: Props) {
+  const rest = omit(props);
+  return <NeutTextarea {...rest} />;
 }

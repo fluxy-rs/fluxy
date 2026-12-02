@@ -1,14 +1,38 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@solidjs/testing-library";
+import { cleanup, fireEvent } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { afterEach, beforeEach, vi } from "vitest";
+
+// Solid 2 batches signal writes onto the microtask queue, while `fireEvent`
+// dispatches synchronously. Without a checkpoint every DOM read right after an
+// interaction sees the previous frame, which is what "flush() everywhere" in a
+// Solid 2 test suite is repairing. The browser takes that checkpoint itself
+// after an event, so doing it here makes jsdom behave like the runtime instead
+// of making each test remember.
+for (const [name, handler] of Object.entries(fireEvent)) {
+  if (typeof handler !== "function") continue;
+  (fireEvent as unknown as Record<string, unknown>)[name] = (...args: unknown[]) => {
+    const result = (handler as (...a: unknown[]) => unknown)(...args);
+    flush();
+    return result;
+  };
+}
 
 beforeEach(() => {
   localStorage.clear();
   document.documentElement.lang = "";
+  // cleanup() only removes what it mounted. Portals and manually appended
+  // nodes outlive it, and Solid 2's staged writes make that contamination show
+  // up as order-dependent failures rather than as leftovers.
+  for (const child of Array.from(document.body.childNodes)) child.remove();
 });
 
 afterEach(() => {
   cleanup();
+  // Vitest's fake timers replace queueMicrotask too, which freezes Solid's
+  // update queue; a test that leaves them on poisons every test after it.
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 if (!window.matchMedia) {

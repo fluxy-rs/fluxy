@@ -3,8 +3,8 @@ import type { ChatMessageView } from "../../bindings";
 import { useI18n } from "../../i18n";
 import { formatClock } from "../../lib/format";
 import { createLongPress } from "../../lib/long-press";
-import { Bubble, BubbleContent } from "../../ui/bubble";
-import { Message, MessageContent } from "../../ui/message";
+import { Bubble, BubbleContent } from "@neut/ui/components/bubble";
+import { Message, MessageContent } from "@neut/ui/components/message";
 import { errorLabel, statusLabel } from "./ChatWorkspace.utils";
 import { ChatMarkdown } from "./ChatMarkdown";
 
@@ -29,10 +29,9 @@ export function TextBubble(props: {
         <Bubble
           variant={sent() ? "default" : "muted"}
           data-message-id={props.message.message_id}
-          classList={{ "select-text": props.selectable }}
           // Without these the WebView starts its own text selection on a long
           // press and shows a system toolbar instead of this menu.
-          class="select-none [-webkit-touch-callout:none]"
+          class={["select-none [-webkit-touch-callout:none]", { "select-text": props.selectable }]}
           // A mouse has no long press to give: the right button is its menu.
           // The native WebView menu is still suppressed - it offers "copy"
           // for the whole bubble and hides the actions this app defines.
@@ -52,13 +51,15 @@ export function TextBubble(props: {
           </BubbleContent>
         </Bubble>
         <div
-          class="flex flex-wrap items-center gap-2 text-label text-muted-foreground"
-          classList={{ "self-end": sent(), "flex-row-reverse": sent() }}
+          class={[
+            "flex flex-wrap items-center gap-2 text-label text-muted-foreground",
+            { "self-end": sent(), "flex-row-reverse": sent() },
+          ]}
         >
           <time class="font-mono text-label">
             {formatClock(props.message.created_at_ms, locale())}
           </time>
-          <span classList={{ "font-semibold": props.message.state === "failed" }}>
+          <span class={{ "font-semibold": props.message.state === "failed" }}>
             {statusLabel(props.message, t)}
           </span>
           <Show when={props.message.state === "failed" && props.message.retryable}>

@@ -408,6 +408,66 @@ gh pr create --base feat/the-first-thing
 The second pull request shows only its own diff. Once the first lands and its
 branch is deleted, GitHub retargets the second at `main` on its own.
 
+## Solid 2 and @neut/ui
+
+The frontend runs on **Solid 2** (`solid-js` 2.0.4, `@solidjs/web` 2.0.4,
+`@solidjs/vite-plugin` 3, `@solidjs/router` 2). The component library is
+**`@neut/ui`** (the same author's `E:\Develpment\neut\ui`), imported by subpath -
+`@neut/ui/components/button` - not from `src/ui/`. `src/ui/` now holds only this
+app's wrappers (`src/ui/app/*`), which map the library API onto the one this app
+wants (`variant="danger"`, a `Dialog` with `title`/`footer`/`dismissible`).
+
+The dependency is **temporary**: `"@neut/ui": "link:@neut/ui"` points at the
+linked local checkout while the library's Solid 2 release is unpublished. To set
+it up on a fresh clone: `cd ../neut/ui && bun link && bun run build`, then
+`bun link @neut/ui` here. When neut publishes, replace the link with a version
+range - the packaging question is a separate decision, recorded in
+`docs/neut-ui-gaps.local.md`.
+
+Always `bun run build` in `../neut/ui` after changing it: fluxy consumes
+`dist/`, so a source edit there is invisible until the package is rebuilt.
+
+### Solid 2 rules that bite
+
+- **`createEffect` has two phases**: `createEffect(compute, apply)`.
+  `compute` only reads reactively and returns a value; `apply` runs untracked and
+  may write signals. Writing in `compute` throws `REACTIVE_WRITE_IN_OWNED_SCOPE`
+  in dev, and a one-argument `createEffect` throws `MISSING_EFFECT_FN`.
+  A cleanup is the *return value* of `apply`, not `onCleanup`.
+- **`onMount` is gone**: use `onSettled`, and return its cleanup. Calling
+  `onCleanup` inside an `onSettled` body throws `CLEANUP_IN_FORBIDDEN_SCOPE`.
+- **`on()` is gone**: the dependency becomes the `compute` function;
+  `{ defer: true }` moves to the third options argument.
+- **`classList` is gone**: `class` takes a string, a `{ name: boolean }` record,
+  or a nested array of those (`class={["base", { "is-active": x() }]}`).
+- **`Context` is the provider**: `<Ctx value={...}>`. `createContext<T>()` with
+  no default throws when a provider is missing - an *optional* context must be
+  created as `createContext<T | null>(null)` and checked at the read site
+  (`src/state/update.tsx` is the example).
+- **`solid-js/web` and `solid-js/store` do not exist**; use `@solidjs/web` and
+  the store primitives re-exported from `solid-js`.
+- **ARIA states are strings**: `aria-pressed={boolean}` is a type error. Use
+  `ariaBoolean()` from `src/lib/aria.ts`.
+- **`@solidjs/router` 2 has no components**: the tree is
+  `createRouter({ routes, history: hashHistory() })` and the instance is the
+  provider (`<Router>{(props) => ...}</Router>`); links are plain `<a href="#/...">`;
+  `<Navigate>` is a `useNavigate()` call in setup.
+
+### Tests
+
+Signal writes are batched onto the microtask queue, so a DOM read right after an
+interaction would see the previous frame. `src/test/setup.ts` wraps
+`fireEvent` with `flush()` for exactly that reason - do not add `flush()` after
+every click, but do call `settle()` (from `src/test/render.tsx`) before touching
+controls that register in `onSettled`/ref callbacks. Fake timers freeze the
+queue, so a test that advances them must `flush()` before asserting.
+
+### Styles
+
+`src/styles.css` imports `@neut/ui/ui.css` (the library ships one compiled
+stylesheet). The app's own theme tokens stay in `src/styles.css` and win because
+they come later.
+
 ## Frontend files: one reason to change
 
 The complaint this section answers is real: `ChatWorkspace.tsx` reached 1,200
@@ -432,7 +492,7 @@ src/
   state/            providers and the engine bridge
   api/              typed wrappers over the generated bindings
   lib/              framework-free helpers
-  ui/               vendored neut/ui, not ours to restyle
+  ui/app/           this app's wrappers over @neut/ui, not upstream components
 ```
 
 The split into seven files is a **ceiling, not a template**. A presentational
@@ -497,8 +557,8 @@ goes down.
 
 Two files are outside the count, and the reason is stated in the script:
 `src/i18n/index.tsx` is a translation table, and `src/bindings.ts` is generated.
-`src/ui/**` is vendored from neut/ui and keeps upstream's shape - it is still
-measured, so a copy may not grow, but it is not restyled to suit us.
+`src/ui/app/**` is this app's thin wrapper layer over `@neut/ui`; the library
+itself is a dependency, so there is no vendored copy to keep in step.
 ## Gates before calling something done
 
 ```powershell

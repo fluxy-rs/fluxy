@@ -19,8 +19,10 @@ export function MobileNav() {
           return (
             <button
               type="button"
-              class="flex flex-1 flex-col items-center gap-1 px-3 py-2 text-label text-muted-foreground aria-[current=page]:text-foreground"
-              classList={{ "is-active": active() }}
+              class={[
+                "flex flex-1 flex-col items-center gap-1 px-3 py-2 text-label text-muted-foreground aria-[current=page]:text-foreground",
+                { "is-active": active() },
+              ]}
               aria-current={active() ? "page" : undefined}
               // A real button with an explicit navigate: the anchor form relied on
               // the router rewriting href, and inside the Android WebView a tap on

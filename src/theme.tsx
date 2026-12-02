@@ -2,8 +2,7 @@ import {
   createContext,
   createEffect,
   createSignal,
-  onCleanup,
-  onMount,
+  onSettled,
   useContext,
   type Accessor,
   type ParentProps,
@@ -64,27 +63,30 @@ export function ThemeProvider(props: ParentProps) {
       preference() === "system" ? "light" : preference() === "light" ? "dark" : "system",
     );
 
-  createEffect(() => {
-    const root = document.documentElement;
-    root.dataset.theme = resolved();
-    root.classList.toggle("dark", resolved() === "dark");
-    root.style.colorScheme = resolved();
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", resolved() === "dark" ? "#0b1418" : "#edf2f3");
-  });
+  createEffect(
+    () => resolved(),
+    (theme) => {
+      const root = document.documentElement;
+      root.dataset.theme = theme;
+      root.classList.toggle("dark", theme === "dark");
+      root.style.colorScheme = theme;
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.setAttribute("content", theme === "dark" ? "#0b1418" : "#edf2f3");
+    },
+  );
 
-  onMount(() => {
+  onSettled(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
     media.addEventListener("change", onChange);
-    onCleanup(() => media.removeEventListener("change", onChange));
+    return () => media.removeEventListener("change", onChange);
   });
 
   return (
-    <ThemeContext.Provider value={{ preference, resolved, setPreference, cycle }}>
+    <ThemeContext value={{ preference, resolved, setPreference, cycle }}>
       {props.children}
-    </ThemeContext.Provider>
+    </ThemeContext>
   );
 }
 

@@ -1,4 +1,4 @@
-import { Show, createSignal, onMount } from "solid-js";
+import { Show, createSignal, onSettled } from "solid-js";
 import { ArrowLeft, Copy } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { LogPanel } from "../components/LogPanel";
@@ -27,7 +27,7 @@ export function AdvancedSettingsPage() {
   // Android 16 gates LAN access behind a runtime permission; without it
   // discovery finds nothing and looks like an empty network.
   const [networkDenied, setNetworkDenied] = createSignal(false);
-  onMount(() => {
+  onSettled(() => {
     void (async () => {
       try {
         setNetworkDenied(!(await engine.localNetworkGranted()));

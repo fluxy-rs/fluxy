@@ -27,7 +27,6 @@ export function ChatWorkspace(props: {
     const current = peer();
     return current ? workspace.displayName(current.device_id, current.name) : "";
   };
-
   return (
     <>
       <section
@@ -35,8 +34,10 @@ export function ChatWorkspace(props: {
         // implicit track to the content, and a truncated file name is as wide
         // as the whole name, which stretched the column past the viewport and
         // hid half the conversation behind the section's clip.
-        class="relative grid grid-cols-1 min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-card"
-        classList={{ "grid-cols-[minmax(15rem,18.75rem)_minmax(0,1fr)]": !workspace.compact() }}
+        class={[
+          "relative grid grid-cols-1 min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-card",
+          { "grid-cols-[minmax(15rem,18.75rem)_minmax(0,1fr)]": !workspace.compact() },
+        ]}
         onPointerDown={(event: PointerEvent) => {
           const id = workspace.selection.selectable();
           if (!id) return;

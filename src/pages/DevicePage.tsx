@@ -1,14 +1,16 @@
 import { platformLabel } from "../lib/platform";
 import { For, Show, createMemo, createSignal } from "solid-js";
-import { A, useNavigate, useParams } from "@solidjs/router";
+import { useHref, useNavigate, useParams } from "@solidjs/router";
 import { Ban, MessageCircle, ShieldCheck, Users, Wifi, WifiOff } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { Button, Dialog, toast } from "../ui";
-import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "../ui/empty";
+import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "@neut/ui/components/empty";
 import { orderDevices } from "../lib/device-order";
 import { shortId } from "../lib/format";
 import type { ClipboardReceivePolicy, DeviceAutoAccept, PeerSummary } from "../bindings";
+import { ariaBoolean } from "../lib/aria";
+import { deviceSubtitle, formatPairedAt } from "./DevicePage.utils";
 
 /**
  * The device section: a list on the left, and the selected device's details on
@@ -44,24 +46,10 @@ export function DevicePage() {
 
   /// The second line of a device row. Falls back to the platform name when the
   /// peer is an older build that sends no hardware details.
-  function deviceSubtitle(peer: PeerSummary): string {
-    const hardware = [peer.manufacturer, peer.model].filter(Boolean).join(" ");
-    const address = peer.addresses[0] ?? "";
-    return [hardware, address].filter(Boolean).join(" · ");
-  }
 
   async function pairWith(deviceId: string) {
     if (pairingBusy()) return;
     await engine.pairStart(deviceId);
-  }
-
-  function formatPairedAt(ms: number): string {
-    if (!ms) return t("devices.neverPaired");
-    return new Date(ms).toLocaleDateString(locale(), {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
   }
 
   const [confirmRemove, setConfirmRemove] = createSignal<PeerSummary | null>(null);
@@ -138,37 +126,41 @@ export function DevicePage() {
             >
               <ul class="flex flex-col">
                 <For each={ordered()}>
-                  {(peer) => (
-                    <li>
-                      <A
-                        href={`/devices/${peer.device_id}`}
-                        class="flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition-colors hover:bg-muted aria-[current=page]:bg-accent"
-                      >
-                        <span
-                          class="size-2 shrink-0 rounded-full"
-                          classList={{
-                            "bg-success": peer.online,
-                            "bg-muted-foreground/40": !peer.online,
-                          }}
-                          aria-hidden="true"
-                        />
-                        <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span class="flex min-w-0 items-center gap-1.5">
-                            <strong class="truncate text-body font-semibold">{peer.name}</strong>
-                            <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
-                              {platformLabel(peer.platform)}
+                  {(peer) => {
+                    // useHref renders the anchor in the router's own form: "#/…"
+                    // with hash history, "/…" with memory history in tests.
+                    const href = useHref(() => `/devices/${encodeURIComponent(peer.device_id)}`);
+                    return (
+                      <li>
+                        <a
+                          href={href()}
+                          class="flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition-colors hover:bg-muted aria-[current=page]:bg-accent"
+                        >
+                          <span
+                            class={[
+                              "size-2 shrink-0 rounded-full",
+                              peer.online ? "bg-success" : "bg-muted-foreground/40",
+                            ]}
+                            aria-hidden="true"
+                          />
+                          <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span class="flex min-w-0 items-center gap-1.5">
+                              <strong class="truncate text-body font-semibold">{peer.name}</strong>
+                              <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
+                                {platformLabel(peer.platform)}
+                              </span>
+                            </span>
+                            <span class="truncate text-label text-muted-foreground">
+                              {peer.trusted ? deviceSubtitle(peer) : t("devices.unpaired")}
                             </span>
                           </span>
-                          <span class="truncate text-label text-muted-foreground">
-                            {peer.trusted ? deviceSubtitle(peer) : t("devices.unpaired")}
-                          </span>
-                        </span>
-                        <Show when={peer.trusted && peer.online}>
-                          <ShieldCheck size={12} aria-label={t("devices.online")} />
-                        </Show>
-                      </A>
-                    </li>
-                  )}
+                          <Show when={peer.trusted && peer.online}>
+                            <ShieldCheck size={12} aria-label={t("devices.online")} />
+                          </Show>
+                        </a>
+                      </li>
+                    );
+                  }}
                 </For>
               </ul>
             </Show>
@@ -252,7 +244,7 @@ export function DevicePage() {
                   <dd class="text-body">
                     {peer().trusted
                       ? t("devices.trustedSince", {
-                          date: formatPairedAt(peer().paired_at_ms),
+                          date: formatPairedAt(t, locale(), peer().paired_at_ms),
                         })
                       : t("devices.notTrusted")}
                   </dd>
@@ -279,7 +271,7 @@ export function DevicePage() {
                           <button
                             type="button"
                             class="px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                            aria-pressed={peer().clipboard_policy === value}
+                            aria-pressed={ariaBoolean(peer().clipboard_policy === value)}
                             onClick={() => void applyClipboardPolicy(peer(), value)}
                           >
                             {t(label)}
@@ -312,7 +304,7 @@ export function DevicePage() {
                           <button
                             type="button"
                             class="px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                            aria-pressed={peer().auto_accept === value}
+                            aria-pressed={ariaBoolean(peer().auto_accept === value)}
                             onClick={() => void applyAutoAccept(peer(), value)}
                           >
                             {t(label)}
@@ -348,7 +340,7 @@ export function DevicePage() {
                   fallback={
                     <Button
                       variant="primary"
-                      aria-busy={pairingBusy()}
+                      aria-busy={ariaBoolean(pairingBusy())}
                       onClick={() => void pairWith(peer().device_id)}
                     >
                       {t("devices.pairAction")}

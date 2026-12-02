@@ -16,8 +16,7 @@ export function ConversationList(props: {
 
   return (
     <aside
-      class="flex min-h-0 flex-col border-border bg-muted/30"
-      classList={{ "border-r": true }}
+      class={["flex min-h-0 flex-col border-border bg-muted/30", { "border-r": true }]}
       aria-label={t("chat.listAria")}
     >
       <header class="flex items-center justify-between gap-2.5 px-4 pt-3.5 pb-2.5">
@@ -52,13 +51,15 @@ export function ConversationList(props: {
                     onClick={() => props.onSelect(peer.device_id)}
                   >
                     <span
-                      class="size-2 shrink-0 rounded-full"
-                      classList={{
-                        "bg-success": peer.online,
-                        "bg-warning": !peer.online && peer.session_state === "connecting",
-                        "bg-muted-foreground/40":
-                          !peer.online && peer.session_state !== "connecting",
-                      }}
+                      class={[
+                        "size-2 shrink-0 rounded-full",
+                        {
+                          "bg-success": peer.online,
+                          "bg-warning": !peer.online && peer.session_state === "connecting",
+                          "bg-muted-foreground/40":
+                            !peer.online && peer.session_state !== "connecting",
+                        },
+                      ]}
                       aria-hidden="true"
                     />
                     <span class="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -66,8 +67,10 @@ export function ConversationList(props: {
                         {props.displayName(peer.device_id, peer.name)}
                       </strong>
                       <span
-                        class="text-label text-muted-foreground"
-                        classList={{ "font-mono": preview().isFile }}
+                        class={[
+                          "text-label text-muted-foreground",
+                          { "font-mono": preview().isFile },
+                        ]}
                       >
                         {preview().label ?? t("chat.noMessages")}
                       </span>

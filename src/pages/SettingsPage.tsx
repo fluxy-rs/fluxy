@@ -9,6 +9,7 @@ import { SettingsUpdateSection } from "../components/SettingsUpdateSection";
 import { useI18n, type Locale } from "../i18n";
 import { useTheme, type ThemePreference } from "../theme";
 import { Button, Dialog, toast } from "../ui";
+import { ariaBoolean } from "../lib/aria";
 
 const themeOptions: Array<{
   value: ThemePreference;
@@ -88,7 +89,7 @@ export function SettingsPage() {
                       <button
                         class="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
                         type="button"
-                        aria-pressed={theme.preference() === option.value}
+                        aria-pressed={ariaBoolean(theme.preference() === option.value)}
                         onClick={() => theme.setPreference(option.value)}
                       >
                         <Icon size={16} aria-hidden="true" />
@@ -112,7 +113,7 @@ export function SettingsPage() {
                     <button
                       class="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
                       type="button"
-                      aria-pressed={locale() === option.value}
+                      aria-pressed={ariaBoolean(locale() === option.value)}
                       onClick={() => setLocale(option.value)}
                     >
                       <span>{t(option.key)}</span>

@@ -1,5 +1,5 @@
-import { Button as NeutButton, type ButtonProps } from "../button";
-import { splitProps } from "solid-js";
+import { Button as NeutButton, type ButtonProps } from "@neut/ui/components/button";
+import { omit } from "solid-js";
 
 type Variant = NonNullable<ButtonProps<"button">["variant"]> | "danger";
 
@@ -13,13 +13,13 @@ function mapVariant(variant: Variant | undefined) {
 }
 
 export function Button(props: AppButtonProps) {
-  const [local, rest] = splitProps(props, ["class", "variant", "block", "type"]);
+  const rest = omit(props, "class", "variant", "block", "type");
   return (
     <NeutButton
       {...rest}
-      type={local.type ?? "button"}
-      variant={mapVariant(local.variant)}
-      class={local.block ? `w-full ${local.class ?? ""}` : local.class}
+      type={props.type ?? "button"}
+      variant={mapVariant(props.variant)}
+      class={props.block ? `w-full ${props.class ?? ""}` : props.class}
     />
   );
 }

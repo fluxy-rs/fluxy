@@ -35,8 +35,10 @@ export function TransferActions(props: {
   const button = (label: string, action: TransferAction, destructive = false) => (
     <button
       type="button"
-      class="text-xs underline-offset-2 hover:underline disabled:opacity-50 disabled:hover:no-underline"
-      classList={{ "text-primary": !destructive, "text-destructive": destructive }}
+      class={[
+        "text-xs underline-offset-2 hover:underline disabled:opacity-50 disabled:hover:no-underline",
+        { "text-primary": !destructive, "text-destructive": destructive },
+      ]}
       disabled={props.busy}
       onClick={() => props.onAction(action)}
     >

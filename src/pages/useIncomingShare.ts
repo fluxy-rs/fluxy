@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js";
+import { onSettled } from "solid-js";
 import type { NearbyPeerView, RegisteredFileView } from "../bindings";
 import { takeOpenChatDevice } from "../api/engine";
 import type { useEngine } from "../state/engine";
@@ -23,7 +23,7 @@ export function useIncomingShare(input: {
   /// Desktop has neither channel; the shell mounts this everywhere.
   enabled: () => boolean;
 }) {
-  onMount(() => {
+  onSettled(() => {
     if (!input.enabled()) return;
     let stopped = false;
 
@@ -77,10 +77,10 @@ export function useIncomingShare(input: {
       void drainShared();
     }, 2500);
 
-    onCleanup(() => {
+    return () => {
       stopped = true;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
-    });
+    };
   });
 }
