@@ -417,12 +417,27 @@ The frontend runs on **Solid 2** (`solid-js` 2.0.4, `@solidjs/web` 2.0.4,
 app's wrappers (`src/ui/app/*`), which map the library API onto the one this app
 wants (`variant="danger"`, a `Dialog` with `title`/`footer`/`dismissible`).
 
-The dependency is **temporary**: `"@neut/ui": "link:@neut/ui"` points at the
-linked local checkout while the library's Solid 2 release is unpublished. To set
-it up on a fresh clone: `cd ../neut/ui && bun link && bun run build`, then
-`bun link @neut/ui` here. When neut publishes, replace the link with a version
-range - the packaging question is a separate decision, recorded in
-`docs/neut-ui-gaps.local.md`.
+The dependency is a **local link**: `"@neut/ui": "link:@neut/ui"` points at the
+checkout in `../neut/ui`, whose v0.1.0 tag exists but is not on npm yet (the
+registry still serves 0.0.20, the Solid 1 line). To set it up on a fresh clone:
+`cd ../neut/ui && bun link && bun run build`, then `bun link @neut/ui` here.
+Replace the link with `^0.1.0` the moment 0.1.0 is published.
+
+### A "node" export condition breaks every test that renders a component
+
+v0.1.0 shipped with `exports["."].node` pointing at `dist/server`, a second
+build whose components call `ssrElement` instead of producing DOM. Vitest runs
+test files through the **SSR** pipeline, so it resolves the `node` condition,
+and jsdom received components that render nothing: `MessageScroller` produced an
+empty div, children vanished, and 5 chat tests failed with "unable to find the
+text report.bin". Nothing threw, which is what made it expensive.
+
+Upstream reverted that packaging (neut `a92f317e`, "撤回误加回构建的 SSR 打包")
+because a package that publishes both builds must guarantee the client one wins
+in a browser context, and the condition order did not. So: neut ships one build.
+If a second ever arrives, the fix belongs in its exports map (a `browser`
+condition ahead of `node`), not in this repo's vitest config - the workaround
+tried here redirected `dist/server` to `dist` and had to be deleted.
 
 Always `bun run build` in `../neut/ui` after changing it: fluxy consumes
 `dist/`, so a source edit there is invisible until the package is rebuilt.
