@@ -1,10 +1,20 @@
-@import "tailwindcss";
-
 /*
  * @neut/ui ships one compiled stylesheet; its component class names live there
  * now that the components are a package instead of files under src/.
+ *
+ * It is imported BEFORE Tailwind, and the order matters. The library's sheet
+ * has already been through Tailwind, so it arrives as a finished
+ * `@layer utilities` block. Tailwind emits the app's own utilities into the
+ * same layer, and same-layer rules of equal specificity resolve by source
+ * order - so whichever sheet comes second wins. With the import first, the
+ * app's `p-4` landed after the library block and after the app's own
+ * `max-md:p-0`, and the phone layout kept its 16px padding because the
+ * unreserved `p-4` beat the media-query variant. Importing Tailwind last
+ * regenerates the utilities from this file after the library sheet, which
+ * restores the normal cascade order: base utilities, then their variants.
  */
 @import "@neut/ui/ui.css";
+@import "tailwindcss";
 
 @theme inline {
   --animation-delay-0: 0s;
