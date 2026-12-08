@@ -15,7 +15,16 @@
 // install locations are tried. Everything here runs on Windows, macOS and Linux.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..", "..");
@@ -250,12 +259,25 @@ for (const target of targets) {
 if (bad > 0) fail(`${bad} native libraries are not 16 KB aligned`);
 
 // The release workflow names each asset from the ABI next to its path.
+//
+// The APKs are copied out before being recorded. A release runs this script
+// twice - normal, then --legacy-css - and the second run starts by wiping the
+// Gradle output directory, so a path recorded by the first run points at the
+// legacy build by the time the workflow uploads it. Both assets then carried
+// the legacy archive, with the same size and the same hash, and the normal APK
+// nobody could get was the one for a current WebView.
 if (splitPerAbi) {
+  const suffix = legacyCss ? "-legacy" : "";
+  const copyRoot = join(root, "target", "android-apks");
+  mkdirSync(copyRoot, { recursive: true });
+  const kept = apks.map((apk) => {
+    const abi = abisByApk.get(apk).join(",") || "unknown";
+    const copy = join(copyRoot, `${abi}${suffix}.apk`);
+    copyFileSync(apk, copy);
+    return { abi, copy };
+  });
   const manifest = join(root, "target", legacyCss ? "android-apks-legacy.txt" : "android-apks.txt");
-  writeFileSync(
-    manifest,
-    `${apks.map((apk) => `${abisByApk.get(apk).join(",") || "unknown"} ${apk}`).join("\n")}\n`,
-  );
+  writeFileSync(manifest, `${kept.map((entry) => `${entry.abi} ${entry.copy}`).join("\n")}\n`);
   console.log(`manifest: ${manifest}`);
 }
 
