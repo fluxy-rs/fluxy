@@ -31,8 +31,8 @@
   },
   "license": "AGPL-3.0-only",
   "dependencies": {
-    "@lucide/solid": "^1.85.0",
-    "@neut/ui": "link:@neut/ui",
+    "@lucide/solid": "^1.86.0",
+    "@neut/ui": "^0.1.1",
     "@solidjs/router": "^2.0.1",
     "@solidjs/web": "^2.0.4",
     "@tauri-apps/api": "^2.12.4",

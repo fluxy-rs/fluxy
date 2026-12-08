@@ -5,8 +5,8 @@
     "": {
       "name": "fluxy",
       "dependencies": {
-        "@lucide/solid": "^1.85.0",
-        "@neut/ui": "link:@neut/ui",
+        "@lucide/solid": "^1.86.0",
+        "@neut/ui": "^0.1.1",
         "@solidjs/router": "^2.0.1",
         "@solidjs/web": "^2.0.4",
         "@tauri-apps/api": "^2.12.4",
@@ -130,11 +130,11 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "https://registry.npmmirror.com/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@lucide/solid": ["@lucide/solid@1.86.0", "https://registry.npmmirror.com/@lucide/solid/-/solid-1.86.0.tgz", { "peerDependencies": { "solid-js": "^2.0.0-rc.0" } }, "sha512-3+K3n4+4M2UAjsxITj/bXA+KiscKh/WONc/RQglGtmDB4OhtR4nunP5z4rON40db5L9VsHTHhCkALME6u9/FQg=="],
+    "@lucide/solid": ["@lucide/solid@1.89.0", "https://registry.npmmirror.com/@lucide/solid/-/solid-1.89.0.tgz", { "peerDependencies": { "solid-js": "^2.0.0-rc.0" } }, "sha512-BLofDrb8LLHwGkiBDozIYFt9D/nsifr4g6sHUTVPC7qlep4mpabnR395SJDDeIOkj1ISAngsEtRQOqrL0k+uww=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.5", "https://registry.npmmirror.com/@napi-rs/wasm-runtime/-/wasm-runtime-1.2.5.tgz", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || ^2.0.0-alpha.4", "@emnapi/runtime": "^1.7.1 || ^2.0.0-alpha.4" } }, "sha512-HshSvXzmBxNzqejd3k/KemgQ3hdREUYFRRrgxOZ+gPljDIsO2SDZrVZMd4Z/HsxudQbE62OVyVFE8z9BCurfjA=="],
 
-    "@neut/ui": ["@neut/ui@link:@neut/ui", {}],
+    "@neut/ui": ["@neut/ui@0.1.1", "https://registry.npmmirror.com/@neut/ui/-/ui-0.1.1.tgz", { "peerDependencies": { "@lucide/solid": "^1.86.0", "@solidjs/web": "^2.0.4", "class-variance-authority": "^0.7.1", "cn": "^0.5.2", "solid-js": "^2.0.4" } }, "sha512-E508wD4s2ypfqcXn0Czn1FUHuOzlBRE3gJOF6NevSttGmANA2pxjKS6or/nYiPbShjbhBsiKF8Y+ZW2q/Tcjow=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.156.0", "https://registry.npmmirror.com/@oxc-project/types/-/types-0.156.0.tgz", {}, "sha512-1Duyg48TdJNdyhEB8Xn1L36bT9Pv6GUtlKjHxOys8xkaF/rQq3XJE+bAurSK/AgIz5mGFsb77cn9Pb20+WCScw=="],
 
