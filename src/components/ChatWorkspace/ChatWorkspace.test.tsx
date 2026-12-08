@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { describe, expect, it, vi } from "vitest";
 import { ChatWorkspace } from "./ChatWorkspace";
 import { menuAnchorFrom } from "./ChatWorkspace.utils";
@@ -91,6 +91,35 @@ describe("ChatWorkspace", () => {
     expect(await screen.findByRole("menuitem", { name: "显示传输详情" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "在目录中显示" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "删除此文件" })).toBeInTheDocument();
+  });
+
+  it("keeps a long preview to one line so the list cannot scroll sideways", () => {
+    // A file name has no break opportunities, so an untruncated preview widened
+    // the conversation column and the list grew a horizontal scrollbar. jsdom
+    // does no layout, so this pins the classes that make the CSS truncate.
+    const snapshot = makeSnapshot({
+      chat: { conversations: [makeConversation()], messages: [] },
+      transfers: [
+        makeTransfer({
+          state: "completed",
+          file_name: "screenshot_20261208_171203_com.thep0y.fluxy_extra_long_name.png",
+        }),
+      ],
+    });
+    const engine = createMockEngine({ snapshot: () => snapshot });
+
+    renderWithEngine(() => <ChatWorkspace />, engine);
+
+    // The same name appears twice: once in the conversation list, once on the
+    // file card. The list is the one this bug was about, and "会话列表" labels
+    // both it and the message viewport, so go through the aside.
+    const list = document.querySelector('aside[aria-label="会话列表"]');
+    expect(list).not.toBeNull();
+    const preview = within(list as HTMLElement).getByText(/screenshot_20261208/);
+    expect(preview.className).toContain("truncate");
+    // The column itself must be allowed to shrink, or truncate has nothing to
+    // truncate against.
+    expect(preview.parentElement?.className).toContain("min-w-0");
   });
 
   it("shows no menu while a file is still moving", () => {
