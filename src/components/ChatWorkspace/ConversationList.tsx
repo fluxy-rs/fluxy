@@ -66,9 +66,17 @@ export function ConversationList(props: {
                       <strong class="text-body font-semibold">
                         {props.displayName(peer.device_id, peer.name)}
                       </strong>
+                      {/* The preview is one line, whatever it holds. A file
+                          name has no break opportunities - the underscores and
+                          dots do not help - so without truncation a long one
+                          widened the whole column and the list grew a
+                          horizontal scrollbar. Text previews wrap instead,
+                          which made rows different heights for the same
+                          reason: this is the last thing that happened, not a
+                          thing to read in full. */}
                       <span
                         class={[
-                          "text-label text-muted-foreground",
+                          "truncate text-label text-muted-foreground",
                           { "font-mono": preview().isFile },
                         ]}
                       >
