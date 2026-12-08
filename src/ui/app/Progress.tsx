@@ -1,4 +1,4 @@
-import { Progress as NeutProgress } from "../progress";
+import { Progress as NeutProgress } from "@neut/ui/components/progress";
 
 export function Progress(props: { value: number; label: string }) {
   const value = () => Math.max(0, Math.min(100, props.value));

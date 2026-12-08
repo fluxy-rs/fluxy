@@ -121,5 +121,5 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
 }
 
 export function MockEngineProvider(props: ParentProps<{ engine: EngineContextValue }>) {
-  return <EngineContext.Provider value={props.engine}>{props.children}</EngineContext.Provider>;
+  return <EngineContext value={props.engine}>{props.children}</EngineContext>;
 }

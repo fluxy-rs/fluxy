@@ -4,7 +4,7 @@ import {
   createEffect,
   createSignal,
   onCleanup,
-  onMount,
+  onSettled,
   useContext,
   type Accessor,
   type ParentProps,
@@ -81,6 +81,7 @@ import {
   subscribeEvents,
 } from "../api/engine";
 import { useI18n } from "../i18n";
+import { shellLabels } from "./shell-labels";
 
 export type EngineFailure = {
   code: string;
@@ -279,30 +280,18 @@ export function EngineProvider(props: ParentProps) {
     if (platform) return platform === "android";
     return typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
   };
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
-  createEffect(() => {
-    if (!desktop) return;
-    void setShellLabelsCommand({
-      open: t("tray.open"),
-      quit: t("tray.quit"),
-      autoClipboard: t("tray.autoClipboard"),
-      autostart: t("tray.autostart"),
-      help: t("tray.help"),
-      chatTitle: t("notification.chatTitle"),
-      chatBody: t("notification.chatBody"),
-      clipboardTitle: t("notification.clipboardTitle"),
-      clipboardBody: t("notification.clipboardBody"),
-      clipboardAppliedTitle: t("notification.clipboardAppliedTitle"),
-      clipboardAppliedBody: t("notification.clipboardAppliedBody"),
-      transferTitle: t("notification.transferTitle"),
-      transferBody: t("notification.transferBody"),
-      transferFailedTitle: t("notification.transferFailedTitle"),
-      transferFailedBody: t("notification.transferFailedBody"),
-    }).catch(() => {
-      // Native labels are non-critical; the app remains usable without them.
-    });
-  });
+  // Native labels follow the language; the command is the side effect.
+  createEffect(
+    () => locale(),
+    () => {
+      if (!desktop) return;
+      void setShellLabelsCommand(shellLabels(t)).catch(() => {
+        // Native labels are non-critical; the app remains usable without them.
+      });
+    },
+  );
 
   async function refreshInternal(initial: boolean): Promise<void> {
     if (!desktop) {
@@ -1234,7 +1223,7 @@ export function EngineProvider(props: ParentProps) {
     setPairingNotice(null);
   }
 
-  onMount(() => {
+  onSettled(() => {
     void (async () => {
       await refreshInternal(true);
       if (disposed || !desktop) {
@@ -1252,7 +1241,7 @@ export function EngineProvider(props: ParentProps) {
   });
 
   return (
-    <EngineContext.Provider
+    <EngineContext
       value={{
         snapshot,
         lastEvent,
@@ -1330,7 +1319,7 @@ export function EngineProvider(props: ParentProps) {
       }}
     >
       {props.children}
-    </EngineContext.Provider>
+    </EngineContext>
   );
 }
 

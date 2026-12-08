@@ -38,8 +38,7 @@ export function TrustedDevices(props: {
 
   return (
     <section
-      class="overflow-hidden"
-      classList={{ "rounded-lg border border-border bg-card": !props.bare }}
+      class={["overflow-hidden", { "rounded-lg border border-border bg-card": !props.bare }]}
       aria-labelledby="trust-heading"
     >
       <Show when={!props.bare}>
@@ -72,11 +71,10 @@ export function TrustedDevices(props: {
             {(peer) => (
               <li class="flex items-center gap-3 px-4 py-2.5">
                 <span
-                  class="size-2 shrink-0 rounded-full"
-                  classList={{
-                    "bg-success": peer.online,
-                    "bg-muted-foreground/40": !peer.online,
-                  }}
+                  class={[
+                    "size-2 shrink-0 rounded-full",
+                    peer.online ? "bg-success" : "bg-muted-foreground/40",
+                  ]}
                   aria-hidden="true"
                 />
                 <div class="flex min-w-0 flex-1 flex-col gap-0.5">

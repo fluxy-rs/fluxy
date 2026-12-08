@@ -9,6 +9,10 @@ import { renderWithEngine } from "../../test/render";
 /**
  * A parent either keeps the dialog mounted and flips `open`, or unmounts it -
  * the pairing dialog disappears as soon as the challenge is withdrawn.
+ *
+ * Solid 2 note: focus trapping, the initial focus move and restore-on-close all
+ * live in @neut/ui now (DialogSurface + useFocusTrap), so these cases assert the
+ * library's contract rather than a local reimplementation of it.
  */
 function Host(props: {
   onOpenChange?: (open: boolean) => void;
@@ -65,19 +69,25 @@ function surface(): HTMLElement {
 }
 
 describe("Dialog", () => {
-  it("focuses the first control and loops Tab in both directions", async () => {
+  it("moves focus into the surface and loops Tab in both directions", async () => {
     renderDialog();
+    const dialog = surface();
+
+    // The surface itself takes focus; a control inside it would only do so for
+    // an explicit autofocus.
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
 
     const checkbox = screen.getByRole("checkbox");
     const close = screen.getByRole("button", { name: "关闭" });
-    await waitFor(() => expect(document.activeElement).toBe(checkbox));
 
-    // The close control is the last tab stop in the surface.
+    // The close control is the last tab stop; Tab from it wraps to the first.
     close.focus();
-    fireEvent.keyDown(document, { key: "Tab" });
+    fireEvent.keyDown(dialog, { key: "Tab" });
     expect(document.activeElement).toBe(checkbox);
 
-    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    // Shift+Tab from the first tab stop wraps to the last.
+    checkbox.focus();
+    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(close);
   });
 
@@ -88,7 +98,9 @@ describe("Dialog", () => {
     fireEvent.keyDown(document, { key: "Escape" });
 
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(surface()).toHaveAttribute("data-open", "false");
+    // The exit animation owns the unmount; jsdom has no CSS, so the presence
+    // fallback timer decides when the surface goes away.
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
   });
 
   it("returns focus to the trigger it captured", async () => {
@@ -106,9 +118,10 @@ describe("Dialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "cancel" }));
 
-    await waitFor(() => expect(document.querySelector(".fx-dialog")).toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
+
   it("cannot be dismissed while an answer is still required", async () => {
     // A transfer offer blocks the sender until it is accepted or rejected, so
     // Escape and the corner control must not close it.

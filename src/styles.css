@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/*
+ * @neut/ui ships one compiled stylesheet; its component class names live there
+ * now that the components are a package instead of files under src/.
+ */
+@import "@neut/ui/ui.css";
+
 @theme inline {
   --animation-delay-0: 0s;
   --animation-delay-75: 75ms;

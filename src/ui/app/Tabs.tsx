@@ -7,25 +7,25 @@ import {
   type TabsListProps,
   type TabsProps,
   type TabsTriggerProps,
-} from "../tabs";
-import { splitProps } from "solid-js";
+} from "@neut/ui/components/tabs";
+import { omit } from "solid-js";
 
 export function Tabs(props: TabsProps) {
-  const [local, rest] = splitProps(props, ["class"]);
-  return <NeutTabs {...rest} class={local.class} />;
+  const rest = omit(props, "class");
+  return <NeutTabs {...rest} class={props.class} />;
 }
 
 export function TabsList(props: TabsListProps) {
-  const [local, rest] = splitProps(props, ["class", "variant"]);
-  return <NeutTabsList {...rest} variant={local.variant ?? "line"} class={local.class} />;
+  const rest = omit(props, "class", "variant");
+  return <NeutTabsList {...rest} variant={props.variant ?? "line"} class={props.class} />;
 }
 
 export function TabsTrigger(props: TabsTriggerProps) {
-  const [local, rest] = splitProps(props, ["class"]);
-  return <NeutTabsTrigger {...rest} class={local.class} />;
+  const rest = omit(props, "class");
+  return <NeutTabsTrigger {...rest} class={props.class} />;
 }
 
 export function TabsContent(props: TabsContentProps) {
-  const [local, rest] = splitProps(props, ["class"]);
-  return <NeutTabsContent {...rest} class={local.class} />;
+  const rest = omit(props, "class");
+  return <NeutTabsContent {...rest} class={props.class} />;
 }

@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { ChevronRight } from "../lib/icons";
 
 /**
@@ -19,8 +20,10 @@ export function SettingsRow(props: {
 }) {
   return (
     <div
-      class="flex items-center justify-between gap-4 px-4 py-3 not-last:border-b not-last:border-border"
-      classList={{ "flex-col items-stretch": props.stacked }}
+      class={[
+        "flex items-center justify-between gap-4 px-4 py-3 not-last:border-b not-last:border-border",
+        { "flex-col items-stretch": props.stacked },
+      ]}
     >
       <div class="flex min-w-0 flex-col gap-0.5">
         <span class="text-sm font-medium">{props.label}</span>

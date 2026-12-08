@@ -1,1 +1,0 @@
-export { AvatarBadge } from "./AvatarBadge";

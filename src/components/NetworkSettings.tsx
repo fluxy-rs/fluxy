@@ -1,10 +1,12 @@
-import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
 import { Check, Copy, LoaderCircle, Network, RotateCcw, ShieldAlert, Wifi } from "../lib/icons";
 import type { InterfaceOptionView } from "../bindings";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { Button, Dialog, toast } from "../ui";
-import { copyText, formatTime } from "../lib/format";
+import { copyText } from "../lib/format";
+import { interfaceReport, rebindReport } from "./NetworkSettings.utils";
+import { ariaBoolean } from "../lib/aria";
 
 type Mode = "auto" | "manual";
 
@@ -75,29 +77,31 @@ export function NetworkSettings() {
     return chosen !== null && chosen !== network().local_address;
   });
 
+  // Called from the effect's apply phase; activeOption is untracked because the
+  // compute above already tracks everything seed depends on.
   function seed() {
     setMode(network().selection_mode === "manual" ? "manual" : "auto");
-    const option = activeOption();
+    const option = untrack(activeOption);
     setInterfaceName(option?.name ?? null);
     setAddress(network().local_address ?? option?.addresses[0] ?? null);
   }
 
-  seed();
-
-  // Adopt a selection the runtime moved on its own (an automatic rebind, or a
-  // manual address that came back) unless the user has an unapplied change.
+  // The first run seeds unconditionally; later runs adopt a selection the
+  // runtime moved on its own, never overwriting a change the user has not
+  // applied yet.
+  let seeded = false;
   createEffect(
-    on(
-      () =>
-        network().selection_mode +
-        "|" +
-        String(network().interface_index) +
-        "|" +
-        (network().local_address ?? ""),
-      () => {
-        if (!dirty()) seed();
-      },
-    ),
+    () =>
+      network().selection_mode +
+      "|" +
+      String(network().interface_index) +
+      "|" +
+      (network().local_address ?? ""),
+    () => {
+      if (seeded && untrack(dirty)) return;
+      seeded = true;
+      seed();
+    },
   );
 
   function chooseInterface(option: InterfaceOptionView) {
@@ -142,40 +146,7 @@ export function NetworkSettings() {
     }
   }
 
-  function interfaceText(): string {
-    const view = network();
-    const lines = view.interface_options.map((option) => {
-      const marks = [
-        option.up ? "up" : "down",
-        option.kind,
-        "index=" + String(option.index),
-        option.virtual_adapter ? "virtual" : "physical",
-        option.default_route ? "default-route" : "no-default-route",
-        option.recommended ? "recommended" : "",
-        option.index === view.interface_index ? "active" : "",
-      ].filter(Boolean);
-      return (
-        option.label +
-        " (" +
-        option.name +
-        ") [" +
-        marks.join(", ") +
-        "] addresses=" +
-        (option.addresses.join(", ") || "none")
-      );
-    });
-    return [
-      "mode=" + view.selection_mode,
-      "source=" + view.selection_source,
-      "interface=" + (view.interface ?? "-"),
-      "address=" + (view.local_address ?? "-"),
-      "listen=" + (view.listen_addr ?? "-"),
-      "pinned=" + String(view.interface_pinned),
-      "rebinds=" + String(view.rebind_count),
-      "",
-      ...lines,
-    ].join("\n");
-  }
+  const interfaceText = () => interfaceReport(network());
 
   async function copyInterfaces() {
     if (await copyText(interfaceText())) {
@@ -185,13 +156,7 @@ export function NetworkSettings() {
     }
   }
 
-  function rebindText(): string {
-    if (network().rebind_count === 0) return t("network.rebindNever");
-    const base = t("network.rebindCount", { count: network().rebind_count });
-    const last = network().last_rebind_ms;
-    if (last === null) return base;
-    return base + " · " + t("network.rebindLast", { time: formatTime(last, locale()) });
-  }
+  const rebindText = () => rebindReport(network(), t, locale());
 
   const kindKey = (kind: string) => KIND_KEYS[kind] ?? "network.kindOther";
   const sourceKey = (source: string) => SOURCE_KEYS[source] ?? "network.sourceFirstAvailable";
@@ -270,10 +235,12 @@ export function NetworkSettings() {
         <span class="text-sm font-medium">{t("network.modeLabel")}</span>
         <div class="flex gap-1" role="group" aria-label={t("network.modeLabel")}>
           <button
-            class="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-            classList={{ "is-selected": mode() === "auto" }}
+            class={[
+              "rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground",
+              { "is-selected": mode() === "auto" },
+            ]}
             type="button"
-            aria-pressed={mode() === "auto"}
+            aria-pressed={ariaBoolean(mode() === "auto")}
             onClick={() => chooseMode("auto")}
           >
             <Network size={15} aria-hidden="true" />
@@ -283,10 +250,12 @@ export function NetworkSettings() {
             </Show>
           </button>
           <button
-            class="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-            classList={{ "is-selected": mode() === "manual" }}
+            class={[
+              "rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground",
+              { "is-selected": mode() === "manual" },
+            ]}
             type="button"
-            aria-pressed={mode() === "manual"}
+            aria-pressed={ariaBoolean(mode() === "manual")}
             onClick={() => chooseMode("manual")}
           >
             <Wifi size={15} aria-hidden="true" />
@@ -309,12 +278,14 @@ export function NetworkSettings() {
               <li>
                 <button
                   type="button"
-                  class="flex flex-col gap-1 rounded-lg border border-border p-3 text-left transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-accent"
-                  classList={{
-                    "is-selected": isSelected(option),
-                    "is-current": isCurrent(option),
-                  }}
-                  aria-pressed={isSelected(option)}
+                  class={[
+                    "flex flex-col gap-1 rounded-lg border border-border p-3 text-left transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-accent",
+                    {
+                      "is-selected": isSelected(option),
+                      "is-current": isCurrent(option),
+                    },
+                  ]}
+                  aria-pressed={ariaBoolean(isSelected(option))}
                   disabled={mode() !== "manual" || !option.up}
                   title={t("network.interfaceSelect", { label: option.label })}
                   onClick={() => chooseInterface(option)}
@@ -388,10 +359,12 @@ export function NetworkSettings() {
                 <For each={option().addresses}>
                   {(value, index) => (
                     <button
-                      class="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                      classList={{ "is-selected": address() === value }}
+                      class={[
+                        "rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground",
+                        { "is-selected": address() === value },
+                      ]}
                       type="button"
-                      aria-pressed={address() === value}
+                      aria-pressed={ariaBoolean(address() === value)}
                       onClick={() => {
                         setAddress(value);
                         setFailure(null);

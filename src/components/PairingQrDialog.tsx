@@ -17,8 +17,7 @@ export function PairingQrDialog(props: { open: boolean; onOpenChange: (open: boo
   const { t } = useI18n();
   const [svg, setSvg] = createSignal("");
 
-  const refresh = () => {
-    const payload = pairingPayload(engine.snapshot());
+  const renderPayload = (payload: string) => {
     if (!payload) {
       setSvg("");
       return;
@@ -33,11 +32,16 @@ export function PairingQrDialog(props: { open: boolean; onOpenChange: (open: boo
     }
   };
 
+  const refresh = () => renderPayload(pairingPayload(engine.snapshot()));
+
   // The address follows the network, so the code is rebuilt when the dialog
   // opens and refreshed while it stays open rather than once at mount.
-  createEffect(() => {
-    if (props.open) refresh();
-  });
+  createEffect(
+    () => (props.open ? pairingPayload(engine.snapshot()) : null),
+    (payload) => {
+      if (payload !== null) renderPayload(payload);
+    },
+  );
   const timer = window.setInterval(() => {
     if (props.open) refresh();
   }, 4000);

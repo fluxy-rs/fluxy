@@ -1,5 +1,5 @@
 import { platformLabel } from "../lib/platform";
-import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { For, Show, createSignal, onCleanup } from "solid-js";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -20,9 +20,11 @@ import { EmptyState } from "../components/EmptyState";
 import { PageFrame } from "../components/PageFrame";
 import { PageTitle } from "../components/PageTitle";
 import { Button, toast } from "../ui";
-import { Switch } from "../ui/switch";
+import { Switch } from "@neut/ui/components/switch";
 import { formatClock, shortId } from "../lib/format";
 import type { ClipboardReceivePolicy, ClipboardShareView } from "../bindings";
+import { ariaBoolean } from "../lib/aria";
+import { useClipboardSelection } from "./useClipboardSelection";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -92,21 +94,13 @@ export function ClipboardPage() {
       .sort((a, b) => b.created_at_ms - a.created_at_ms)
       .slice(0, 10);
 
-  createEffect(() => {
-    const online = onlineTrusted();
-    const current = selectedId();
-    if (online.length === 0) {
-      if (current) setSelectedId(null);
-      return;
-    }
-    if (!current || !online.some((peer) => peer.device_id === current)) {
-      setSelectedId(online[0].device_id);
-    }
-  });
-
-  createEffect(() => {
-    const expired = pendingIncoming().some((share) => share.expires_at_ms <= now());
-    if (expired) void engine.refresh();
+  useClipboardSelection({
+    onlineTrusted,
+    selectedId,
+    setSelectedId,
+    pendingIncoming,
+    now,
+    refresh: () => void engine.refresh(),
   });
 
   function peerName(deviceId: string): string {
@@ -258,7 +252,7 @@ export function ClipboardPage() {
                           type="button"
                           class="flex w-full items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-accent"
                           onClick={() => setSelectedId(peer.device_id)}
-                          aria-pressed={selectedId() === peer.device_id}
+                          aria-pressed={ariaBoolean(selectedId() === peer.device_id)}
                         >
                           <span
                             class="size-2 shrink-0 rounded-full bg-success"
@@ -488,12 +482,14 @@ export function ClipboardPage() {
                           {(option) => (
                             <button
                               type="button"
-                              class="rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                              classList={{
-                                "is-active": peer.clipboard_policy === option.value,
-                                "is-auto": option.value === "auto",
-                              }}
-                              aria-pressed={peer.clipboard_policy === option.value}
+                              class={[
+                                "rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground",
+                                {
+                                  "is-active": peer.clipboard_policy === option.value,
+                                  "is-auto": option.value === "auto",
+                                },
+                              ]}
+                              aria-pressed={ariaBoolean(peer.clipboard_policy === option.value)}
                               disabled={policyBusy() !== null}
                               onClick={() => void updatePolicy(peer.device_id, option.value)}
                             >

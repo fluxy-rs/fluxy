@@ -1,5 +1,9 @@
-import { Tooltip as NeutTooltip, TooltipContent, TooltipTrigger } from "../tooltip";
-import type { JSX } from "solid-js";
+import {
+  Tooltip as NeutTooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@neut/ui/components/tooltip";
+import type { JSX } from "@solidjs/web";
 import { Button } from "./Button";
 
 export function Tooltip(props: { label: string; children: JSX.Element }) {
@@ -26,8 +30,7 @@ export function IconButton(props: {
         component={Button}
         variant="ghost"
         size="sm"
-        class="size-8 p-0"
-        classList={{ "bg-muted": props.active }}
+        class={["size-8 p-0", { "bg-muted": props.active }]}
         aria-label={props.label}
         onClick={props.onClick}
         disabled={props.disabled}

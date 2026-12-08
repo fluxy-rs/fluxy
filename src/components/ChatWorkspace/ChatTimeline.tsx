@@ -8,7 +8,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
-} from "../../ui/message-scroller";
+} from "@neut/ui/components/message-scroller";
 import { FileCard } from "./FileCard";
 import { TextBubble } from "./TextBubble";
 import type { TimelineEntry } from "./ChatWorkspace.types";

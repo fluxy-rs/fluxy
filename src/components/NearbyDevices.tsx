@@ -5,13 +5,14 @@ import { useI18n } from "../i18n";
 import { EmptyState } from "./EmptyState";
 import { Button } from "../ui";
 import { shortId } from "../lib/format";
+import { ariaBoolean } from "../lib/aria";
 
 export function NearbyDevices(props: { compact?: boolean }) {
   const engine = useEngine();
   const { t } = useI18n();
   const nearby = () => (engine.snapshot()?.peers ?? []).filter((peer) => !peer.trusted);
   const pairingBusy = () => engine.pairingBusy() || Boolean(engine.pairing());
-
+  const pairingWith = (id: string) => engine.pairing()?.peer_device_id === id;
   function pair(deviceId: string) {
     // The button stays focusable while a challenge is pending so that closing
     // the dialog returns focus to the control that opened it.
@@ -56,12 +57,12 @@ export function NearbyDevices(props: { compact?: boolean }) {
                       type="button"
                       aria-label={t("pairing.pairWith", { name: peer.name })}
                       title={t("pairing.pairWith", { name: peer.name })}
-                      aria-disabled={pairingBusy() || undefined}
-                      aria-busy={engine.pairing()?.peer_device_id === peer.device_id || undefined}
+                      aria-disabled={ariaBoolean(pairingBusy() || undefined)}
+                      aria-busy={ariaBoolean(pairingWith(peer.device_id))}
                       onClick={() => pair(peer.device_id)}
                     >
                       <Show
-                        when={engine.pairing()?.peer_device_id === peer.device_id}
+                        when={pairingWith(peer.device_id)}
                         fallback={<Radio size={14} aria-hidden="true" />}
                       >
                         <LoaderCircle size={14} class="animate-spin" aria-hidden="true" />
@@ -119,8 +120,8 @@ export function NearbyDevices(props: { compact?: boolean }) {
                   <Button
                     variant="outline"
                     size="xs"
-                    aria-disabled={pairingBusy() || undefined}
-                    aria-busy={engine.pairing()?.peer_device_id === peer.device_id || undefined}
+                    aria-disabled={ariaBoolean(pairingBusy() || undefined)}
+                    aria-busy={ariaBoolean(pairingWith(peer.device_id))}
                     onClick={() => pair(peer.device_id)}
                     icon={
                       engine.pairing()?.peer_device_id === peer.device_id ? (

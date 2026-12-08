@@ -1,1 +1,0 @@
-export { EmptyDescription } from "./EmptyDescription";

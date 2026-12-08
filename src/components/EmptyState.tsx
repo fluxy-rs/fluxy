@@ -1,5 +1,5 @@
-import type { JSX } from "solid-js";
-import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "../ui/empty";
+import type { JSX } from "@solidjs/web";
+import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "@neut/ui/components/empty";
 
 /**
  * The shared "nothing here yet" panel.

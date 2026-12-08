@@ -1,6 +1,6 @@
 import { For, createEffect, type Component } from "solid-js";
-import { Popover, PopoverContent } from "../ui/popover";
-import { usePopoverContext } from "../ui/popover/Popover/Popover.context";
+import { Popover, PopoverContent } from "@neut/ui/components/popover";
+import { usePopoverContext } from "@neut/ui/components/popover";
 
 /** One row of the message menu. */
 export type MessageAction = {
@@ -69,10 +69,7 @@ export function MessageActions(props: {
                   }}
                 >
                   <Icon size={22} class={action.destructive ? "text-[#ff8a80]" : "text-white"} />
-                  <span
-                    class="text-xs leading-tight"
-                    classList={{ "text-[#ff8a80]": action.destructive }}
-                  >
+                  <span class={["text-xs leading-tight", { "text-[#ff8a80]": action.destructive }]}>
                     {action.label}
                   </span>
                 </button>
@@ -101,36 +98,38 @@ function PointerAnchor(props: { anchor: MenuAnchor | null }) {
   // positioner watches the reference identity, so reusing it would leave the
   // menu where the first press put it. Mounting is not enough either - the
   // component is alive before the first long press, when there is no anchor.
-  createEffect(() => {
-    const anchor = props.anchor;
-    if (!anchor) return;
-    // The library builds these for exactly this: a press point standing in
-    // for a trigger element. The cast is the popover context being narrower
-    // than the positioner it feeds.
-    // A box, not a point: with zero height the positioner can only flip the
-    // panel across the line it was given, which put the menu on top of a tall
-    // message. With the message box it flips above/below the whole message.
-    const box = {
-      x: anchor.x,
-      y: anchor.y,
-      width: anchor.width,
-      height: anchor.height,
-      top: anchor.y,
-      left: anchor.x,
-      right: anchor.x + anchor.width,
-      bottom: anchor.y + anchor.height,
-    };
-    const element = {
-      contextElement: undefined,
-      getBoundingClientRect: () => box,
-    };
-    // The popover asks its reference whether a press landed inside it. A
-    // virtual element has no DOM, so answer no rather than not answering:
-    // a missing method makes the outside-press handler throw and the menu
-    // then never closes.
-    const reference = Object.assign(element, { contains: () => false });
-    ctx.setReference(reference as unknown as Element);
-  });
+  createEffect(
+    () => props.anchor,
+    (anchor) => {
+      if (!anchor) return;
+      // The library builds these for exactly this: a press point standing in
+      // for a trigger element. The cast is the popover context being narrower
+      // than the positioner it feeds.
+      // A box, not a point: with zero height the positioner can only flip the
+      // panel across the line it was given, which put the menu on top of a tall
+      // message. With the message box it flips above/below the whole message.
+      const box = {
+        x: anchor.x,
+        y: anchor.y,
+        width: anchor.width,
+        height: anchor.height,
+        top: anchor.y,
+        left: anchor.x,
+        right: anchor.x + anchor.width,
+        bottom: anchor.y + anchor.height,
+      };
+      const element = {
+        contextElement: undefined,
+        getBoundingClientRect: () => box,
+      };
+      // The popover asks its reference whether a press landed inside it. A
+      // virtual element has no DOM, so answer no rather than not answering:
+      // a missing method makes the outside-press handler throw and the menu
+      // then never closes.
+      const reference = Object.assign(element, { contains: () => false });
+      ctx.setReference(reference as unknown as Element);
+    },
+  );
 
   return null;
 }

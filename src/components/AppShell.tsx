@@ -1,77 +1,31 @@
-import { Show, createEffect, type ParentProps } from "solid-js";
-import { useLocation, useNavigate } from "@solidjs/router";
-import { TooltipProvider } from "../ui/tooltip";
+import { Show, type ParentProps } from "solid-js";
+import { useLocation } from "@solidjs/router";
+import { TooltipProvider } from "@neut/ui/components/tooltip";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
-import { useTheme } from "../theme";
 import { ErrorBanner, ErrorState } from "./ErrorState";
 import { LoadingState } from "./LoadingState";
 import { PairingDialog } from "./PairingDialog";
 import { MobileNav } from "./MobileNav";
 import { Sidebar } from "./Sidebar";
-import { ToastOutlet, toast } from "../ui";
+import { ToastOutlet } from "../ui";
 import { IncomingOfferDialog } from "./IncomingOfferDialog";
 import { ReceiveDirDialog } from "./ReceiveDirDialog";
 import { IncomingShareBridge } from "./IncomingShareBridge";
 import { createCompact } from "../lib/viewport";
-
-function titleKey(pathname: string): string {
-  if (pathname.startsWith("/transfers")) return "transfers.title";
-  if (pathname.startsWith("/clipboard")) return "clipboard.title";
-  if (pathname.startsWith("/settings")) return "settings.title";
-  if (pathname.startsWith("/help")) return "help.title";
-  return "home.title";
-}
+import { useShellEffects } from "./useShellEffects";
 
 export function AppShell(props: ParentProps) {
   const engine = useEngine();
   const { t } = useI18n();
-  const theme = useTheme();
   const location = useLocation();
-  const navigate = useNavigate();
 
   /// Whether the page should be a flex column that owns the full height.
   /// A question about the window, not the platform: a car unit is Android on
   /// a 1280 px screen, and `engine.mobile()` sized its device card to content.
   const compact = createCompact();
 
-  createEffect(() => {
-    document.title = `${t(titleKey(location.pathname))} · Fluxy`;
-  });
-
-  createEffect(() => {
-    // Keep the window behind the status bar on the page background. The colour
-    // comes from the stylesheet so a theme change moves both together; the read
-    // is deferred because the stylesheet applies after this effect runs.
-    theme.resolved();
-    queueMicrotask(() => {
-      const value = getComputedStyle(document.documentElement).getPropertyValue("--fx-bg").trim();
-      if (value) void engine.setChromeColor(value).catch(() => undefined);
-    });
-  });
-
-  // The tray cannot drive the router, so it raises a shell request instead.
-  createEffect(() => {
-    const request = engine.shellRequest();
-    if (!request) return;
-    engine.clearShellRequest();
-    if (request.type === "help_requested") navigate("/help");
-  });
-
-  createEffect(() => {
-    const notice = engine.pairingNotice();
-    if (!notice) return;
-    if (notice.kind === "succeeded") {
-      toast.success(t("pairing.successToast", { name: notice.device_name }));
-    } else if (notice.code === "pairing_expired") {
-      toast.error(t("pairing.expiredToast"));
-    } else if (notice.code === "pairing_rejected" || notice.code === "sas_mismatch") {
-      toast.error(t("pairing.rejectedToast"));
-    } else {
-      toast.error(t("pairing.failedToast", { message: notice.message }));
-    }
-    engine.clearPairingNotice();
-  });
+  useShellEffects();
 
   return (
     <TooltipProvider delay={420} closeDelay={100}>
@@ -90,20 +44,22 @@ export function AppShell(props: ParentProps) {
         <div class="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)]">
           <main
             id="main"
-            class="relative min-h-0 min-w-0 overflow-y-auto p-4 max-md:p-0"
-            classList={{
-              // Sections that own the full height - the conversation workspace
-              // and, on a desktop, the device list - must not scroll as a whole
-              // page: their columns scroll independently.
-              //
-              // The platform check is not `engine.desktop`: that only asks
-              // whether the Tauri bridge exists, which is equally true on
-              // Android. Using it here locked the phone's device page to
-              // overflow:hidden, so the page could not be dragged at all.
-              "flex flex-col overflow-hidden":
-                location.pathname.startsWith("/chat") ||
-                (!compact() && location.pathname.startsWith("/devices")),
-            }}
+            class={[
+              "relative min-h-0 min-w-0 overflow-y-auto p-4 max-md:p-0",
+              {
+                // Sections that own the full height - the conversation workspace
+                // and, on a desktop, the device list - must not scroll as a whole
+                // page: their columns scroll independently.
+                //
+                // The platform check is not `engine.desktop`: that only asks
+                // whether the Tauri bridge exists, which is equally true on
+                // Android. Using it here locked the phone's device page to
+                // overflow:hidden, so the page could not be dragged at all.
+                "flex flex-col overflow-hidden":
+                  location.pathname.startsWith("/chat") ||
+                  (!compact() && location.pathname.startsWith("/devices")),
+              },
+            ]}
             tabindex="-1"
           >
             <Show

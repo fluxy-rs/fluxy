@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { HashRouter, Route } from "@solidjs/router";
+import { createRouter, memoryHistory } from "@solidjs/router";
 import { createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { AppShell } from "../components/AppShell";
@@ -22,18 +22,21 @@ import type { EngineContextValue } from "../state/engine";
  * trap, Escape, and the chat composer - are driven with keydown.
  */
 function renderApp(engine: Partial<EngineContextValue>, hash = "#/"): ReturnType<typeof render> {
-  window.location.hash = hash;
   const mock = createMockEngine(engine);
+  const Router = createRouter({
+    routes: [
+      { path: "/", component: DevicePage },
+      { path: "/devices/:deviceId", component: DevicePage },
+      { path: "/chat", component: ChatPage },
+      { path: "/chat/:deviceId", component: ChatPage },
+    ],
+    history: memoryHistory(hash.replace(/^#/, "")),
+  });
   return render(() => (
     <ThemeProvider>
       <I18nProvider>
         <MockEngineProvider engine={mock}>
-          <HashRouter root={AppShell}>
-            <Route path="/" component={DevicePage} />
-            <Route path="/devices/:deviceId" component={DevicePage} />
-            <Route path="/chat" component={ChatPage} />
-            <Route path="/chat" component={ChatPage} />
-          </HashRouter>
+          <Router>{(props) => <AppShell>{props.children}</AppShell>}</Router>
         </MockEngineProvider>
       </I18nProvider>
     </ThemeProvider>
@@ -135,11 +138,13 @@ describe("keyboard main flow", () => {
     const items = focusableIn(dialog());
     expect(items.length).toBeGreaterThan(1);
 
+    // @neut/ui's trap is a keydown handler on the dialog surface, not a
+    // document listener: the event has to originate inside the surface.
     items[0].focus();
-    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    fireEvent.keyDown(dialog(), { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(items[items.length - 1]);
 
-    fireEvent.keyDown(document, { key: "Tab" });
+    fireEvent.keyDown(dialog(), { key: "Tab" });
     expect(document.activeElement).toBe(items[0]);
 
     fireEvent.keyDown(document, { key: "Escape" });

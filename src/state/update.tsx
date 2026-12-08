@@ -1,10 +1,13 @@
-import { createContext, useContext, onMount, type ParentProps } from "solid-js";
+import { createContext, useContext, onSettled, type ParentProps } from "solid-js";
 import { useI18n } from "../i18n";
 import { useEngine } from "./engine";
 import { toast } from "../ui";
 import { useSettingsUpdate, type SettingsUpdate } from "../components/useSettingsUpdate";
 
-const UpdateContext = createContext<SettingsUpdate>();
+// Optional context: tests render the button on its own, so the default is
+// `null` (Solid 2 throws on a missing provider otherwise) and useUpdate falls
+// back to a shared instance.
+const UpdateContext = createContext<SettingsUpdate | null>(null);
 
 /// One update state for the whole window.
 ///
@@ -16,7 +19,7 @@ export function UpdateProvider(props: ParentProps) {
   const { t } = useI18n();
   const update = useSettingsUpdate();
 
-  onMount(() => {
+  onSettled(() => {
     // Both platforms install updates: the desktop through the updater plugin,
     // Android through the system installer once the APK is verified.
     // A failed check at launch stays silent on purpose - the user did not ask
@@ -31,7 +34,7 @@ export function UpdateProvider(props: ParentProps) {
     });
   });
 
-  return <UpdateContext.Provider value={update}>{props.children}</UpdateContext.Provider>;
+  return <UpdateContext value={update}>{props.children}</UpdateContext>;
 }
 
 /// Shared state when the app is running.

@@ -1,5 +1,6 @@
-import { Show, createSignal, onMount, type JSX } from "solid-js";
-import { Sheet, SheetContent } from "../ui/sheet";
+import { Show, createSignal, onSettled } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Sheet, SheetContent } from "@neut/ui/components/sheet";
 import { PageFrame } from "./PageFrame";
 
 /**
@@ -13,7 +14,7 @@ import { PageFrame } from "./PageFrame";
 export function RoutedSheet(props: { title: string; description?: string; children: JSX.Element }) {
   const [wide, setWide] = createSignal(false);
 
-  onMount(() => {
+  onSettled(() => {
     const query = window.matchMedia("(min-width: 768px)");
     setWide(query.matches);
     const onChange = (event: MediaQueryListEvent) => setWide(event.matches);

@@ -1,5 +1,5 @@
-import { Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
-import { Checkbox } from "../ui/checkbox";
+import { Show, createEffect, createSignal, onSettled } from "solid-js";
+import { Checkbox } from "@neut/ui/components/checkbox";
 import { LoaderCircle, ShieldAlert, ShieldCheck } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
@@ -22,18 +22,17 @@ export function PairingDialog() {
   const expired = () => remaining() <= 0;
 
   createEffect(
-    on(
-      () => pairing()?.challenge_id,
-      () => setAcknowledged(false),
-    ),
+    () => pairing()?.challenge_id,
+    () => {
+      setAcknowledged(false);
+    },
   );
 
-  onMount(() => {
+  onSettled(() => {
     timer = window.setInterval(() => setNow(Date.now()), 500);
-  });
-
-  onCleanup(() => {
-    if (timer !== undefined) window.clearInterval(timer);
+    return () => {
+      if (timer !== undefined) window.clearInterval(timer);
+    };
   });
 
   const close = () => {
@@ -100,7 +99,7 @@ export function PairingDialog() {
               <i aria-hidden="true" />
               <span>{current().sas.slice(3)}</span>
             </output>
-            <span class="text-label text-muted-foreground" classList={{ "is-expired": expired() }}>
+            <span class={["text-label text-muted-foreground", { "is-expired": expired() }]}>
               {expired()
                 ? t("pairing.expired")
                 : t("pairing.expiresIn", { time: clock(remaining()) })}
@@ -116,7 +115,7 @@ export function PairingDialog() {
             <Checkbox
               checked={acknowledged()}
               disabled={expired() || engine.pairingBusy()}
-              onChange={(checked) => setAcknowledged(checked)}
+              onCheckedChange={(checked) => setAcknowledged(checked)}
             />
             <span>{t("pairing.acknowledge")}</span>
           </label>

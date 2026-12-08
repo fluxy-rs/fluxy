@@ -1,5 +1,5 @@
 import { Show, createSignal } from "solid-js";
-import { A, useLocation } from "@solidjs/router";
+import { useHref, useLocation } from "@solidjs/router";
 import { copyText } from "../lib/format";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
@@ -59,17 +59,22 @@ export function Sidebar() {
         {primaryNav.map((item) => {
           const Icon = item.icon;
           const active = () => isActivePath(location.pathname, item.href);
+          // Router 2 has no <A>; useHref renders the hash form ("#/devices"),
+          // which keeps middle-click and open-in-new-tab working.
+          const href = useHref(() => item.href);
           return (
-            <A
-              href={item.href}
-              class="grid size-10 place-items-center rounded-lg text-[var(--sidebar-foreground)] transition-colors hover:bg-white/10 hover:text-[var(--sidebar-foreground)] aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground"
-              classList={{ "is-active": active() }}
+            <a
+              href={href()}
+              class={[
+                "grid size-10 place-items-center rounded-lg text-[var(--sidebar-foreground)] transition-colors hover:bg-white/10 hover:text-[var(--sidebar-foreground)] aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground",
+                { "is-active": active() },
+              ]}
               aria-current={active() ? "page" : undefined}
               aria-label={t(item.key)}
               title={t(item.key)}
             >
               <Icon size={20} aria-hidden="true" />
-            </A>
+            </a>
           );
         })}
       </nav>

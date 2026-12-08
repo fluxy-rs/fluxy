@@ -49,21 +49,22 @@ export function IncomingOfferDialog() {
   // inside the effect would make the effect depend on its own write and spin.
   let shown = false;
 
-  createEffect(() => {
-    const next = engine
-      .incomingOffers()
-      .filter((offer) => !answeredWithoutAsking(engine, offer.device_id));
-    clearTimeout(timer);
-    if (!shown) {
-      setIncoming(next);
-      shown = next.length > 0;
-      return;
-    }
-    timer = setTimeout(() => {
-      setIncoming(next);
-      shown = next.length > 0;
-    }, ARRIVAL_WINDOW_MS);
-  });
+  createEffect(
+    () =>
+      engine.incomingOffers().filter((offer) => !answeredWithoutAsking(engine, offer.device_id)),
+    (next) => {
+      clearTimeout(timer);
+      if (!shown) {
+        setIncoming(next);
+        shown = next.length > 0;
+        return;
+      }
+      timer = setTimeout(() => {
+        setIncoming(next);
+        shown = next.length > 0;
+      }, ARRIVAL_WINDOW_MS);
+    },
+  );
   onCleanup(() => clearTimeout(timer));
 
   const first = () => incoming()[0];

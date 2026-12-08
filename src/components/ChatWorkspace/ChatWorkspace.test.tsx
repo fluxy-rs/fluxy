@@ -262,7 +262,9 @@ describe("ChatWorkspace", () => {
 
     await waitFor(() => expect(sendChat).toHaveBeenCalledWith("peer-1", "keep me"));
     await waitFor(() => expect(textarea).toHaveValue("keep me"));
-    expect(screen.getByRole("button", { name: "发送" })).toBeEnabled();
+    // The label flips back from "sending" only after the rejected promise has
+    // been handled, so waiting for it is the recovery assertion.
+    await waitFor(() => expect(screen.getByRole("button", { name: "发送" })).toBeEnabled());
   });
 
   it("shows a failed message with its retry action", async () => {

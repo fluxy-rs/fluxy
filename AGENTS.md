@@ -408,6 +408,87 @@ gh pr create --base feat/the-first-thing
 The second pull request shows only its own diff. Once the first lands and its
 branch is deleted, GitHub retargets the second at `main` on its own.
 
+## Solid 2 and @neut/ui
+
+The frontend runs on **Solid 2** (`solid-js` 2.0.4, `@solidjs/web` 2.0.4,
+`@solidjs/vite-plugin` 3, `@solidjs/router` 2). The component library is
+**`@neut/ui`** (the same author's `E:\Develpment\neut\ui`), imported by subpath -
+`@neut/ui/components/button` - not from `src/ui/`. `src/ui/` now holds only this
+app's wrappers (`src/ui/app/*`), which map the library API onto the one this app
+wants (`variant="danger"`, a `Dialog` with `title`/`footer`/`dismissible`).
+
+The dependency is a **published version**: `"@neut/ui": "^0.1.1"`. It was a
+`link:` to `../neut/ui` while the Solid 2 release was unpublished, which meant a
+fresh clone could not install at all; 0.1.1 went to npm on 2026-12-08, so the
+link is gone and CI needs nothing special. When changing the library, work in
+`../neut/ui`, publish, and bump the range here - do not reintroduce `bun link`,
+because a leftover junction in `~/.bun/install/global` silently makes
+`bun install` re-adopt the checkout and every local run then tests stale `dist`
+instead of the release.
+
+### A "node" export condition breaks every test that renders a component
+
+v0.1.0 shipped with `exports["."].node` pointing at `dist/server`, a second
+build whose components call `ssrElement` instead of producing DOM. Vitest runs
+test files through the **SSR** pipeline, so it resolves the `node` condition,
+and jsdom received components that render nothing: `MessageScroller` produced an
+empty div, children vanished, and 5 chat tests failed with "unable to find the
+text report.bin". Nothing threw, which is what made it expensive.
+
+Upstream reverted that packaging (neut `a92f317e`, "撤回误加回构建的 SSR 打包")
+because a package that publishes both builds must guarantee the client one wins
+in a browser context, and the condition order did not. So: neut ships one build.
+If a second ever arrives, the fix belongs in its exports map (a `browser`
+condition ahead of `node`), not in this repo's vitest config - the workaround
+tried here redirected `dist/server` to `dist` and had to be deleted.
+
+A local checkout of `../neut/ui` is now only for reading and for producing the
+next release. Testing an unpublished library change end-to-end still needs a
+temporary `bun link` plus `bun run build` there (fluxy consumes `dist/`), but
+undo it before committing: `bun install` re-adopts a leftover junction without
+warning, and the app then runs a stale `dist` that looks like the release.
+
+### Solid 2 rules that bite
+
+- **`createEffect` has two phases**: `createEffect(compute, apply)`.
+  `compute` only reads reactively and returns a value; `apply` runs untracked and
+  may write signals. Writing in `compute` throws `REACTIVE_WRITE_IN_OWNED_SCOPE`
+  in dev, and a one-argument `createEffect` throws `MISSING_EFFECT_FN`.
+  A cleanup is the *return value* of `apply`, not `onCleanup`.
+- **`onMount` is gone**: use `onSettled`, and return its cleanup. Calling
+  `onCleanup` inside an `onSettled` body throws `CLEANUP_IN_FORBIDDEN_SCOPE`.
+- **`on()` is gone**: the dependency becomes the `compute` function;
+  `{ defer: true }` moves to the third options argument.
+- **`classList` is gone**: `class` takes a string, a `{ name: boolean }` record,
+  or a nested array of those (`class={["base", { "is-active": x() }]}`).
+- **`Context` is the provider**: `<Ctx value={...}>`. `createContext<T>()` with
+  no default throws when a provider is missing - an *optional* context must be
+  created as `createContext<T | null>(null)` and checked at the read site
+  (`src/state/update.tsx` is the example).
+- **`solid-js/web` and `solid-js/store` do not exist**; use `@solidjs/web` and
+  the store primitives re-exported from `solid-js`.
+- **ARIA states are strings**: `aria-pressed={boolean}` is a type error. Use
+  `ariaBoolean()` from `src/lib/aria.ts`.
+- **`@solidjs/router` 2 has no components**: the tree is
+  `createRouter({ routes, history: hashHistory() })` and the instance is the
+  provider (`<Router>{(props) => ...}</Router>`); links are plain `<a href="#/...">`;
+  `<Navigate>` is a `useNavigate()` call in setup.
+
+### Tests
+
+Signal writes are batched onto the microtask queue, so a DOM read right after an
+interaction would see the previous frame. `src/test/setup.ts` wraps
+`fireEvent` with `flush()` for exactly that reason - do not add `flush()` after
+every click, but do call `settle()` (from `src/test/render.tsx`) before touching
+controls that register in `onSettled`/ref callbacks. Fake timers freeze the
+queue, so a test that advances them must `flush()` before asserting.
+
+### Styles
+
+`src/styles.css` imports `@neut/ui/ui.css` (the library ships one compiled
+stylesheet). The app's own theme tokens stay in `src/styles.css` and win because
+they come later.
+
 ## Frontend files: one reason to change
 
 The complaint this section answers is real: `ChatWorkspace.tsx` reached 1,200
@@ -432,7 +513,7 @@ src/
   state/            providers and the engine bridge
   api/              typed wrappers over the generated bindings
   lib/              framework-free helpers
-  ui/               vendored neut/ui, not ours to restyle
+  ui/app/           this app's wrappers over @neut/ui, not upstream components
 ```
 
 The split into seven files is a **ceiling, not a template**. A presentational
@@ -497,8 +578,8 @@ goes down.
 
 Two files are outside the count, and the reason is stated in the script:
 `src/i18n/index.tsx` is a translation table, and `src/bindings.ts` is generated.
-`src/ui/**` is vendored from neut/ui and keeps upstream's shape - it is still
-measured, so a copy may not grow, but it is not restyled to suit us.
+`src/ui/app/**` is this app's thin wrapper layer over `@neut/ui`; the library
+itself is a dependency, so there is no vendored copy to keep in step.
 ## Gates before calling something done
 
 ```powershell

@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { Download, LoaderCircle, RefreshCw } from "lucide-solid";
+import { Download, LoaderCircle, RefreshCw } from "../lib/icons";
 import { openExternal } from "../api/external";
 import { releasesPageUrl } from "../api/update";
 import { useI18n } from "../i18n";

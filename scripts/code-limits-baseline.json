@@ -5,17 +5,17 @@
     "jsx": 0
   },
   "src/components/IncomingOfferDialog.tsx": {
-    "lines": 146,
-    "body": 124,
+    "lines": 162,
+    "body": 123,
     "jsx": 6
   },
   "src/components/LocalDeviceSettings.tsx": {
-    "lines": 290,
-    "body": 277,
+    "lines": 288,
+    "body": 275,
     "jsx": 6
   },
   "src/components/NearbyDevices.tsx": {
-    "lines": 144,
+    "lines": 145,
     "body": 136,
     "jsx": 9
   },
@@ -25,23 +25,18 @@
     "jsx": 7
   },
   "src/components/NetworkSettings.tsx": {
-    "lines": 486,
-    "body": 451,
+    "lines": 459,
+    "body": 422,
     "jsx": 10
   },
   "src/components/PairingDialog.tsx": {
-    "lines": 136,
-    "body": 124,
+    "lines": 135,
+    "body": 123,
     "jsx": 5
   },
-  "src/components/Sidebar.tsx": {
-    "lines": 168,
-    "body": 149,
-    "jsx": 6
-  },
   "src/components/TrustedDevices.tsx": {
-    "lines": 139,
-    "body": 125,
+    "lines": 137,
+    "body": 123,
     "jsx": 7
   },
   "src/pages/AdvancedSettingsPage.tsx": {
@@ -50,13 +45,13 @@
     "jsx": 10
   },
   "src/pages/ClipboardPage.tsx": {
-    "lines": 563,
-    "body": 531,
+    "lines": 559,
+    "body": 525,
     "jsx": 12
   },
   "src/pages/DevicePage.tsx": {
-    "lines": 401,
-    "body": 384,
+    "lines": 393,
+    "body": 374,
     "jsx": 12
   },
   "src/pages/HelpPage.tsx": {
@@ -65,53 +60,18 @@
     "jsx": 7
   },
   "src/pages/MobilePage.tsx": {
-    "lines": 717,
-    "body": 694,
+    "lines": 632,
+    "body": 609,
     "jsx": 13
   },
   "src/pages/SettingsPage.tsx": {
-    "lines": 225,
-    "body": 199,
+    "lines": 226,
+    "body": 198,
     "jsx": 9
   },
   "src/state/engine.tsx": {
-    "lines": 1343,
-    "body": 1094,
+    "lines": 1332,
+    "body": 1082,
     "jsx": 1
-  },
-  "src/ui/app/Dialog.tsx": {
-    "lines": 183,
-    "body": 142,
-    "jsx": 5
-  },
-  "src/ui/context-menu/ContextMenu/ContextMenu.tsx": {
-    "lines": 184,
-    "body": 145,
-    "jsx": 1
-  },
-  "src/ui/context-menu/ContextMenuSubTrigger/ContextMenuSubTrigger.tsx": {
-    "lines": 140,
-    "body": 128,
-    "jsx": 2
-  },
-  "src/ui/message-scroller/message-scroller.anchoring.ts": {
-    "lines": 339,
-    "body": 285,
-    "jsx": 0
-  },
-  "src/ui/message-scroller/message-scroller.scroll-state.ts": {
-    "lines": 175,
-    "body": 129,
-    "jsx": 0
-  },
-  "src/ui/message-scroller/message-scroller.visibility.ts": {
-    "lines": 168,
-    "body": 138,
-    "jsx": 0
-  },
-  "src/ui/message-scroller/useMessageScrollerEngine.ts": {
-    "lines": 214,
-    "body": 196,
-    "jsx": 0
   }
 }

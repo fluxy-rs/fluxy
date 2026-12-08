@@ -1,1 +1,0 @@
-export { PopoverDescription } from "./PopoverDescription";

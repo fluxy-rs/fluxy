@@ -1,4 +1,4 @@
-import { createEffect, For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, For, Show, createMemo, createSignal, onSettled } from "solid-js";
 
 import { Button, Dialog, Input, toast } from "../ui";
 import { checkPermissions, requestPermissions, scan } from "@tauri-apps/plugin-barcode-scanner";
@@ -19,6 +19,7 @@ import type { PairingChallenge } from "../state/engine";
 import { ChevronDown, Keyboard, MessageCircle, QrCode, ScanLine } from "../lib/icons";
 import { shortId } from "../lib/format";
 import { parsePairingPayload } from "../lib/pairing";
+import { ariaBoolean } from "../lib/aria";
 
 export function MobilePage() {
   const engine = useEngine();
@@ -38,7 +39,7 @@ export function MobilePage() {
 
   // Discovery fills this table; polling keeps it current without wiring another
   // event stream into the page.
-  onMount(() => {
+  onSettled(() => {
     let stopped = false;
     const refresh = async () => {
       try {
@@ -50,10 +51,10 @@ export function MobilePage() {
     };
     void refresh();
     const timer = window.setInterval(refresh, 2500);
-    onCleanup(() => {
+    return () => {
       stopped = true;
       window.clearInterval(timer);
-    });
+    };
   });
   // Accordion: at most one device shows its details, which matters on a phone
   // where an expanded row pushes everything else off the screen.
@@ -122,13 +123,15 @@ export function MobilePage() {
   // soon as a challenge exists the screen switches to comparing digits, and
   // leaving the waiting note up next to a working SAS panel read as if the
   // request had not landed.
-  createEffect(() => {
-    if (pairing()) {
+  createEffect(
+    () => pairing(),
+    (current) => {
+      if (!current) return;
       window.clearTimeout(waitTimer);
       setWaiting(false);
       setNotice(null);
-    }
-  });
+    },
+  );
   const pairingError = createMemo(() => engine.pairingError());
 
   async function pair() {
@@ -338,7 +341,7 @@ export function MobilePage() {
               {(peer) => {
                 const open = () => expanded() === peer.device_id;
                 return (
-                  <li classList={{ "is-open": open() }}>
+                  <li class={{ "is-open": open() }}>
                     <div class="flex flex-col gap-2 rounded-lg border border-border px-3 py-2.5">
                       {/* The row body is the disclosure: tapping it reveals
                           what this machine is. Opening a conversation is a
@@ -348,7 +351,7 @@ export function MobilePage() {
                         <button
                           type="button"
                           class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                          aria-expanded={open()}
+                          aria-expanded={ariaBoolean(open())}
                           onClick={() => setExpanded(open() ? null : peer.device_id)}
                         >
                           <span class="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -459,7 +462,7 @@ export function MobilePage() {
                                     <button
                                       type="button"
                                       class="rounded-lg border border-border px-3 py-1.5 text-label text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                                      aria-pressed={entry().clipboard_policy === value}
+                                      aria-pressed={ariaBoolean(entry().clipboard_policy === value)}
                                       onClick={() =>
                                         void applyClipboardPolicy(peer.device_id, value)
                                       }
@@ -492,7 +495,7 @@ export function MobilePage() {
                                     <button
                                       type="button"
                                       class="rounded-lg border border-border px-3 py-1.5 text-label text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                                      aria-pressed={entry().auto_accept === value}
+                                      aria-pressed={ariaBoolean(entry().auto_accept === value)}
                                       onClick={() => void applyAutoAccept(peer.device_id, value)}
                                     >
                                       {t(label)}

@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from "@solidjs/testing-library";
-import { HashRouter, Route } from "@solidjs/router";
+import { createRouter, memoryHistory } from "@solidjs/router";
 import { createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { AppShell } from "./AppShell";
@@ -16,15 +16,20 @@ function renderShell(shellRequest: () => ShellRequest | null, clear: () => void)
     shellRequest,
     clearShellRequest: clear,
   });
-  window.location.hash = "#/";
+  // Router 2: the tree is data and the instance is the provider component.
+  // memory history keeps each test independent of jsdom's location.
+  const Router = createRouter({
+    routes: [
+      { path: "/", component: HomePage },
+      { path: "/help", component: () => <div>HELP ROUTE</div> },
+    ],
+    history: memoryHistory("/"),
+  });
   return render(() => (
     <ThemeProvider>
       <I18nProvider>
         <MockEngineProvider engine={engine}>
-          <HashRouter root={AppShell}>
-            <Route path="/" component={HomePage} />
-            <Route path="/help" component={() => <div>HELP ROUTE</div>} />
-          </HashRouter>
+          <Router>{(props) => <AppShell>{props.children}</AppShell>}</Router>
         </MockEngineProvider>
       </I18nProvider>
     </ThemeProvider>

@@ -1379,9 +1379,12 @@ function interpolate(template: string, vars?: Record<string, string | number>): 
 export function I18nProvider(props: ParentProps) {
   const [locale, setLocaleSignal] = createSignal<Locale>(readLocale());
 
-  createEffect(() => {
-    document.documentElement.lang = locale();
-  });
+  createEffect(
+    () => locale(),
+    (current) => {
+      document.documentElement.lang = current;
+    },
+  );
 
   const setLocale = (next: Locale) => {
     setLocaleSignal(next);
@@ -1397,9 +1400,7 @@ export function I18nProvider(props: ParentProps) {
     return interpolate(template, vars);
   };
 
-  return (
-    <I18nContext.Provider value={{ locale, setLocale, t }}>{props.children}</I18nContext.Provider>
-  );
+  return <I18nContext value={{ locale, setLocale, t }}>{props.children}</I18nContext>;
 }
 
 export function useI18n() {
