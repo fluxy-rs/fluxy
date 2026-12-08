@@ -55,10 +55,21 @@ export function FileCard(props: {
         {/* Only a finished transfer has all four choices: there is nothing to
             reveal or forward while a file is still moving. */}
         <ContextMenu disabled={props.desktopMenuDisabled || props.transfer.state !== "completed"}>
-          <ContextMenuTrigger class="contents">
+          <ContextMenuTrigger
+            class="contents"
+            // v0.1.0 runs this handler first and gives up when the event is
+            // already default-prevented. The veto therefore belongs here, not
+            // on the attachment inside: an inner handler runs first and would
+            // cancel every menu. Only the disabled case suppresses, which is
+            // also what keeps the WebView's own menu off a moving file.
+            onContextMenu={(event) => {
+              if (props.desktopMenuDisabled || props.transfer.state !== "completed") {
+                event.preventDefault();
+              }
+            }}
+          >
             <Attachment
               state={attachmentState(props.transfer.state)}
-              onContextMenu={(event) => event.preventDefault()}
               onPointerDown={(event) => press.start(event)}
               onPointerMove={(event) => press.move(event)}
               onPointerUp={press.cancel}
