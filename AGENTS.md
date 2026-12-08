@@ -417,11 +417,14 @@ The frontend runs on **Solid 2** (`solid-js` 2.0.4, `@solidjs/web` 2.0.4,
 app's wrappers (`src/ui/app/*`), which map the library API onto the one this app
 wants (`variant="danger"`, a `Dialog` with `title`/`footer`/`dismissible`).
 
-The dependency is a **local link**: `"@neut/ui": "link:@neut/ui"` points at the
-checkout in `../neut/ui`, whose v0.1.0 tag exists but is not on npm yet (the
-registry still serves 0.0.20, the Solid 1 line). To set it up on a fresh clone:
-`cd ../neut/ui && bun link && bun run build`, then `bun link @neut/ui` here.
-Replace the link with `^0.1.0` the moment 0.1.0 is published.
+The dependency is a **published version**: `"@neut/ui": "^0.1.1"`. It was a
+`link:` to `../neut/ui` while the Solid 2 release was unpublished, which meant a
+fresh clone could not install at all; 0.1.1 went to npm on 2026-12-08, so the
+link is gone and CI needs nothing special. When changing the library, work in
+`../neut/ui`, publish, and bump the range here - do not reintroduce `bun link`,
+because a leftover junction in `~/.bun/install/global` silently makes
+`bun install` re-adopt the checkout and every local run then tests stale `dist`
+instead of the release.
 
 ### A "node" export condition breaks every test that renders a component
 
@@ -439,8 +442,11 @@ If a second ever arrives, the fix belongs in its exports map (a `browser`
 condition ahead of `node`), not in this repo's vitest config - the workaround
 tried here redirected `dist/server` to `dist` and had to be deleted.
 
-Always `bun run build` in `../neut/ui` after changing it: fluxy consumes
-`dist/`, so a source edit there is invisible until the package is rebuilt.
+A local checkout of `../neut/ui` is now only for reading and for producing the
+next release. Testing an unpublished library change end-to-end still needs a
+temporary `bun link` plus `bun run build` there (fluxy consumes `dist/`), but
+undo it before committing: `bun install` re-adopts a leftover junction without
+warning, and the app then runs a stale `dist` that looks like the release.
 
 ### Solid 2 rules that bite
 
