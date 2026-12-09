@@ -580,6 +580,24 @@ Two files are outside the count, and the reason is stated in the script:
 `src/i18n/index.tsx` is a translation table, and `src/bindings.ts` is generated.
 `src/ui/app/**` is this app's thin wrapper layer over `@neut/ui`; the library
 itself is a dependency, so there is no vendored copy to keep in step.
+## A release is gated by CI's cargo deny, not the local one
+
+`release.yml` runs `cargo deny check` in preflight and refuses to build on a
+failure. Running the same command locally is not the same check: this machine
+reads the crates.io index through `rsproxy`, which does not carry **yank**
+state, so a dependency that crates.io has yanked passes locally and fails on the
+runner. `0.2.0-alpha.8` was held up exactly this way - `serde` 1.0.229 had been
+yanked, the local advisory database was current, and only the CI run saw it.
+
+Advisories themselves are not the problem: the RustSec database under
+`~/.cargo/advisory-dbs/` does update (`cargo deny fetch`, or the `git` in that
+directory), so a real vulnerability does fail here. It is the yanked-crate
+signal that is missing.
+
+So: run `cargo deny check` before a release, but treat `advisories ok` as
+necessary and not sufficient. The preflight job is the authority; if it fails,
+read its log rather than re-running the local check and concluding it is fine.
+
 ## Gates before calling something done
 
 ```powershell
