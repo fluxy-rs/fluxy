@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { ChevronRight } from "../lib/icons";
+import { useAppHref } from "../lib/link";
 
 /**
  * One settings line: label and explanation on the left, the control on the right.
@@ -43,10 +44,11 @@ export function SettingsRow(props: {
  * area instead of a few words on the right - and the chevron says so.
  */
 export function SettingsLinkRow(props: { label: string; description?: string; href: string }) {
+  const href = useAppHref(() => props.href);
   return (
     <a
       class="flex items-center justify-between gap-4 px-4 py-3 not-last:border-b not-last:border-border hover:bg-muted/50"
-      href={props.href}
+      href={href()}
     >
       <div class="flex min-w-0 flex-col gap-0.5">
         <span class="text-sm font-medium">{props.label}</span>
