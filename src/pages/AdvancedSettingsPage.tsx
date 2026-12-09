@@ -6,6 +6,7 @@ import { NetworkDiagnostics } from "../components/NetworkDiagnostics";
 import { NetworkSettings } from "../components/NetworkSettings";
 import { useI18n } from "../i18n";
 import { RoutedSheet } from "../components/RoutedSheet";
+import { useAppHref } from "../lib/link";
 import { PageTitle } from "../components/PageTitle";
 import { Button, toast } from "../ui";
 import { copyText, errorDetails, eventName, shortId } from "../lib/format";
@@ -18,9 +19,36 @@ import { copyText, errorDetails, eventName, shortId } from "../lib/format";
  * read-mostly detail pushed the switches a user actually changes off the first
  * screen - worse on a phone, where the same content is four scrolls deep.
  */
+/**
+ * Everything a bug report needs about this device, as a plain object.
+ *
+ * Kept out of the component so the JSX above and the data below stay readable
+ * side by side; it reads the engine directly rather than closing over a dozen
+ * derived values.
+ */
+function diagnosticsOf(engine: ReturnType<typeof useEngine>) {
+  const snapshot = engine.snapshot()!;
+  const status = snapshot.status;
+  const last = engine.lastEvent();
+  return {
+    version: status.version,
+    device_id: status.device_id,
+    protocol_version: status.protocol_version,
+    listen_port: status.listen_port,
+    data_dir: status.data_dir,
+    snapshot_version: snapshot.snapshot_version,
+    seq: snapshot.seq,
+    events_received: engine.eventCount(),
+    latest_event: last
+      ? { name: eventName(last), seq: last.seq, emitted_at_ms: last.emitted_at_ms }
+      : null,
+  };
+}
+
 export function AdvancedSettingsPage() {
   const engine = useEngine();
   const { t } = useI18n();
+  const backHref = useAppHref(() => "/settings");
   const [copiedId, setCopiedId] = createSignal(false);
   const snapshot = () => engine.snapshot()!;
   const status = () => snapshot().status;
@@ -36,24 +64,7 @@ export function AdvancedSettingsPage() {
       }
     })();
   });
-  const diagnostics = () =>
-    errorDetails({
-      version: status().version,
-      device_id: status().device_id,
-      protocol_version: status().protocol_version,
-      listen_port: status().listen_port,
-      data_dir: status().data_dir,
-      snapshot_version: snapshot().snapshot_version,
-      seq: snapshot().seq,
-      events_received: engine.eventCount(),
-      latest_event: engine.lastEvent()
-        ? {
-            name: eventName(engine.lastEvent()!),
-            seq: engine.lastEvent()!.seq,
-            emitted_at_ms: engine.lastEvent()!.emitted_at_ms,
-          }
-        : null,
-    });
+  const diagnostics = () => errorDetails(diagnosticsOf(engine));
 
   /// Everything a bug report needs, as one block of text.
   async function copyDiagnostics() {
@@ -76,7 +87,7 @@ export function AdvancedSettingsPage() {
         <div class="flex flex-col gap-1">
           <a
             class="inline-flex w-fit items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-            href="/settings"
+            href={backHref()}
           >
             <ArrowLeft size={15} aria-hidden="true" />
             {t("settings.backToSettings")}

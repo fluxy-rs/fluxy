@@ -20,6 +20,20 @@ function renderPage() {
 }
 
 describe("SettingsPage", () => {
+  it("links into the app carry the hash form, not a bare path", () => {
+    // A bare href is a full document load in the packaged app: WebView2 asks for
+    // /help, gets the fallback index.html, the hash is empty, "/" redirects to
+    // /devices, and the settings link looks like it goes back to the device
+    // list instead of opening a sheet. It only looked fine under the dev server,
+    // which answers any path with index.html.
+    renderPage();
+
+    for (const name of ["剪贴板", "高级设置", "帮助"]) {
+      const link = screen.getByRole("link", { name: new RegExp(`^${name}`) });
+      expect(link.getAttribute("href")).toMatch(/^#\//);
+    }
+  });
+
   it("exposes every settings section the plan lists", () => {
     renderPage();
 
