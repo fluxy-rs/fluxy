@@ -4,7 +4,7 @@ import { createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { AppShell } from "../components/AppShell";
 import { ChatWorkspace } from "../components/ChatWorkspace";
-import { renderWithEngine } from "./render";
+import { renderWithEngine, visibleCheckbox } from "./render";
 import { ChatPage } from "../pages/ChatPage";
 import { DevicePage } from "../pages/DevicePage";
 import { I18nProvider } from "../i18n";
@@ -99,7 +99,8 @@ describe("keyboard main flow", () => {
 
     await waitFor(() => expect(dialog().contains(document.activeElement)).toBe(true));
 
-    const acknowledge = screen.getByRole("checkbox");
+    // The inert native input is not the focusable control; the visible span is.
+    const acknowledge = visibleCheckbox();
     expect(acknowledge).toHaveAttribute("role", "checkbox");
     acknowledge.focus();
     fireEvent.click(acknowledge);

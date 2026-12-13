@@ -30,3 +30,7 @@ plugins/*/build
 # Local notes that should not be published: what the neut/ui components are
 # missing, written down while the workaround still lives in this repo.
 *.local.md
+
+# Commit message drafts written to a file for `git commit -F`. They are scratch
+# and were committed by accident several times.
+.msg*.txt
