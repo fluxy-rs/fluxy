@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PairingDialog } from "./PairingDialog";
 import { makePairing, makeSnapshot } from "../test/fixtures";
 import { createMockEngine } from "../test/mock-engine";
-import { renderWithEngine } from "../test/render";
+import { renderWithEngine, visibleCheckbox } from "../test/render";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -25,7 +25,7 @@ describe("PairingDialog", () => {
     const confirm = screen.getByRole("button", { name: "码一致，确认配对" });
     expect(confirm).toBeDisabled();
 
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(visibleCheckbox());
     expect(confirm).toBeEnabled();
     fireEvent.click(confirm);
     await waitFor(() => expect(pairConfirm).toHaveBeenCalledTimes(1));
@@ -55,7 +55,7 @@ describe("PairingDialog", () => {
     });
 
     renderWithEngine(() => <PairingDialog />, engine);
-    const checkbox = screen.getByRole("checkbox");
+    const checkbox = visibleCheckbox();
     fireEvent.click(checkbox);
     expect(screen.getByRole("button", { name: "码一致，确认配对" })).toBeEnabled();
 
@@ -78,7 +78,7 @@ describe("PairingDialog", () => {
 
     renderWithEngine(() => <PairingDialog />, engine);
 
-    expect(screen.getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
+    expect(visibleCheckbox()).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "码一致，确认配对" })).toBeDisabled();
   });
 });
