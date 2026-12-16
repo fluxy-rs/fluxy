@@ -84,3 +84,9 @@ export function forwardTargets(peers: PeerSummary[], transfer: TransferSummary):
     (peer) => peer.online && peer.trusted && peer.device_id !== transfer.device_id,
   );
 }
+/** A stable key for a row: a message and a file can never share one. */
+export function timelineKey(entry: TimelineEntry): string {
+  return entry.kind === "file"
+    ? `file:${entry.transfer.transfer_id}`
+    : `text:${entry.message.message_id}`;
+}

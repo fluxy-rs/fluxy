@@ -1,20 +1,35 @@
 /*
- * @neut/ui ships one compiled stylesheet; its component class names live there
- * now that the components are a package instead of files under src/.
+ * Fluxy's visual system.
  *
- * It is imported BEFORE Tailwind, and the order matters. The library's sheet
- * has already been through Tailwind, so it arrives as a finished
- * `@layer utilities` block. Tailwind emits the app's own utilities into the
- * same layer, and same-layer rules of equal specificity resolve by source
- * order - so whichever sheet comes second wins. With the import first, the
- * app's `p-4` landed after the library block and after the app's own
- * `max-md:p-0`, and the phone layout kept its 16px padding because the
- * unreserved `p-4` beat the media-query variant. Importing Tailwind last
- * regenerates the utilities from this file after the library sheet, which
- * restores the normal cascade order: base utilities, then their variants.
+ * @neut/ui ships one compiled stylesheet; it is imported BEFORE Tailwind and
+ * the order matters. The library's sheet has already been through Tailwind, so
+ * it arrives as a finished `@layer utilities` block. Tailwind emits the app's own
+ * utilities into the same layer, and same-layer rules of equal specificity
+ * resolve by source order - so whichever sheet comes second wins. Importing
+ * Tailwind last regenerates the utilities from this file after the library
+ * sheet, which restores the normal cascade order.
+ */
+/*
+ * Tailwind scans the project for class candidates, and a class name written in
+ * a comment, a log or a screenshot caption is a candidate like any other. That
+ * is how a stray white background utility - spelled out in a note about the QR
+ * panel - was compiled into the app's stylesheet and outranked every dark rule
+ * the library ships, leaving dialogs white with white text in the dark theme.
+ *
+ * Two consequences, both handled here: the scratch directory is excluded from
+ * the scan, and no comment in this repository spells out a utility name it does
+ * not intend to use.
  */
 @import "@neut/ui/ui.css";
+@import "@fontsource-variable/ibm-plex-sans/wght.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+@import "@fontsource/ibm-plex-mono/latin-600.css";
 @import "tailwindcss";
+
+/* Excluded from the candidate scan; see the note above. */
+@source not "../.tmp";
+@source not "../.soak";
 
 @theme inline {
   --animation-delay-0: 0s;
@@ -234,14 +249,18 @@
 }
 
 /*
- * The theme is neut/ui's, unchanged: same oklch palette, same radii, same
- * dark-mode selector. This app's own colours are gone - what is left below is
- * the styling that has not been deleted yet.
+ * The theme. Neut's component internals read the standard token names, so the
+ * palette stays in that vocabulary and only the values are Fluxy's.
+ *
+ * The identity: cool grey daylight in light mode, deep ink in dark mode, and
+ * exactly one chromatic signal - the mint-to-indigo flow of the logo - reserved
+ * for what is live (an online peer, a transfer in flight, the selected
+ * destination). Everything else is gravel.
  */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme {
-  --radius: 0.625rem;
+  --radius: 0.5rem;
 
   --animate-accordion-down: accordion-down var(--tw-animation-duration, var(--tw-duration, 0.2s))
     var(--tw-ease, ease-out) var(--tw-animation-delay, 0s) var(--tw-animation-iteration-count, 1)
@@ -309,141 +328,403 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: calc(var(--radius) * 1.3);
+  --radius-2xl: calc(var(--radius) * 1.7);
+  --radius-3xl: calc(var(--radius) * 2.1);
+  --radius-4xl: calc(var(--radius) * 2.5);
 }
 
 /*
- * Type scale. The values come from the layout this app already had: a compact
- * interface where a list row is one line and a panel title is 15px, not the
- * 16px body a default Tailwind page would use. Named so a page reads
- * `text-title` rather than a literal.
+ * Type scale. The family is chosen per script further down; the mono face is
+ * for things that are true character for character - ports, fingerprints, file
+ * sizes, clocks - so a value never has to be read twice.
  */
 @theme {
-  --text-display: clamp(1.375rem, 1.6vw, 1.625rem);
+  --text-display: 1.5rem;
+  --text-display--line-height: 1.15;
+  --text-display--letter-spacing: -0.02em;
   --text-heading: 1.0625rem;
+  --text-heading--line-height: 1.3;
   --text-title: 0.9375rem;
-  --text-body: 0.8125rem;
-  --text-body-sm: 0.75rem;
-  --text-label: 0.6875rem;
-  --text-meta: 0.625rem;
-  --text-micro: 0.5625rem;
+  --text-title--line-height: 1.35;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.55;
+  --text-body-sm: 0.8125rem;
+  --text-body-sm--line-height: 1.5;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1.4;
+  --text-meta: 0.6875rem;
+  --text-meta--line-height: 1.35;
+  --text-micro: 0.625rem;
+  --text-micro--line-height: 1.3;
+
+  /*
+   * One family per script, the way @neut/ui does it.
+   *
+   * A Latin face dropped over Chinese, Japanese and Korean renders at a weight
+   * that exists in the Latin file - so every bold becomes a synthesised smear.
+   * Each stack therefore starts with a per-script face that actually carries
+   * the weights, then falls back to what the platform already has installed.
+   * Fonts are only bundled for Latin; CJK is left to the system, because one
+   * Chinese weight is 3.8 MB and this app is 4.4 MB.
+   */
+  --font-en:
+    "IBM Plex Sans Variable", "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, "Noto Sans",
+    sans-serif;
+  --font-zh-hans:
+    "IBM Plex Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC",
+    "Source Han Sans SC", "WenQuanYi Micro Hei", sans-serif;
+  --font-zh-hant:
+    "IBM Plex Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Source Han Sans TC",
+    sans-serif;
+  --font-ja:
+    "IBM Plex Sans JP", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", "Source Han Sans JP",
+    sans-serif;
+  --font-ko: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --font-mono:
+    "IBM Plex Mono", "Cascadia Mono", "SFMono-Regular", Consolas, "Microsoft YaHei UI",
+    "PingFang SC", monospace;
 }
+
+/*
+ * The script rules.
+ *
+ * They live outside `@layer base` so they win over the library's own
+ * `html { font-family: … }`, and they key off `lang` on the document element
+ * rather than off the locale signal, because the locale signal does not reach
+ * the parts the platform draws - a native context menu, a date, a scrollbar.
+ *
+ * The line-height block is the second half of the same idea: CJK sets a taller
+ * line than Latin for the same optical density, so every step of the scale is
+ * re-expressed as a multiple of the step's own size. A literal 1.55 on a 0.875rem
+ * body would keep Latin comfortable and make Chinese cramped.
+ */
+html:lang(zh),
+html:lang(zh-CN),
+html:lang(zh-Hans) {
+  font-family: var(--font-zh-hans);
+  --font-ui: var(--font-zh-hans);
+}
+html:lang(zh-Hant),
+html:lang(zh-TW),
+html:lang(zh-HK) {
+  font-family: var(--font-zh-hant);
+  --font-ui: var(--font-zh-hant);
+}
+html:lang(ja) {
+  font-family: var(--font-ja);
+  --font-ui: var(--font-ja);
+}
+html:lang(ko) {
+  font-family: var(--font-ko);
+  --font-ui: var(--font-ko);
+}
+html:lang(en),
+html:lang(fr),
+html:lang(de),
+html:lang(es),
+html:lang(pt),
+html:lang(it),
+html:lang(nl),
+html:lang(ru),
+html:lang(uk),
+html:lang(pl),
+html:lang(tr),
+html:lang(vi),
+html:lang(id),
+html:lang(hi),
+html:lang(bn),
+html:lang(th),
+html:lang(ar),
+html:lang(fa),
+html:lang(he) {
+  font-family: var(--font-en);
+  --font-ui: var(--font-en);
+}
+
+/*
+ * The locale leaf under the app.
+ *
+ * A Chinese message read in an English interface - or an English one in a
+ * Chinese window - keeps its own script's face and leading, so a mixed
+ * conversation does not render half of itself in a fallback. The JSX tags the
+ * text it knows the language of; everything else inherits.
+ */
+[data-locale="zh-CN"],
+[data-locale="zh-Hans"] {
+  font-family: var(--font-zh-hans);
+  line-height: 1.75;
+}
+[data-locale="zh-Hant"] {
+  font-family: var(--font-zh-hant);
+  line-height: 1.75;
+}
+[data-locale="ja"] {
+  font-family: var(--font-ja);
+  line-height: 1.75;
+}
+[data-locale="ko"] {
+  font-family: var(--font-ko);
+  line-height: 1.75;
+}
+
+/* CJK: ×1.2 on the line, unchanged on the size. */
+html:lang(zh),
+html:lang(zh-CN),
+html:lang(zh-Hans),
+html:lang(zh-Hant),
+html:lang(ja),
+html:lang(ko) {
+  --text-display--line-height: 1.24;
+  --text-heading--line-height: 1.5;
+  --text-title--line-height: 1.6;
+  --text-body--line-height: 1.8;
+  --text-body-sm--line-height: 1.72;
+  --text-label--line-height: 1.65;
+  --text-meta--line-height: 1.55;
+  --text-micro--line-height: 1.45;
+}
+
+/* Thai and the Indic scripts: taller still, because of the marks above and
+   below the baseline, which Latin line-heights clip. */
+html:lang(th) {
+  --text-body--line-height: 2.2;
+  --text-body-sm--line-height: 2.1;
+  --text-label--line-height: 1.9;
+}
+html:lang(hi),
+html:lang(bn) {
+  --text-body--line-height: 2;
+  --text-body-sm--line-height: 1.92;
+  --text-label--line-height: 1.8;
+}
+
+/* Right-to-left: same families, mirrored layout. */
+html:lang(ar),
+html:lang(fa),
+html:lang(he) {
+  direction: rtl;
+  --text-body--line-height: 1.8;
+}
+
+/*
+ * The locale leaf under the app.
+ *
+ * A Chinese message read in an English interface - or an English one in a
+ * Chinese window - keeps its own script's face and leading, so a mixed
+ * conversation does not render half of itself in a fallback. The JSX tags the
+ * text it knows the language of; everything else inherits.
+ */
+[data-locale="zh-CN"],
+[data-locale="zh-Hans"] {
+  font-family: var(--font-zh-hans);
+  line-height: 1.75;
+}
+[data-locale="zh-Hant"] {
+  font-family: var(--font-zh-hant);
+  line-height: 1.75;
+}
+[data-locale="ja"] {
+  font-family: var(--font-ja);
+  line-height: 1.75;
+}
+[data-locale="ko"] {
+  font-family: var(--font-ko);
+  line-height: 1.75;
+}
+
 @layer base {
-  /* Every element gets the border colour, so a bare `border` class draws a
-       line instead of a 1px outline in the text colour. */
   *,
   ::before,
   ::after {
     border-color: var(--border);
   }
+
   :root {
-    --radius: 0.625rem;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
+    --radius: 0.5rem;
+    /* Which family the document uses; the script rules above reassign it. */
+    --font-ui:
+      "IBM Plex Sans Variable", "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, "Noto Sans",
+      sans-serif;
+
+    --background: oklch(0.975 0.004 240);
+    --foreground: oklch(0.235 0.022 252);
     --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
+    --card-foreground: oklch(0.235 0.022 252);
     --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --success: oklch(0.596 0.145 163.225);
-    --success-foreground: oklch(0.985 0 0);
-    --warning: oklch(0.555 0.163 48.998);
-    --warning-foreground: oklch(0.985 0 0);
-    --info: oklch(0.546 0.245 262.881);
-    --info-foreground: oklch(0.985 0 0);
+    --popover-foreground: oklch(0.235 0.022 252);
+    --primary: oklch(0.28 0.035 252);
+    --primary-foreground: oklch(0.985 0.005 200);
+    --secondary: oklch(0.955 0.006 240);
+    --secondary-foreground: oklch(0.3 0.028 252);
+    --muted: oklch(0.955 0.006 240);
+    --muted-foreground: oklch(0.53 0.022 250);
+    --accent: oklch(0.955 0.028 175);
+    --accent-foreground: oklch(0.34 0.058 180);
+    --destructive: oklch(0.577 0.213 25);
     --destructive-foreground: oklch(0.985 0 0);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
+    --success: oklch(0.62 0.14 168);
+    --success-foreground: oklch(0.985 0 0);
+    --warning: oklch(0.62 0.14 62);
+    --warning-foreground: oklch(0.985 0 0);
+    --info: oklch(0.58 0.16 258);
+    --info-foreground: oklch(0.985 0 0);
+    --border: oklch(0.9 0.008 245);
+    --input: oklch(0.9 0.008 245);
+    --ring: oklch(0.62 0.1 190);
     --chart-1: oklch(0.646 0.222 41.116);
     --chart-2: oklch(0.6 0.118 184.704);
     --chart-3: oklch(0.398 0.07 227.392);
     --chart-4: oklch(0.828 0.189 84.429);
     --chart-5: oklch(0.769 0.188 70.08);
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
-    /* Bubble tints. These were `oklch(from var(--primary) 0.93 calc(c * 0.4) h)`,
-       relative colour syntax that Chrome 95 silently drops - the bubbles then
-       fell back to a plain surface. The primary token is achromatic, so the
-       result is a pure lightness step; the numbers are that step, resolved. */
-    --fx-bubble: rgb(232 232 232);
-    --fx-bubble-hover: rgb(215 215 215);
+
+    /* The navigation spine is ink in both themes: it is the one surface that
+       never moves, so it carries the identity while the content stays neutral. */
+    --sidebar: oklch(0.245 0.026 252);
+    --sidebar-foreground: oklch(0.93 0.012 220);
+    --sidebar-primary: oklch(0.985 0.005 200);
+    --sidebar-primary-foreground: oklch(0.245 0.026 252);
+    --sidebar-accent: oklch(1 0 0 / 10%);
+    --sidebar-accent-foreground: oklch(0.985 0 0);
+    --sidebar-border: oklch(1 0 0 / 12%);
+    --sidebar-ring: oklch(0.7 0.08 190);
+
+    /* The brand flow. Used for state, never as decoration: a transfer in
+       flight, the live indicator, the focus ring on a selected row. */
+    --flow-a: oklch(0.83 0.14 165);
+    --flow-b: oklch(0.8 0.12 200);
+    --flow-c: oklch(0.72 0.13 268);
+    --fx-flow: linear-gradient(100deg, var(--flow-a), var(--flow-b) 55%, var(--flow-c));
+
+    /* Type colours for the spine and the quiet end of the scale. */
+    --fx-spine-muted: oklch(0.76 0.014 230);
+    --fx-hairline: oklch(0.9 0.008 245);
+    --fx-raise: 0 1px 2px oklch(0.24 0.02 252 / 6%), 0 8px 24px -16px oklch(0.24 0.02 252 / 40%);
+    --fx-bubble: oklch(0.955 0.006 240);
+    --fx-bubble-hover: oklch(0.93 0.008 240);
+    --fx-bg: rgb(244 246 248);
   }
 
   [data-theme="dark"] {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --success: oklch(0.765 0.177 163.223);
-    --success-foreground: oklch(0.145 0 0);
-    --warning: oklch(0.828 0.189 84.429);
-    --warning-foreground: oklch(0.145 0 0);
-    --info: oklch(0.707 0.165 254.624);
-    --info-foreground: oklch(0.145 0 0);
-    --destructive-foreground: oklch(0.145 0 0);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
+    --background: oklch(0.185 0.018 250);
+    --foreground: oklch(0.93 0.008 220);
+    --card: oklch(0.225 0.02 250);
+    --card-foreground: oklch(0.93 0.008 220);
+    --popover: oklch(0.245 0.022 250);
+    --popover-foreground: oklch(0.93 0.008 220);
+    --primary: oklch(0.92 0.012 190);
+    --primary-foreground: oklch(0.21 0.02 250);
+    --secondary: oklch(0.27 0.02 250);
+    --secondary-foreground: oklch(0.93 0.008 220);
+    --muted: oklch(0.27 0.02 250);
+    --muted-foreground: oklch(0.7 0.016 235);
+    --accent: oklch(0.29 0.035 190);
+    --accent-foreground: oklch(0.92 0.03 180);
+    --destructive: oklch(0.68 0.18 25);
+    --destructive-foreground: oklch(0.15 0.02 250);
+    --success: oklch(0.78 0.15 165);
+    --success-foreground: oklch(0.15 0.02 250);
+    --warning: oklch(0.82 0.15 80);
+    --warning-foreground: oklch(0.15 0.02 250);
+    --info: oklch(0.72 0.13 255);
+    --info-foreground: oklch(0.15 0.02 250);
+    --border: oklch(1 0 0 / 9%);
+    --input: oklch(1 0 0 / 14%);
+    --ring: oklch(0.7 0.09 190);
     --chart-1: oklch(0.488 0.243 264.376);
     --chart-2: oklch(0.696 0.17 162.48);
     --chart-3: oklch(0.769 0.188 70.08);
     --chart-4: oklch(0.627 0.265 303.9);
     --chart-5: oklch(0.645 0.246 16.439);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
+    --sidebar: oklch(0.155 0.016 250);
+    --sidebar-foreground: oklch(0.92 0.012 220);
+    --sidebar-primary: oklch(0.985 0.005 200);
+    --sidebar-primary-foreground: oklch(0.155 0.016 250);
+    --sidebar-accent: oklch(1 0 0 / 10%);
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
-    --fx-bubble: rgb(46 46 46);
-    --fx-bubble-hover: rgb(58 58 58);
+    --sidebar-ring: oklch(0.7 0.08 190);
+    --fx-spine-muted: oklch(0.68 0.014 230);
+    --fx-hairline: oklch(1 0 0 / 9%);
+    --fx-raise: 0 1px 2px oklch(0 0 0 / 30%), 0 10px 30px -18px oklch(0 0 0 / 80%);
+    --fx-bubble: oklch(0.27 0.02 250);
+    --fx-bubble-hover: oklch(0.31 0.022 250);
+    --fx-bg: rgb(18 24 32);
   }
 }
 
 @layer base {
   html {
     @apply overscroll-y-none;
+    -webkit-text-size-adjust: 100%;
   }
+
   body {
     @apply bg-background text-foreground;
+    font-family: var(--font-ui, var(--font-en));
     font-synthesis-weight: none;
     text-rendering: optimizeLegibility;
+    font-feature-settings:
+      "cv05" 1,
+      "ss01" 1;
+  }
+
+  /* A quiet scrollbar: visible when you look for it, out of the way otherwise.
+     WKWebView and Chromium both honour these. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted-foreground) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--muted-foreground);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: content-box;
+    opacity: 0.5;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+
+  /* The app reads like an app, not a document: a drag across a conversation
+     must not smear a selection over every bubble. Text fields keep their own
+     rules, and a message opts back in through `select-text`. */
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  input,
+  textarea,
+  select,
+  [contenteditable="true"],
+  .select-text,
+  .select-text *,
+  pre,
+  code {
+    -webkit-user-select: text;
+    user-select: text;
   }
 }
+
 @utility pt-safe {
   padding-top: env(safe-area-inset-top);
 }
@@ -460,12 +741,101 @@
   padding-right: env(safe-area-inset-right);
 }
 
+/* The one chromatic surface: a 3px rule that marks what is live. */
+@utility flow-rule {
+  background-image: var(--fx-flow);
+}
+
+@utility flow-text {
+  background-image: var(--fx-flow);
+  background-clip: text;
+  color: transparent;
+}
+
 /*
- * 移动端触控目标：
- * - 行式控件（按钮/菜单项/Tabs/分页/下拉选项）抬到 44px；
- * - 小方控件（Checkbox/Radio/Switch/Slider）只把 ::after 命中区扩到 44px，
- *   不改变视觉尺寸，避免把紧凑布局撑开；
- * - 日历单元格 28px → 36px（7 列在 320px 屏幕上仍放得下）。
+ * A sheet of paper, not a themed surface.
+ *
+ * A QR code has to be dark-on-light for a camera to read it whatever the app
+ * theme is, so this one rectangle is white in both. It is a named rule rather
+ * than the plain white utility on purpose: this app's Tailwind pass emits its
+ * utilities into a layer that comes AFTER the library sheet, so that utility
+ * written anywhere in this app outranked the library's own dark background and
+ * text rules on *every* dialog - which is exactly how the device sheet ended up
+ * white with white text in dark mode. The token is not spelled out here because
+ * Tailwind scans this file for candidates and would emit it anyway.
+ */
+/*
+ * Written as plain unlayered CSS, not @utility.
+ *
+ * An @utility lands in the same cascade layer as the library's own classes, so
+ * which one wins depends on the order Tailwind happens to sort them in - and
+ * that order changed between an edit and a restart, which is how this rule
+ * appeared to work and then stopped. Unlayered declarations beat every layer
+ * regardless of order or specificity, so this cannot regress.
+ */
+.qr-paper {
+  background-color: #fff;
+}
+
+/*
+ * The app's dialog surface.
+ *
+ * @neut/ui's DialogContent paints itself with a fixed light colour and a dark
+ * variant. This app's own Tailwind pass also emits a plain light-background
+ * utility - pulled in by unrelated code - into a layer that comes after the
+ * library sheet, so that utility wins over the library's dark rule by source
+ * order and every dialog was white with white text in the dark theme.
+ *
+ * Painting the surface from the theme tokens here removes the dependency on
+ * which sheet happens to emit what, and keeps the library untouched.
+ */
+.fx-dialog {
+  background-color: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow:
+    0 1px 0 oklch(1 0 0 / 8%) inset,
+    0 24px 60px -30px oklch(0 0 0 / 55%);
+}
+
+/*
+ * The chosen item of a policy group.
+ *
+ * neut's toggle group marks the selected item with `bg-muted`, which is the
+ * right weight for a formatting toolbar and the wrong one for a three-way
+ * policy: in the dark theme the difference between chosen and not is a tenth of
+ * a lightness step, and the whole point of this control is to see the answer at
+ * a glance. Unlayered, so it wins without racing the library's utilities.
+ */
+.fx-choice[aria-pressed="true"] {
+  border-color: var(--primary);
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* A panel edge that reads as a surface rather than a box. */
+@utility panel {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: 0 1px 0 oklch(1 0 0 / 60%) inset;
+}
+
+@layer utilities {
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/*
+ * A phone or a car head unit: the pointer is a finger, so every target is at
+ * least 44px and the small square controls grow a transparent hit area instead
+ * of a larger visual. Unchanged from the previous build - the numbers were
+ * measured on a car display.
  */
 @media (pointer: coarse) {
   :is(
@@ -480,8 +850,6 @@
     min-height: 2.75rem;
   }
 
-  /* Button 保留 xs/sm/md/lg 的高度层级；小于 44 的档位用 ::after
-       把命中区补到 44，不把四种尺寸压成同一个高度。 */
   [data-slot="button"] {
     position: relative;
     min-width: 2.75rem;
@@ -525,9 +893,9 @@
     --cell-size: 2.25rem;
   }
 
-  /* Checkbox / Radio / Switch 是普通流内元素，需要 relative 作为伪元素定位基准。
-       Slider thumb 本身就是 absolute（left/top 来自 --position），不能改成
-       relative，否则会脱离轨道位置、掉到 flex 末尾。 */
+  /* Checkbox / Radio / Switch sit in normal flow, so they need the relative
+     positioning the ::after hit area hangs from. The slider thumb is absolute
+     by construction and must keep its own positioning. */
   :is([data-slot="checkbox"], [data-slot="radio-group-item"], [data-slot="switch"]) {
     position: relative;
   }
@@ -543,7 +911,6 @@
     inset: -0.875rem;
   }
 
-  /* 移动端默认视觉尺寸：小控件不能只靠透明命中区，视觉本身也要够大 */
   :is([data-slot="checkbox"], [data-slot="radio-group-item"]) {
     width: 1.25rem;
     height: 1.25rem;
@@ -592,54 +959,6 @@
   }
 }
 
-@layer utilities {
-  :is(.\*\:data-\[slot\=accordion\]\:max-w-sm > *)[data-slot="accordion"] {
-    max-width: var(--container-sm);
-  }
-
-  .no-scrollbar {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-}
-
-/*
- * Typography. The library does not choose a family; naming one keeps the
- * choice visible instead of inheriting whatever the platform defaults to.
- */
-@layer base {
-  :root {
-    --font-ui: "Segoe UI", "SF Pro Text", "Noto Sans", "Helvetica Neue", sans-serif;
-    --font-display:
-      "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", "Segoe UI", sans-serif;
-    --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  }
-  body {
-    font-family: var(--font-ui);
-    /* The app reads like an app, not a document: a drag across a
-       conversation must not smear a selection over every bubble. Text
-       fields keep their own rules, and a message opts back in through
-       `select-text` when the user asks for it. */
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-  }
-
-  /* Anything the user is entitled to select: inputs, and the explicit
-     opt-in used by "select text" and by copyable details. */
-  input,
-  textarea,
-  select,
-  [contenteditable="true"],
-  .select-text,
-  .select-text *,
-  pre,
-  code {
-    -webkit-user-select: text;
-    user-select: text;
-  }
-}
-
 /*
  * Markdown inside a message bubble.
  *
@@ -670,7 +989,7 @@
   padding: 0.1em 0.3em;
   border-radius: 0.25rem;
   background: rgb(127 127 127 / 0.22);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-family: var(--font-mono);
   font-size: 0.85em;
 }
 

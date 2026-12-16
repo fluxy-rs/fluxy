@@ -1,5 +1,5 @@
 import { createEffect, onSettled } from "solid-js";
-import type { ChatConversationView } from "../../bindings";
+import type { PeerSummary } from "../../bindings";
 import type { useEngine } from "../../state/engine";
 import type { useI18n } from "../../i18n";
 import { toast } from "../../ui";
@@ -8,68 +8,37 @@ type Engine = ReturnType<typeof useEngine>;
 type Translator = ReturnType<typeof useI18n>["t"];
 
 /**
- * The things a conversation does without being asked: pick a thread on a wide
- * screen, close one that disappeared, open a session with an online peer, and
- * claim whatever was dropped on the window.
+ * What a thread does without being asked: open a session when the peer comes
+ * online, and claim anything that was dropped while it was on screen.
+ *
+ * Both used to live in a hook that also chose which conversation to show. That
+ * choice is the route's now, so what is left is genuinely per-thread.
  */
 export function useChatEffects(input: {
   engine: Engine;
   t: Translator;
-  conversations: () => ChatConversationView[];
-  selectedId: () => string | null;
-  selected: () => ChatConversationView | undefined;
-  compact: () => boolean;
-  openConversation: (deviceId: string) => void;
-  closeConversation: () => void;
+  peer: PeerSummary | undefined;
 }) {
-  onSettled(() => {
-    // Only a list with nothing open picks a thread for the user. A route that
-    // already names a device is an instruction, not a default: opening the
-    // first conversation here used to replace it and send the deep link to
-    // whoever happened to be at the top of the list.
-    if (input.compact() || input.selectedId()) return;
-    const first = input.conversations()[0];
-    if (first) input.openConversation(first.device_id);
-  });
-
-  createEffect(
-    () =>
-      input
-        .conversations()
-        .map((item) => item.device_id)
-        .join("|"),
-    () => {
-      const current = input.selectedId();
-      const list = input.conversations();
-      if (current && !list.some((item) => item.device_id === current)) {
-        input.closeConversation();
-      }
-    },
-  );
-
   createEffect(
     () => {
-      const peer = input.selected();
+      const peer = input.peer;
       return peer ? `${peer.device_id}:${peer.online}` : "";
     },
     () => {
-      const peer = input.selected();
+      const peer = input.peer;
       if (!peer?.online) return;
       void input.engine.openChat(peer.device_id).catch(() => undefined);
     },
-    { defer: true },
   );
 
-  // Files dropped on the window are handed to the conversation on screen. The
-  // engine keeps the last drop until something claims it, so a drop that lands
-  // while the chat is closed is still there when it opens.
+  // A drop belongs to whatever device is on screen. The engine keeps the last
+  // drop until something claims it, so a drop that lands while the thread is
+  // closed is still there when it opens.
   createEffect(
     () => {
       const dropped = input.engine.drop();
-      const peer = input.selected();
+      const peer = input.peer;
       if (!dropped || !peer) return null;
-      // The peer is part of the computed value so a conversation switch while a
-      // drop is still unclaimed hands it to the thread now on screen.
       return { dropped, deviceId: peer.device_id };
     },
     (pending) => {
@@ -99,4 +68,7 @@ export function useChatEffects(input: {
       })();
     },
   );
+
+  // Nothing to settle; kept so a caller can await the first paint in tests.
+  onSettled(() => undefined);
 }

@@ -7,6 +7,7 @@ import { Bubble, BubbleContent } from "@neut/ui/components/bubble";
 import { Message, MessageContent } from "@neut/ui/components/message";
 import { errorLabel, statusLabel } from "./ChatWorkspace.utils";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { localeTagOf } from "../../lib/script";
 
 /** A text message, with its delivery state and a retry when it failed. */
 export function TextBubble(props: {
@@ -46,8 +47,8 @@ export function TextBubble(props: {
           onPointerUp={press.cancel}
           onPointerCancel={press.cancel}
         >
-          <BubbleContent class="px-3 py-2 text-sm break-words">
-            <ChatMarkdown text={props.message.text} />
+          <BubbleContent class="px-3 py-2 text-body wrap-break-word">
+            <ChatMarkdown text={props.message.text} data-locale={localeTagOf(props.message.text)} />
           </BubbleContent>
         </Bubble>
         <div

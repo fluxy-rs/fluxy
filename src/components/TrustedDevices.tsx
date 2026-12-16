@@ -118,7 +118,7 @@ export function TrustedDevices(props: {
               {t("common.cancel")}
             </Button>
             <Button
-              variant="danger"
+              variant="destructive"
               onClick={() => void remove()}
               disabled={removing()}
               icon={

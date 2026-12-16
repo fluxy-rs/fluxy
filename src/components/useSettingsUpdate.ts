@@ -30,6 +30,7 @@ export function useSettingsUpdate() {
   const [progress, setProgress] = createSignal<UpdateProgress | null>(null);
   const [failure, setFailure] = createSignal<UpdateFailure | null>(null);
   const [restarting, setRestarting] = createSignal(false);
+  const [dismissed, setDismissed] = createSignal(false);
 
   const busy = () => phase() === "checking" || phase() === "downloading" || restarting();
 
@@ -69,6 +70,7 @@ export function useSettingsUpdate() {
       if (found) {
         setInfo(found);
         setPhase("available");
+        setDismissed(false);
       } else if (!options.background) {
         setPhase("upToDate");
       }
@@ -93,6 +95,15 @@ export function useSettingsUpdate() {
     }
   }
 
+  /// Hide the banner without forgetting that the release exists.
+  ///
+  /// Dismissal only hides the strip: the settings panel still offers the
+  /// download, and a check for a newer version brings the strip back, which is
+  /// what a dismissal is supposed to mean.
+  async function dismiss() {
+    setDismissed(true);
+  }
+
   async function restart() {
     if (busy()) return;
     setRestarting(true);
@@ -106,7 +117,20 @@ export function useSettingsUpdate() {
     }
   }
 
-  return { phase, info, progress, failure, restarting, busy, percent, check, install, restart };
+  return {
+    phase,
+    info,
+    progress,
+    failure,
+    restarting,
+    dismissed,
+    busy,
+    percent,
+    check,
+    install,
+    restart,
+    dismiss,
+  };
 }
 
 export type SettingsUpdate = ReturnType<typeof useSettingsUpdate>;

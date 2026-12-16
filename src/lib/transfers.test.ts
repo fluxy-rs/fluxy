@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { tally } from "./transfers";
+import { makeTransfer } from "../test/fixtures";
+
+/**
+ * What the two shell counts mean.
+ *
+ * The nav badge answers "is there anything here for me", so it counts work that
+ * is moving *and* work stopped waiting on the user. The spine's progress line
+ * answers "is data flowing", so it counts only the moving half. Conflating them
+ * is what produced a badge reading "1" next to a progress line reading
+ * "transferring, 0%", for a transfer that was in fact interrrupted at 58%.
+ */
+function make(state: string, done = 0, total = 100) {
+  return makeTransfer({
+    transfer_id: `t-${state}-${done}`,
+    state: state as never,
+    bytes_done: done,
+    bytes_total: total,
+  });
+}
+
+describe("transfer tally", () => {
+  it("counts an interrupted transfer as attention, not as motion", () => {
+    const totals = tally([make("interrupted", 58, 100)]);
+    expect(totals.active).toBe(1);
+    expect(totals.moving).toBe(0);
+    expect(totals.attention).toBe(1);
+  });
+
+  it("keeps the bytes a stalled transfer already has", () => {
+    const totals = tally([make("interrupted", 58, 100)]);
+    // The bug: partial bytes were dropped for waiting states, so a 58%
+    // transfer read 0% - and every resumed transfer lost its progress bar.
+    expect(totals.percent).toBe(58);
+  });
+
+  it("treats a paused transfer as stopped too", () => {
+    const totals = tally([make("paused", 30, 100)]);
+    expect(totals.moving).toBe(0);
+    expect(totals.percent).toBe(30);
+  });
+
+  it("counts a running transfer as both active and moving", () => {
+    const totals = tally([make("transferring", 20, 100)]);
+    expect(totals.active).toBe(1);
+    expect(totals.moving).toBe(1);
+    expect(totals.attention).toBe(0);
+  });
+
+  it("counts a queued transfer as moving, because it starts by itself", () => {
+    const totals = tally([make("queued", 0, 100)]);
+    expect(totals.moving).toBe(1);
+  });
+
+  it("adds a mix of states without double counting", () => {
+    const totals = tally([
+      make("transferring", 50, 100),
+      make("queued", 0, 100),
+      make("interrupted", 10, 100),
+      make("failed", 0, 100),
+      make("completed", 100, 100),
+    ]);
+    expect(totals.active).toBe(3);
+    expect(totals.moving).toBe(2);
+    expect(totals.attention).toBe(2);
+    // Only unfinished work is in the denominator: 50 + 0 + 10 of 300. A
+    // finished file must not dilute the progress of the ones still running.
+    expect(totals.percent).toBe(20);
+  });
+
+  it("is empty, and at zero, with nothing to report", () => {
+    const totals = tally([]);
+    expect(totals).toMatchObject({ active: 0, moving: 0, attention: 0, percent: 0 });
+  });
+});

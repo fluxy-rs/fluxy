@@ -1,15 +1,19 @@
 // One icon per module, on purpose. Importing the `lucide-solid` barrel pulls
-// in 2313 icon modules: Vite cannot pre-bundle it (its `solid` export
+// in the whole icon set: Vite cannot pre-bundle it (its `solid` export
 // condition points at the unconverted .jsx tree), so every dev start crawled
-// the whole tree with all module requests waiting behind it. This file is the
-// barrel the app actually needs; add a line when a component needs an icon.
+// the tree with all module requests waiting behind it. This file is the barrel
+// the app actually needs; add a line when a component needs an icon.
 
+export { default as Activity } from "@lucide/solid/icons/activity";
 export { default as ArrowDown } from "@lucide/solid/icons/arrow-down";
 export { default as ArrowDownLeft } from "@lucide/solid/icons/arrow-down-left";
+export { default as ArrowDownToLine } from "@lucide/solid/icons/arrow-down-to-line";
 export { default as ArrowLeft } from "@lucide/solid/icons/arrow-left";
-export { default as CircleArrowUp } from "@lucide/solid/icons/circle-arrow-up";
+export { default as ArrowRightLeft } from "@lucide/solid/icons/arrow-right-left";
 export { default as ArrowUpRight } from "@lucide/solid/icons/arrow-up-right";
+export { default as ArrowUpFromLine } from "@lucide/solid/icons/arrow-up-from-line";
 export { default as Ban } from "@lucide/solid/icons/ban";
+export { default as Bell } from "@lucide/solid/icons/bell";
 export { default as Check } from "@lucide/solid/icons/check";
 export { default as ChevronDown } from "@lucide/solid/icons/chevron-down";
 export { default as ChevronLeft } from "@lucide/solid/icons/chevron-left";
@@ -18,25 +22,38 @@ export { default as ChevronUp } from "@lucide/solid/icons/chevron-up";
 export { default as CircleAlert } from "@lucide/solid/icons/circle-exclamation-point";
 export { default as CircleCheck } from "@lucide/solid/icons/circle-check";
 export { default as CircleX } from "@lucide/solid/icons/circle-x";
+export { default as CircleArrowUp } from "@lucide/solid/icons/circle-arrow-up";
+export { default as CircleSlash } from "@lucide/solid/icons/circle-slash";
 export { default as Clipboard } from "@lucide/solid/icons/clipboard";
+export { default as ClipboardCopy } from "@lucide/solid/icons/clipboard-copy";
 export { default as Clock } from "@lucide/solid/icons/clock";
 export { default as Clock3 } from "@lucide/solid/icons/clock-3";
 export { default as Copy } from "@lucide/solid/icons/copy";
 export { default as Download } from "@lucide/solid/icons/download";
+export { default as Ellipsis } from "@lucide/solid/icons/ellipsis";
+export { default as ExternalLink } from "@lucide/solid/icons/external-link";
 export { default as File } from "@lucide/solid/icons/file";
 export { default as FileArchive } from "@lucide/solid/icons/file-archive";
+export { default as FileCheck } from "@lucide/solid/icons/file-check";
+export { default as FileClock } from "@lucide/solid/icons/file-clock";
 export { default as FileCode } from "@lucide/solid/icons/file-code";
 export { default as FileImage } from "@lucide/solid/icons/file-image";
 export { default as FileMusic } from "@lucide/solid/icons/file-music";
 export { default as FilePlay } from "@lucide/solid/icons/file-play";
 export { default as FileSpreadsheet } from "@lucide/solid/icons/file-spreadsheet";
 export { default as FileText } from "@lucide/solid/icons/file-text";
+export { default as FileX } from "@lucide/solid/icons/file-x";
+export { default as Folder } from "@lucide/solid/icons/folder";
+export { default as FolderInput } from "@lucide/solid/icons/folder-input";
 export { default as FolderOpen } from "@lucide/solid/icons/folder-open";
+export { default as Gauge } from "@lucide/solid/icons/gauge";
 export { default as Inbox } from "@lucide/solid/icons/inbox";
 export { default as Info } from "@lucide/solid/icons/info";
 export { default as Keyboard } from "@lucide/solid/icons/keyboard";
+export { default as Laptop } from "@lucide/solid/icons/laptop";
 export { default as LifeBuoy } from "@lucide/solid/icons/life-buoy";
 export { default as Link2 } from "@lucide/solid/icons/link-horizontal";
+export { default as ListFilter } from "@lucide/solid/icons/list-filter";
 export { default as LoaderCircle } from "@lucide/solid/icons/loader-circle";
 export { default as LockKeyhole } from "@lucide/solid/icons/lock-keyhole";
 export { default as MessageCircle } from "@lucide/solid/icons/message-circle";
@@ -44,22 +61,30 @@ export { default as Monitor } from "@lucide/solid/icons/monitor";
 export { default as MonitorSmartphone } from "@lucide/solid/icons/monitor-smartphone";
 export { default as Moon } from "@lucide/solid/icons/moon";
 export { default as Network } from "@lucide/solid/icons/network";
+export { default as Pause } from "@lucide/solid/icons/pause";
 export { default as Paperclip } from "@lucide/solid/icons/paperclip";
+export { default as Play } from "@lucide/solid/icons/play";
+export { default as Plus } from "@lucide/solid/icons/plus";
 export { default as QrCode } from "@lucide/solid/icons/qr-code";
 export { default as Radio } from "@lucide/solid/icons/radio";
 export { default as RefreshCw } from "@lucide/solid/icons/refresh-cw";
 export { default as RotateCcw } from "@lucide/solid/icons/rotate-ccw";
 export { default as ScanLine } from "@lucide/solid/icons/scan-line";
+export { default as Search } from "@lucide/solid/icons/search";
 export { default as Send } from "@lucide/solid/icons/send";
 export { default as Settings } from "@lucide/solid/icons/settings";
 export { default as Share2 } from "@lucide/solid/icons/share-2";
 export { default as ShieldAlert } from "@lucide/solid/icons/shield-exclamation-point";
 export { default as ShieldCheck } from "@lucide/solid/icons/shield-check";
+export { default as ShieldOff } from "@lucide/solid/icons/shield-off";
+export { default as SlidersHorizontal } from "@lucide/solid/icons/sliders-horizontal";
+export { default as Smartphone } from "@lucide/solid/icons/smartphone";
 export { default as Sun } from "@lucide/solid/icons/sun";
 export { default as TextCursorInput } from "@lucide/solid/icons/text-cursor-input";
 export { default as Trash } from "@lucide/solid/icons/trash";
 export { default as TriangleAlert } from "@lucide/solid/icons/triangle-exclamation-point";
 export { default as Unplug } from "@lucide/solid/icons/unplug";
+export { default as Upload } from "@lucide/solid/icons/upload";
 export { default as Users } from "@lucide/solid/icons/users";
 export { default as Waypoints } from "@lucide/solid/icons/waypoints";
 export { default as Wifi } from "@lucide/solid/icons/wifi";

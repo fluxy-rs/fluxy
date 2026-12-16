@@ -41,11 +41,11 @@ export function EnvironmentCard() {
     { label: t("help.envBuild"), value: __BUILD_ID__ },
     { label: t("help.envPlatform"), value: navigator.platform || "?" },
     { label: t("help.envAgent"), value: navigator.userAgent },
-    { label: t("help.envLayers"), value: (supportsLayers() ? "✓" : "✗") + " @layer" },
-    { label: t("help.envColors"), value: supports("color: oklch(0.5 0.1 200)") + " oklch" },
+    { label: t("help.envLayers"), value: `${supportsLayers() ? "✓" : "✗"} @layer` },
+    { label: t("help.envColors"), value: `${supports("color: oklch(0.5 0.1 200)")} oklch` },
     {
       label: t("help.envMix"),
-      value: supports("color: color-mix(in srgb, red, blue)") + " color-mix",
+      value: `${supports("color: color-mix(in srgb, red, blue)")} color-mix`,
     },
     {
       label: t("help.envViewport"),

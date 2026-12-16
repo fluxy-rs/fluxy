@@ -1,41 +1,79 @@
 import type { Component } from "solid-js";
-import { Clipboard, MessageCircle, Settings, Users } from "./lib/icons";
+import { Activity, Clipboard, Folder, FolderInput, Info, Network, Settings } from "./lib/icons";
 
 export type NavIcon = Component<{ size?: number; class?: string }>;
 
 export type NavItem = {
   href: string;
   key: string;
+  /** Matched against the current path; the item owns everything below it. */
+  prefix: string;
   icon: NavIcon;
+  /** The one-line reason to go there, used as the tooltip. */
+  hint: string;
 };
 
 /**
- * Desktop keeps two side-by-side sections, the way a contacts app does:
- * "devices" is the address book - a list and, for the selected entry, its
- * details - while "messages" is the conversation list and the open thread.
- * A device's details answer "what is this machine", a thread answers "what did
- * we say"; merging them made a paired device appear twice.
+ * Three destinations, one per question a person actually asks.
+ *
+ * There is no separate "messages" and no separate "transfers", because both
+ * are the conversation: pick the device you are talking to and everything you
+ * have said to it - text, files, folders, clipboard notes - is in one stream.
+ * Splitting them into their own sections is what a file-sync tool does, and it
+ * makes a person reassemble an exchange they never saw split.
+ *
+ * - Devices: who is here, and the conversation with the one that is selected.
+ * - Clipboard: the channel that has no conversation - what was copied, and
+ *   which devices may take it.
+ * - Settings: how this device behaves, and the diagnostics for when it does not.
  */
-export const primaryNav: NavItem[] = [
-  { href: "/devices", key: "nav.devices", icon: Users },
-  { href: "/chat", key: "nav.chat", icon: MessageCircle },
-  { href: "/clipboard", key: "nav.clipboard", icon: Clipboard },
-  { href: "/settings", key: "nav.settings", icon: Settings },
+export const navItems: NavItem[] = [
+  {
+    href: "/devices",
+    prefix: "/devices",
+    key: "nav.devices",
+    icon: FolderInput,
+    hint: "nav.devicesHint",
+  },
+  {
+    href: "/clipboard",
+    prefix: "/clipboard",
+    key: "nav.clipboard",
+    icon: Clipboard,
+    hint: "nav.clipboardHint",
+  },
+  {
+    href: "/settings",
+    prefix: "/settings",
+    key: "nav.settings",
+    icon: Settings,
+    hint: "nav.settingsHint",
+  },
 ];
 
-/**
- * A phone shows one column at a time, so the same two sections are separate
- * destinations there.
- */
-export const mobileNav: NavItem[] = [
-  { href: "/devices", key: "nav.devices", icon: Users },
-  { href: "/chat", key: "nav.chat", icon: MessageCircle },
-  { href: "/clipboard", key: "nav.clipboard", icon: Clipboard },
-  { href: "/settings", key: "nav.settings", icon: Settings },
+export type SettingsSection = {
+  href: string;
+  key: string;
+  icon: NavIcon;
+};
+
+/** The settings section list: one screen per group of decisions. */
+export const settingsSections: SettingsSection[] = [
+  { href: "/settings", key: "settings.navGeneral", icon: Settings },
+  { href: "/settings/connection", key: "settings.navConnection", icon: Network },
+  { href: "/settings/files", key: "settings.navFiles", icon: Folder },
+  { href: "/settings/diagnostics", key: "settings.navDiagnostics", icon: Activity },
+  { href: "/settings/about", key: "settings.navAbout", icon: Info },
 ];
 
-export function isActivePath(current: string, href: string): boolean {
-  // The device section owns both the list and a selected device's details, so
-  // /devices matches itself and everything below it.
-  return current === href || current.startsWith(href + "/");
+export function isActivePath(current: string, prefix: string): boolean {
+  return current === prefix || current.startsWith(`${prefix}/`);
+}
+
+/** Which settings screen a path belongs to, ignoring any selected sub-row. */
+export function settingsSectionAt(pathname: string): SettingsSection {
+  const found = [...settingsSections]
+    .sort((a, b) => b.href.length - a.href.length)
+    .find((section) => isActivePath(pathname, section.href));
+  return found ?? settingsSections[0];
 }

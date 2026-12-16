@@ -15,7 +15,7 @@ export function interfaceReport(view: NetworkStatusView): string {
     const marks = [
       option.up ? "up" : "down",
       option.kind,
-      "index=" + String(option.index),
+      `index=${String(option.index)}`,
       option.virtual_adapter ? "virtual" : "physical",
       option.default_route ? "default-route" : "no-default-route",
       option.recommended ? "recommended" : "",
@@ -32,13 +32,13 @@ export function interfaceReport(view: NetworkStatusView): string {
     );
   });
   return [
-    "mode=" + view.selection_mode,
-    "source=" + view.selection_source,
-    "interface=" + (view.interface ?? "-"),
-    "address=" + (view.local_address ?? "-"),
-    "listen=" + (view.listen_addr ?? "-"),
-    "pinned=" + String(view.interface_pinned),
-    "rebinds=" + String(view.rebind_count),
+    `mode=${view.selection_mode}`,
+    `source=${view.selection_source}`,
+    `interface=${view.interface ?? "-"}`,
+    `address=${view.local_address ?? "-"}`,
+    `listen=${view.listen_addr ?? "-"}`,
+    `pinned=${String(view.interface_pinned)}`,
+    `rebinds=${String(view.rebind_count)}`,
     "",
     ...lines,
   ].join("\n");
@@ -50,5 +50,5 @@ export function rebindReport(view: NetworkStatusView, t: Translator, locale: Loc
   const base = t("network.rebindCount", { count: view.rebind_count });
   const last = view.last_rebind_ms;
   if (last === null) return base;
-  return base + " · " + t("network.rebindLast", { time: formatTime(last, locale) });
+  return `${base} · ${t("network.rebindLast", { time: formatTime(last, locale) })}`;
 }

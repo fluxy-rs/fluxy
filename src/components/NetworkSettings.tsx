@@ -394,7 +394,7 @@ export function NetworkSettings() {
           <dd class="font-mono text-xs">{network().listen_addr ?? t("network.none")}</dd>
         </div>
         <div>
-          <dt>{t("network.rebindLast")}</dt>
+          <dt>{t("network.rebindLabel")}</dt>
           <dd class="font-mono text-xs">{rebindText()}</dd>
         </div>
       </dl>
