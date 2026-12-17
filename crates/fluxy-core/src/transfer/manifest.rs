@@ -407,7 +407,21 @@ impl ManifestCache {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(ManifestError::CacheIo(error)),
         };
-        let entry: CacheEntry = serde_json::from_slice(&bytes)?;
+        let entry: CacheEntry = match serde_json::from_slice(&bytes) {
+            Ok(entry) => entry,
+            Err(error) => {
+                // A torn entry is what a crash in the middle of store leaves
+                // behind, and it must behave like a miss. Propagating it made
+                // every later send of that file fail with an internal error,
+                // where re-hashing is both correct and the obvious answer.
+                tracing::warn!(
+                    path = %path.display(),
+                    %error,
+                    "ignoring an unreadable manifest cache entry"
+                );
+                return Ok(None);
+            }
+        };
         if entry.key != key || entry.block_size != block_size || entry.identity != identity {
             return Ok(None);
         }
@@ -439,9 +453,9 @@ impl ManifestCache {
         let path = self.entry_path(key);
         let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::now_v7()));
         std::fs::write(&temp, &bytes)?;
-        if path.exists() {
-            let _ = std::fs::remove_file(&path);
-        }
+        // No remove before the rename: both platforms replace an existing
+        // destination, and unlinking first opens a window where a crash leaves
+        // the cache with no entry at all.
         if let Err(error) = std::fs::rename(&temp, &path) {
             let _ = std::fs::remove_file(&temp);
             return Err(ManifestError::CacheIo(error));
@@ -767,6 +781,46 @@ mod tests {
             )
             .unwrap();
         assert!(hit.is_none());
+    }
+
+    #[test]
+    fn a_torn_cache_entry_is_a_miss_not_a_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache_dir = dir.path().join("cache");
+        let path = dir.path().join("torn.bin");
+        std::fs::write(&path, b"payload").unwrap();
+        let manager = manager_for(dir.path());
+        let cache = ManifestCache::new(&cache_dir);
+        let key = ManifestCache::key_for(&path, 4);
+        let options = ManifestOptions {
+            block_size: 4,
+            window_bytes: 8,
+        };
+        // Exactly what a crash between create and write leaves behind.
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        std::fs::write(cache.entry_path(&key), b"{\"key\":\"torn").unwrap();
+
+        let recovered = cache
+            .get_or_compute(
+                &key,
+                open_source(&manager, &path).as_ref(),
+                options,
+                &mut |_| {},
+            )
+            .expect("a torn entry must be re-hashed, not reported as a failure");
+        assert_eq!(recovered.status, CacheStatus::Miss);
+        assert_eq!(recovered.manifest.file_size, 7);
+
+        // The bad entry was replaced, so the next send is a hit again.
+        let second = cache
+            .get_or_compute(
+                &key,
+                open_source(&manager, &path).as_ref(),
+                options,
+                &mut |_| {},
+            )
+            .unwrap();
+        assert_eq!(second.status, CacheStatus::Hit);
     }
 
     #[test]
