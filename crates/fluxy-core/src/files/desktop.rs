@@ -354,29 +354,49 @@ impl DesktopFileSink {
 
 /// The path itself when it is free, otherwise the first free "name (n).ext".
 ///
-/// The check-then-rename is not atomic, which is fine: the rename is what
-/// actually claims the name, and a collision there fails loudly rather than
-/// overwriting someone else's file.
-fn available_path(base: &std::path::Path) -> std::path::PathBuf {
-    if !base.exists() {
-        return base.to_path_buf();
-    }
+/// The name is claimed by creating the destination with create_new, not by
+/// checking for it and then renaming: rename replaces an existing target on
+/// Unix AND on Windows (Rust maps it to MoveFileExW with
+/// MOVEFILE_REPLACE_EXISTING), so a check-then-rename silently destroys a file
+/// that appears in between - a second copy of the same name finishing
+/// concurrently, or the user saving into the same folder.
+///
+/// create_new is the portable no-replace primitive: the loser of a race gets
+/// AlreadyExists and falls through to the next candidate. The placeholder is
+/// closed before returning because Windows refuses to replace a file that is
+/// still open without delete sharing, and the rename then takes its place.
+fn claim_path(base: &std::path::Path) -> Result<std::path::PathBuf, FileError> {
     let parent = base.parent().unwrap_or_else(|| std::path::Path::new("."));
     let stem = base
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("file");
     let extension = base.extension().and_then(|extension| extension.to_str());
-    for index in 1..10_000u32 {
-        let candidate = match extension {
-            Some(extension) => parent.join(format!("{stem} ({index}).{extension}")),
-            None => parent.join(format!("{stem} ({index})")),
+    for index in 0..10_000u32 {
+        let candidate = match index {
+            0 => base.to_path_buf(),
+            index => match extension {
+                Some(extension) => parent.join(format!("{stem} ({index}).{extension}")),
+                None => parent.join(format!("{stem} ({index})")),
+            },
         };
-        if !candidate.exists() {
-            return candidate;
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(placeholder) => {
+                drop(placeholder);
+                return Ok(candidate);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(FileError::Io(error)),
         }
     }
-    base.to_path_buf()
+    Err(FileError::Io(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "no free file name after 10000 attempts",
+    )))
 }
 
 impl FileSink for DesktopFileSink {
@@ -438,8 +458,13 @@ impl FileSink for DesktopFileSink {
         // "delete the old one and send again", which is why this used to surface
         // as a generic 3001 claiming the peer had declined. Pick the first free
         // "name (n).ext" instead, matching what every file manager does.
-        let final_path = available_path(&this.final_path);
-        std::fs::rename(&this.temp_path, &final_path)?;
+        let final_path = claim_path(&this.final_path)?;
+        if let Err(error) = std::fs::rename(&this.temp_path, &final_path) {
+            // Only the placeholder this function created is removed; a name
+            // claimed by someone else was never ours to touch.
+            let _ = std::fs::remove_file(&final_path);
+            return Err(FileError::Io(error));
+        }
         Ok(FinalPath(final_path))
     }
 
@@ -637,14 +662,32 @@ mod tests {
     }
 
     #[test]
-    fn available_path_handles_a_name_without_an_extension() {
+    fn claim_path_handles_a_name_without_an_extension() {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().join("README");
         std::fs::write(&base, b"one").unwrap();
-        assert_eq!(available_path(&base), dir.path().join("README (1)"));
+        assert_eq!(claim_path(&base).unwrap(), dir.path().join("README (1)"));
         assert_eq!(
-            available_path(&dir.path().join("free")),
+            claim_path(&dir.path().join("free")).unwrap(),
             dir.path().join("free")
+        );
+        // The claim creates the name, so a second claim has to move on.
+        assert_eq!(claim_path(&base).unwrap(), dir.path().join("README (2)"));
+    }
+
+    #[test]
+    fn finalize_never_overwrites_a_file_that_is_already_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = DesktopFileAccessManager::new(dir.path());
+        std::fs::write(dir.path().join("report.bin"), b"the user's copy").unwrap();
+        let mut sink = manager.create_sink("report.bin", 5).unwrap();
+        sink.write_at(0, b"fresh").unwrap();
+        let final_path = sink.finalize().unwrap();
+        assert_eq!(final_path.as_path(), dir.path().join("report (1).bin"));
+        assert_eq!(std::fs::read(final_path.as_path()).unwrap(), b"fresh");
+        assert_eq!(
+            std::fs::read(dir.path().join("report.bin")).unwrap(),
+            b"the user's copy"
         );
     }
 
