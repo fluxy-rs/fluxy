@@ -1998,6 +1998,30 @@ mod tests {
         }
     }
 
+    /// Accept the next connection, tolerating an inbound that failed to handshake.
+    ///
+    /// The client retries its resume connection, and an attempt it abandons - or
+    /// one that stalls mid-handshake on a loaded runner - surfaces here as a
+    /// single `accept` error. Unwrapping that killed the server task, after which
+    /// every later attempt timed out against an endpoint nobody was accepting on,
+    /// and the test reported a resume timeout while blaming the client. The
+    /// deadline keeps a genuinely dead setup from hanging.
+    async fn accept_retrying(server: &quinn::Endpoint) -> quinn::Connection {
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            match accept(server).await {
+                Ok(connection) => return connection,
+                Err(error) => {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "the client never completed a handshake: {error:?}"
+                    );
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn spawn_two_round_server(
         server: quinn::Endpoint,
@@ -2010,7 +2034,7 @@ mod tests {
         config: TransferConfig,
         expect_first_error: bool,
     ) -> Result<u64, TransferError> {
-        let first = accept(&server).await.unwrap();
+        let first = accept_retrying(&server).await;
         let first_result = send_file(
             &first,
             &identity,
@@ -2026,7 +2050,7 @@ mod tests {
             assert!(first_result.is_err(), "first round must fail");
         }
         drop(first);
-        let second = accept(&server).await.unwrap();
+        let second = accept_retrying(&server).await;
         send_file(
             &second,
             &identity,
