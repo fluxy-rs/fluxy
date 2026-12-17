@@ -214,6 +214,17 @@ pub struct SharedBatch {
     pub device: Option<String>,
 }
 
+/// The device a chat-notification tap asked to open, if any.
+///
+/// An object rather than a bare string because the Kotlin side answers with
+/// one: "opened by a notification that named no device" and "no notification
+/// was tapped" are both null to the page, and it handles them the same way.
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PendingChat {
+    #[serde(default)]
+    pub device: Option<String>,
+}
+
 #[tauri::command]
 async fn shared_files<R: Runtime>(app: AppHandle<R>) -> Result<SharedBatch, String> {
     #[cfg(mobile)]
@@ -257,6 +268,24 @@ async fn open_file<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(), St
     {
         let _ = (app, path);
         Ok(())
+    }
+}
+
+/// Drain the conversation a chat-notification tap asked to open.
+///
+/// The page polls this on the same cadence as the share queue; without the
+/// command the tap only brought the window forward and the thread never opened.
+#[tauri::command]
+async fn open_chat<R: Runtime>(app: AppHandle<R>) -> Result<PendingChat, String> {
+    #[cfg(mobile)]
+    {
+        let handle = app.state::<FluxyMobile<R>>();
+        return handle.open_chat().await;
+    }
+    #[cfg(not(mobile))]
+    {
+        let _ = app;
+        Ok(PendingChat::default())
     }
 }
 
@@ -509,6 +538,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             foreground_start,
             foreground_stop,
             open_file,
+            open_chat,
             discovery_start,
             discovery_stop,
             discovery_peers

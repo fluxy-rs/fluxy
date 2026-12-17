@@ -1,4 +1,4 @@
-use crate::{DiscoveredPeer, LocalNetworkInfo, OpenedSource, SystemInsetsView};
+use crate::{DiscoveredPeer, LocalNetworkInfo, OpenedSource, PendingChat, SystemInsetsView};
 use serde::{Deserialize, Serialize};
 use tauri::Runtime;
 use tauri::plugin::PluginHandle;
@@ -110,6 +110,13 @@ impl<R: Runtime> FluxyMobile<R> {
         }
         self.0
             .run_mobile_plugin::<()>("openFile", Target { path })
+            .map_err(|error| error.to_string())
+    }
+
+    /// The conversation a notification tap asked to open, drained once.
+    pub async fn open_chat(&self) -> Result<PendingChat, String> {
+        self.0
+            .run_mobile_plugin("openChat", Empty {})
             .map_err(|error| error.to_string())
     }
 
