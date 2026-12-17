@@ -7,11 +7,10 @@ import { useTheme } from "../theme";
 
 /** The document title for a route, as a translation key. */
 function titleKey(pathname: string): string {
-  if (pathname.startsWith("/transfers")) return "transfers.title";
   if (pathname.startsWith("/clipboard")) return "clipboard.title";
   if (pathname.startsWith("/settings")) return "settings.title";
-  if (pathname.startsWith("/help")) return "help.title";
-  return "home.title";
+  if (pathname.startsWith("/devices")) return "nav.devices";
+  return "nav.devices";
 }
 
 /**
@@ -55,7 +54,7 @@ export function useShellEffects() {
     (request) => {
       if (!request) return;
       engine.clearShellRequest();
-      if (request.type === "help_requested") navigate("/help");
+      if (request.type === "help_requested") navigate("/settings/about");
     },
   );
 

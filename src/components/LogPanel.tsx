@@ -60,6 +60,7 @@ export function LogPanel() {
           >
             <pre
               class="max-h-72 overflow-auto bg-muted/40 p-3 font-mono text-label leading-relaxed"
+              role="group"
               aria-label={t("settings.logHeading")}
             >
               <For each={entries()}>{(line) => <div>{line}</div>}</For>

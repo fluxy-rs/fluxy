@@ -81,7 +81,13 @@ export function Dialog(props: AppDialogProps) {
     >
       {props.trigger}
       <DialogContent
-        class={["max-w-lg gap-4 p-5", props.width === "sm" ? "max-w-sm" : ""]}
+        // `fx-dialog` is the app's own surface rule, not a utility: the
+        // library's dialog paints itself with a fixed light background and a
+        // dark variant, and this app's Tailwind pass emits an unrelated
+        // white-background utility into a later layer, which outranks that
+        // dark variant and left every dialog white-on-white in the dark theme.
+        // A named rule with the tokens keeps the surface correct in both.
+        class={["fx-dialog max-w-lg gap-4 p-5", props.width === "sm" ? "max-w-sm" : ""]}
         dismissOnOverlayClick={props.dismissible !== false}
         showCloseButton={false}
       >

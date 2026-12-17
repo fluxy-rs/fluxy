@@ -66,7 +66,14 @@ export function PairingQrDialog(props: { open: boolean; onOpenChange: (open: boo
         when={svg()}
         fallback={<p class="text-xs text-muted-foreground">{t("pairing.myQrUnavailable")}</p>}
       >
-        <div class="flex justify-center rounded-lg bg-white p-3" innerHTML={svg()} />
+        {/* A scanner needs a light field in either theme, so this is paper
+            rather than a themed surface - see .qr-paper in styles.css. Writing
+            it as the plain white utility instead made this app emit that
+            utility into a layer that outranks the library's dark variants on
+            every dialog, which is how the device sheet turned white-on-white.
+            The token is deliberately not spelled out here: Tailwind scans
+            comments for candidates and would re-emit it. */}
+        <div class="flex justify-center rounded-lg qr-paper p-3" innerHTML={svg()} />
       </Show>
       <p class="text-center font-mono text-xs text-muted-foreground">
         {status()?.device_name} · {address()}

@@ -43,7 +43,9 @@ export function IncomingShareBridge() {
   useIncomingShare({
     engine,
     enabled: () => engine.mobile(),
-    onOpenChat: (deviceId) => navigate(`/chat/${deviceId}`),
+    // A notification naming a device opens its conversation: the conversation
+    // is the device, because messages and files share one thread.
+    onOpenChat: (deviceId) => navigate(`/devices/${encodeURIComponent(deviceId)}`),
     onShared: (shared, device) => {
       // A link that named a device sends without asking. Otherwise the share
       // has a file and no destination, so ask - here, over whatever the user

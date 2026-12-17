@@ -1,226 +1,104 @@
-import { For, createSignal } from "solid-js";
-import { LoaderCircle, Monitor, Moon, RotateCcw, ShieldAlert, Sun } from "../lib/icons";
+import { For, Show, createMemo } from "solid-js";
+import { useNavigate, useParams } from "@solidjs/router";
+import { useI18n } from "../i18n";
 import { useEngine } from "../state/engine";
-import { LocalDeviceSettings } from "../components/LocalDeviceSettings";
-import { PageFrame } from "../components/PageFrame";
-import { PageTitle } from "../components/PageTitle";
-import { SettingsLinkRow } from "../components/SettingsRow";
-import { SettingsUpdateSection } from "../components/SettingsUpdateSection";
-import { useI18n, type Locale } from "../i18n";
-import { useTheme, type ThemePreference } from "../theme";
-import { Button, Dialog, toast } from "../ui";
-import { ariaBoolean } from "../lib/aria";
+import { Workspace, PaneHeader } from "../components/Workspace";
+import { createCompact } from "../lib/viewport";
+import { settingsSections, settingsSectionAt } from "../nav";
+import { GeneralSettings } from "../components/Settings/GeneralSettings";
+import { ConnectionSettings } from "../components/Settings/ConnectionSettings";
+import { FilesSettings } from "../components/Settings/FilesSettings";
+import { DiagnosticsSettings } from "../components/Settings/DiagnosticsSettings";
+import { AboutSettings } from "../components/Settings/AboutSettings";
 
-const themeOptions: Array<{
-  value: ThemePreference;
-  key: string;
-  icon: typeof Sun;
-}> = [
-  { value: "system", key: "settings.themeSystem", icon: Monitor },
-  { value: "light", key: "settings.themeLight", icon: Sun },
-  { value: "dark", key: "settings.themeDark", icon: Moon },
-];
-
-const localeOptions: Array<{ value: Locale; key: string }> = [
-  { value: "zh-CN", key: "settings.languageZh" },
-  { value: "en", key: "settings.languageEn" },
-];
-
+/**
+ * Settings, as a list of decisions rather than a wall of panels.
+ *
+ * The previous build put identity, appearance, notifications, receiving,
+ * autostart and updates on one page, network and diagnostics on a route that
+ * opened a side sheet, and firewall advice on a third. Nothing told you which
+ * of the three had the switch you wanted. One list now, one screen per kind of
+ * decision, and the address bar still names the screen.
+ */
 export function SettingsPage() {
+  const { t } = useI18n();
+  const params = useParams();
+  const navigate = useNavigate();
   const engine = useEngine();
-  const { t, locale, setLocale } = useI18n();
-  const theme = useTheme();
-  const [dialogOpen, setDialogOpen] = createSignal(false);
-  const [rotating, setRotating] = createSignal(false);
-  let rotateTrigger: HTMLButtonElement | undefined;
+  const compact = createCompact();
 
-  const snapshot = () => engine.snapshot()!;
-  const status = () => snapshot().status;
-
-  async function rotateIdentity() {
-    setRotating(true);
-    try {
-      await engine.rotate();
-      toast.success(t("settings.rotateSuccess"));
-      setDialogOpen(false);
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
-      toast.error(t("settings.rotateFailure", { message }));
-    } finally {
-      setRotating(false);
-    }
-  }
+  const section = createMemo(() =>
+    settingsSectionAt(params.section ? `/settings/${params.section}` : "/settings"),
+  );
 
   return (
-    <PageFrame width="max-w-[55rem]">
-      <PageTitle
-        title={t("settings.title")}
-        subtitle={t("settings.subtitle")}
-        aside={
-          <span class="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground">
-            {t("settings.thisVersion", { version: status().version })}
-          </span>
-        }
-      />
-
-      <div class="flex flex-col gap-4">
-        <section
-          class="overflow-hidden rounded-lg border border-border bg-card"
-          aria-labelledby="general-heading"
-        >
-          <header class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-            <div>
-              <h2 id="general-heading" class="text-title font-[620] tracking-[-0.012em]">
-                {t("settings.generalTitle")}
-              </h2>
-            </div>
-          </header>
-
-          <div class="flex items-center justify-between gap-4 px-4 py-3 not-last:border-b not-last:border-border">
-            <div class="min-w-0">
-              <span class="text-sm font-medium">{t("settings.appearanceTitle")}</span>
-            </div>
-            <div class="flex shrink-0 items-center gap-2">
-              <div class="flex gap-1" role="group" aria-label={t("settings.appearanceTitle")}>
-                <For each={themeOptions}>
-                  {(option) => {
-                    const Icon = option.icon;
-                    return (
-                      <button
-                        class="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                        type="button"
-                        aria-pressed={ariaBoolean(theme.preference() === option.value)}
-                        onClick={() => theme.setPreference(option.value)}
-                      >
-                        <Icon size={16} aria-hidden="true" />
-                        <span>{t(option.key)}</span>
-                      </button>
-                    );
-                  }}
-                </For>
-              </div>
-            </div>
-          </div>
-
-          <div class="flex items-center justify-between gap-4 px-4 py-3 not-last:border-b not-last:border-border">
-            <div class="min-w-0">
-              <span class="text-sm font-medium">{t("settings.languageTitle")}</span>
-            </div>
-            <div class="flex shrink-0 items-center gap-2">
-              <div class="flex gap-1" role="group" aria-label={t("settings.languageTitle")}>
-                <For each={localeOptions}>
-                  {(option) => (
-                    <button
-                      class="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                      type="button"
-                      aria-pressed={ariaBoolean(locale() === option.value)}
-                      onClick={() => setLocale(option.value)}
-                    >
-                      <span>{t(option.key)}</span>
-                    </button>
-                  )}
-                </For>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <LocalDeviceSettings />
-
-        <SettingsUpdateSection />
-
-        <section
-          class="overflow-hidden rounded-lg border border-border bg-card"
-          aria-labelledby="more-heading"
-        >
-          <header class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-            <div>
-              <h2 id="more-heading" class="text-title font-[620] tracking-[-0.012em]">
-                {t("settings.moreTitle")}
-              </h2>
-            </div>
-          </header>
-          <SettingsLinkRow
-            label={t("settings.clipboardLink")}
-            description={t("settings.clipboardBody")}
-            href="/clipboard"
+    <Workspace
+      label={t("settings.title")}
+      detailOpen={compact()}
+      list={
+        <>
+          <PaneHeader
+            title={t("settings.title")}
+            subtitle={`${engine.snapshot()?.status.device_name ?? ""} · v${engine.snapshot()?.status.version ?? ""}`}
           />
-          <SettingsLinkRow
-            label={t("settings.advancedTitle")}
-            description={t("settings.advancedBody")}
-            href="/settings/advanced"
-          />
-          <SettingsLinkRow
-            label={t("settings.helpTitle")}
-            description={t("settings.helpBody")}
-            href="/help"
-          />
-        </section>
-
-        <section
-          class="rounded-lg border border-destructive/30 bg-destructive/5"
-          aria-labelledby="rotate-heading"
-        >
-          <header class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-            <div>
-              <h2 id="rotate-heading" class="text-title font-[620] tracking-[-0.012em]">
-                {t("settings.rotateTitle")}
-              </h2>
-              <p class="text-body-sm text-muted-foreground">{t("settings.rotateBody")}</p>
-            </div>
-            <ShieldAlert size={18} aria-hidden="true" />
-          </header>
-          <div class="flex items-center gap-2 px-4 py-3">
-            <Button
-              ref={(element) => {
-                rotateTrigger = element;
+          <nav class="min-h-0 flex-1 overflow-y-auto py-1" aria-label={t("settings.title")}>
+            <For each={settingsSections}>
+              {(item) => {
+                const Icon = item.icon;
+                const active = () => section().href === item.href;
+                return (
+                  <button
+                    type="button"
+                    class={[
+                      "relative flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors",
+                      active() ? "bg-accent/60" : "hover:bg-muted/50",
+                    ]}
+                    aria-current={active() ? "page" : undefined}
+                    onClick={() => navigate(item.href)}
+                  >
+                    <Show when={active()}>
+                      <span
+                        class="absolute inset-y-1 left-0 w-0.75 rounded-full flow-rule"
+                        aria-hidden="true"
+                      />
+                    </Show>
+                    <Icon size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span class="truncate text-body font-medium">{t(item.key)}</span>
+                  </button>
+                );
               }}
-              variant="danger"
-              onClick={() => {
-                rotateTrigger?.focus();
-                setDialogOpen(true);
-              }}
-              icon={<RotateCcw size={14} />}
-            >
-              {t("settings.rotateButton")}
-            </Button>
+            </For>
+          </nav>
+        </>
+      }
+      detail={
+        <div class="flex min-h-0 flex-1 flex-col">
+          <PaneHeader
+            title={t(section().key)}
+            onBack={compact() ? () => navigate("/settings") : undefined}
+            backLabel={t("settings.backToList")}
+          />
+          <div class="min-h-0 flex-1 overflow-y-auto">
+            <div class="flex flex-col gap-3 p-3">
+              <Show when={section().href === "/settings"}>
+                <GeneralSettings />
+              </Show>
+              <Show when={section().href === "/settings/connection"}>
+                <ConnectionSettings />
+              </Show>
+              <Show when={section().href === "/settings/files"}>
+                <FilesSettings />
+              </Show>
+              <Show when={section().href === "/settings/diagnostics"}>
+                <DiagnosticsSettings />
+              </Show>
+              <Show when={section().href === "/settings/about"}>
+                <AboutSettings />
+              </Show>
+            </div>
           </div>
-        </section>
-      </div>
-
-      <p class="mt-2 text-xs text-muted-foreground">{t("settings.localOnlyNote")}</p>
-
-      <Dialog
-        open={dialogOpen()}
-        onOpenChange={setDialogOpen}
-        title={t("settings.rotateDialogTitle")}
-        description={t("settings.rotateDialogBody")}
-        width="sm"
-        returnFocus={rotateTrigger}
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={rotating()}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => void rotateIdentity()}
-              disabled={rotating()}
-              icon={
-                rotating() ? (
-                  <LoaderCircle size={14} class="animate-spin" />
-                ) : (
-                  <RotateCcw size={14} />
-                )
-              }
-            >
-              {t("settings.rotateConfirm")}
-            </Button>
-          </>
-        }
-      >
-        <p class="text-xs text-destructive">{t("settings.rotateWarning")}</p>
-      </Dialog>
-    </PageFrame>
+        </div>
+      }
+    />
   );
 }

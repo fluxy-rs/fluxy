@@ -9,16 +9,6 @@
     "body": 123,
     "jsx": 6
   },
-  "src/components/LocalDeviceSettings.tsx": {
-    "lines": 288,
-    "body": 275,
-    "jsx": 6
-  },
-  "src/components/NearbyDevices.tsx": {
-    "lines": 145,
-    "body": 136,
-    "jsx": 9
-  },
   "src/components/NetworkDiagnostics.tsx": {
     "lines": 191,
     "body": 184,
@@ -38,36 +28,6 @@
     "lines": 137,
     "body": 123,
     "jsx": 7
-  },
-  "src/pages/AdvancedSettingsPage.tsx": {
-    "lines": 237,
-    "body": 217,
-    "jsx": 10
-  },
-  "src/pages/ClipboardPage.tsx": {
-    "lines": 559,
-    "body": 525,
-    "jsx": 12
-  },
-  "src/pages/DevicePage.tsx": {
-    "lines": 393,
-    "body": 374,
-    "jsx": 12
-  },
-  "src/pages/HelpPage.tsx": {
-    "lines": 257,
-    "body": 239,
-    "jsx": 7
-  },
-  "src/pages/MobilePage.tsx": {
-    "lines": 632,
-    "body": 609,
-    "jsx": 13
-  },
-  "src/pages/SettingsPage.tsx": {
-    "lines": 226,
-    "body": 198,
-    "jsx": 9
   },
   "src/state/engine.tsx": {
     "lines": 1332,

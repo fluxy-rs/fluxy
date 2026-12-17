@@ -413,9 +413,13 @@ branch is deleted, GitHub retargets the second at `main` on its own.
 The frontend runs on **Solid 2** (`solid-js` 2.0.4, `@solidjs/web` 2.0.4,
 `@solidjs/vite-plugin` 3, `@solidjs/router` 2). The component library is
 **`@neut/ui`** (the same author's `E:\Develpment\neut\ui`), imported by subpath -
-`@neut/ui/components/button` - not from `src/ui/`. `src/ui/` now holds only this
-app's wrappers (`src/ui/app/*`), which map the library API onto the one this app
-wants (`variant="danger"`, a `Dialog` with `title`/`footer`/`dismissible`).
+`@neut/ui/components/button` - not from `src/ui/`. `src/ui/index.ts` is the one
+path the app imports controls from. A component gets a file under `src/ui/app/`
+only when it adds something: `Dialog` supplies `title`/`footer`/`dismissible`,
+`Toast` configures the outlet, `Progress` adds a label. Everything else is a
+re-export in the barrel - `Button`, `Input`, `Textarea` are the library's own
+components, because a wrapper that only forwards props is a file to maintain for
+nothing. There is no `variant="danger"`: the library says `destructive`.
 
 The dependency is a **published version**: `"@neut/ui": "^0.1.1"`. It was a
 `link:` to `../neut/ui` while the Solid 2 release was unpublished, which meant a
@@ -488,6 +492,35 @@ queue, so a test that advances them must `flush()` before asserting.
 `src/styles.css` imports `@neut/ui/ui.css` (the library ships one compiled
 stylesheet). The app's own theme tokens stay in `src/styles.css` and win because
 they come later.
+
+**That ordering is a trap for any surface colour.** Because the app's utilities
+are generated after the library's, a plain light-surface utility written
+anywhere in this app outranks the library's own `dark:` variant on the same
+element. The device sheet shipped white-on-white in the dark theme exactly this
+way: a white-background utility came in from unrelated code, and it beat the
+library's dark dialog background by source order alone.
+
+So a surface colour comes from a token, never from a hard-coded utility:
+
+- Dialogs use the app's `fx-dialog` class (`src/ui/app/Dialog.tsx`), which paints
+  `--popover`/`--popover-foreground`. The library's fixed colour never decides.
+- The QR panel is the one deliberate exception: a camera needs dark-on-light, so
+  it uses the named `qr-paper` rule rather than a white-background utility.
+- Both rules are **plain unlayered CSS, not `@utility`**. An `@utility` lands in
+  the same cascade layer as the library's classes, so it beats them only when
+  Tailwind happens to sort it later - and that sort order changed between an
+  edit and a restart, which made the fixed bug come straight back. Unlayered
+  declarations win regardless of layer, order or specificity.
+- `bun run check:theme` (part of `bun run check`) fails on a bare white, black or
+  hard-coded surface in any component, on a dialog that lost `fx-dialog`, and on
+  either surface rule being written as an `@utility` again.
+
+Two further consequences worth knowing. Tailwind scans **comments and scratch
+files** for class candidates just like source, so a utility named in a note or a
+probe script is compiled into the app - `.tmp` and `.soak` are excluded via
+`@source not`, and no comment should spell out a utility it does not use. And a
+standalone `@tailwindcss/cli` build is not proof of what the dev server serves:
+restart `bun run dev` before concluding a stylesheet change had no effect.
 
 ## Frontend files: one reason to change
 
@@ -578,7 +611,8 @@ goes down.
 
 Two files are outside the count, and the reason is stated in the script:
 `src/i18n/index.tsx` is a translation table, and `src/bindings.ts` is generated.
-`src/ui/app/**` is this app's thin wrapper layer over `@neut/ui`; the library
+`src/ui/app/**` holds only the wrappers that add behaviour; the rest of the
+control surface is re-exported from `@neut/ui` in `src/ui/index.ts`. The library
 itself is a dependency, so there is no vendored copy to keep in step.
 ## A release is gated by CI's cargo deny, not the local one
 

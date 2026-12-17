@@ -1521,6 +1521,16 @@ impl AppState {
         let removed = self.lock_engine()?.remove_trust(&id)?;
         if removed {
             self.chat.revoke(id);
+            // A transfer record outlives the pairing otherwise: the checkpoint
+            // is reloaded at start-up and the shell then counts a transfer that
+            // has no device row and no conversation to open it from.
+            let forgotten = self.transfer.forget_device(id);
+            if forgotten > 0 {
+                tracing::info!(
+                    count = forgotten,
+                    "forgot transfers for an untrusted device"
+                );
+            }
             self.hub.bump_snapshot();
             self.hub.emit(AppEvent::Trust {
                 data: TrustEvent::Removed {

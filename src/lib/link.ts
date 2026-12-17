@@ -3,7 +3,7 @@ import { useHref, useInRouter } from "@solidjs/router";
 /**
  * The href for an in-app link, in the form the router's history expects.
  *
- * Router 2 has no `<A>`; `useHref` renders "#/help" from "/help". Writing the
+ * Router 2 has no `<A>`; `useHref` renders "#/settings" from "/settings". Writing the
  * bare path instead looks fine in development, where Vite answers any unknown
  * path with index.html and the router picks the route up again - but the
  * packaged app treats it as a request for a file that does not exist, WebView2

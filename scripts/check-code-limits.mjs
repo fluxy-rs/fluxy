@@ -148,9 +148,7 @@ function limitsFor(file) {
 }
 
 async function measure(root) {
-  const files = (await walk(join(root, "src"))).map(function (path) {
-    return toPosix(relative(root, path));
-  });
+  const files = (await walk(join(root, "src"))).map((path) => toPosix(relative(root, path)));
   files.sort();
   const results = [];
   for (const file of files) {
@@ -279,11 +277,9 @@ async function main() {
     for (const violation of violationsFor(result, baseline)) violations.push(violation);
   }
 
-  const stale = Object.keys(baseline).filter(function (file) {
-    return !results.some(function (result) {
-      return result.file === file;
-    });
-  });
+  const stale = Object.keys(baseline).filter(
+    (file) => !results.some((result) => result.file === file),
+  );
   if (stale.length > 0) {
     console.warn(
       "code limits: " +

@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { Show, createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { Dialog } from "./Dialog";
-import { Button } from "./Button";
+import { Button } from "@neut/ui/components/button";
 import { createMockEngine } from "../../test/mock-engine";
 import { renderWithEngine } from "../../test/render";
 

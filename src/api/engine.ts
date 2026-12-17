@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import {
-  DeviceAutoAccept,
+  type DeviceAutoAccept,
   commands,
   type AppEventEnvelope,
   type AppSnapshot,

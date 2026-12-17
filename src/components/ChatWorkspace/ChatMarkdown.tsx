@@ -11,7 +11,7 @@ import { openExternal } from "../../api/external";
  * link leaves through the system browser instead, and a scheme the backend
  * refuses never leaves the page at all.
  */
-export function ChatMarkdown(props: { text: string }) {
+export function ChatMarkdown(props: { text: string; "data-locale"?: string }) {
   const html = createMemo(() => renderMarkdown(props.text));
 
   function handleClick(event: MouseEvent) {
@@ -26,8 +26,11 @@ export function ChatMarkdown(props: { text: string }) {
   }
 
   return (
-    // biome-ignore lint/security/noDangerouslySetInnerHtml: the HTML comes from
-    // renderMarkdown, which sanitises it against a fixed tag and attribute list.
-    <div class="chat-markdown" onClick={handleClick} innerHTML={html()} />
+    <div
+      class="chat-markdown"
+      data-locale={props["data-locale"]}
+      onClick={handleClick}
+      innerHTML={html()}
+    />
   );
 }

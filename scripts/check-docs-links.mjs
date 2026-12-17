@@ -18,8 +18,9 @@ let checked = 0;
 
 for (const file of files) {
   const text = fs.readFileSync(file, "utf8");
-  let match;
-  while ((match = linkPattern.exec(text)) !== null) {
+  // A for-loop keeps the assignment out of the condition: "assign and test" in
+  // one expression reads as a typo to every linter, this one included.
+  for (let match = linkPattern.exec(text); match !== null; match = linkPattern.exec(text)) {
     const target = match[1];
     if (/^(https?:|mailto:|#)/.test(target)) continue;
     const withoutAnchor = target.split("#")[0];

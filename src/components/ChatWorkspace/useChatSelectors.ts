@@ -1,4 +1,4 @@
-import type { TransferSummary } from "../../bindings";
+import type { PeerSummary, TransferSummary } from "../../bindings";
 import type { useEngine } from "../../state/engine";
 import type { useI18n } from "../../i18n";
 import * as selectors from "./ChatWorkspace.selectors";
@@ -12,7 +12,7 @@ export function useChatSelectors(input: {
   t: Translator;
   conversations: () => Parameters<typeof selectors.previewOf>[0];
   transfers: () => TransferSummary[];
-  peers: () => Parameters<typeof selectors.nameOf>[0];
+  peers: () => PeerSummary[];
 }) {
   const displayName = (deviceId: string, fallback: string) =>
     selectors.nameOf(input.peers(), deviceId, fallback);

@@ -1,4 +1,4 @@
-import { type ParentProps } from "solid-js";
+import type { ParentProps } from "solid-js";
 import { vi } from "vitest";
 import type {
   AppSnapshot,

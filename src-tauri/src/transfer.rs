@@ -875,6 +875,53 @@ impl TransferRuntime {
             // the restored records are simply present when it asks.
             tracing::info!(restored, "restored interrupted transfers from checkpoints");
         }
+
+        self.drop_transfers_of_untrusted_devices();
+    }
+
+    /// Discard checkpoints whose device is no longer trusted.
+    ///
+    /// A checkpoint names its peer, and the peer can be unpaired long before
+    /// the checkpoint expires. Restoring such a record produces a transfer that
+    /// nothing in the UI can reach: no device row, no conversation, and - for a
+    /// receive - bytes on disk nobody will finish. Older builds left exactly
+    /// that behind, so this also repairs an existing install on the next start
+    /// rather than only preventing new ones.
+    fn drop_transfers_of_untrusted_devices(self: &Arc<Self>) {
+        let trusted: std::collections::HashSet<Uuid> = match self.engine.lock() {
+            Ok(engine) => engine
+                .trusted_devices()
+                .iter()
+                .map(|entry| entry.device_id)
+                .collect(),
+            Err(_) => return,
+        };
+
+        let orphans: Vec<Uuid> = lock(&self.records)
+            .values()
+            .filter(|record| !trusted.contains(&record.device_id))
+            .map(|record| record.transfer_id)
+            .collect();
+
+        if orphans.is_empty() {
+            return;
+        }
+
+        for id in &orphans {
+            if let Err(error) = self.checkpoints.remove(*id) {
+                tracing::warn!(%error, transfer = %id, "could not remove an orphaned checkpoint");
+            }
+        }
+        let mut records = lock(&self.records);
+        for id in &orphans {
+            records.remove(id);
+        }
+        drop(records);
+        tracing::info!(
+            count = orphans.len(),
+            "dropped transfers whose device is not trusted"
+        );
+        self.hub.bump_snapshot();
     }
 
     /// Connect the desktop notifier after both have been constructed. Before
@@ -930,6 +977,54 @@ impl TransferRuntime {
 
     fn insert(&self, record: Arc<TransferRecord>) {
         lock(&self.records).insert(record.transfer_id, record);
+    }
+
+    /// Forget everything this runtime holds for a device.
+    ///
+    /// Removing trust used to revoke the chat session and stop there, so the
+    /// device's transfer records survived with no peer to belong to. They were
+    /// then restored again on the next start - the checkpoint outlives the
+    /// pairing - and the result was a badge counting a transfer the user could
+    /// not reach: no device row, no conversation, nowhere to resume or cancel
+    /// it. Anything already moving is stopped first, because a task writing
+    /// into a peer that is no longer trusted must not keep going.
+    ///
+    /// Returns how many records were dropped, for the diagnostics log.
+    pub fn forget_device(self: &Arc<Self>, device_id: Uuid) -> usize {
+        let doomed: Vec<Arc<TransferRecord>> = lock(&self.records)
+            .values()
+            .filter(|record| record.device_id == device_id)
+            .cloned()
+            .collect();
+
+        for record in &doomed {
+            record.control().cancel();
+            let session = lock(&record.session).clone();
+            send_control(
+                session,
+                TransferMessage::Cancel {
+                    transfer_id: record.transfer_id,
+                },
+            );
+            // The checkpoint is what resurrects the transfer on the next start.
+            if let Err(error) = self.checkpoints.remove(record.transfer_id) {
+                tracing::warn!(%error, transfer = %record.transfer_id, "could not remove the checkpoint");
+            }
+        }
+
+        if !doomed.is_empty() {
+            let ids: Vec<Uuid> = doomed.iter().map(|record| record.transfer_id).collect();
+            let mut records = lock(&self.records);
+            for id in ids {
+                records.remove(&id);
+            }
+            drop(records);
+            self.hub.bump_snapshot();
+            self.pump_queue();
+            self.pump_receives();
+        }
+
+        doomed.len()
     }
 
     fn get(&self, transfer_id: Uuid) -> Option<Arc<TransferRecord>> {

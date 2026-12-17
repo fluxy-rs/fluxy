@@ -1,5 +1,6 @@
 import { Show, createEffect, createSignal, onSettled } from "solid-js";
 import { Checkbox } from "@neut/ui/components/checkbox";
+import { Field, FieldLabel } from "@neut/ui/components/field";
 import { LoaderCircle, ShieldAlert, ShieldCheck } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
@@ -111,14 +112,14 @@ export function PairingDialog() {
             <p class="text-body-sm">{t("pairing.warning")}</p>
           </div>
 
-          <label class="flex items-center gap-2">
+          <Field orientation="horizontal" class="items-center gap-2">
             <Checkbox
               checked={acknowledged()}
               disabled={expired() || engine.pairingBusy()}
               onCheckedChange={(checked) => setAcknowledged(checked)}
             />
-            <span>{t("pairing.acknowledge")}</span>
-          </label>
+            <FieldLabel>{t("pairing.acknowledge")}</FieldLabel>
+          </Field>
 
           <Show when={engine.pairingError()}>
             {(error) => (

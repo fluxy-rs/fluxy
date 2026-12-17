@@ -292,7 +292,7 @@ async function runOutage(options, report, label = "outage") {
   const receiverAddr = await receiverAddress(receiver);
   const relay = await startRelay(Number.parseInt(receiverAddr.split(":")[1], 10));
 
-  let sender = startSender(binary, dirs, options, paired, relay.addr, source, transferId);
+  const sender = startSender(binary, dirs, options, paired, relay.addr, source, transferId);
   // Cut the link once the receiver has some of the file on disk. The progress
   // line is throttled to two seconds, so the partial file is the reliable
   // signal that the transfer itself is moving (not just the pre-hash).
