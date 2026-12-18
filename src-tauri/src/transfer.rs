@@ -812,14 +812,28 @@ impl TransferRuntime {
             }
         };
         let mut restored = 0usize;
+        let mut discarded = 0usize;
         for id in ids {
-            let Ok(Some((manifest, checkpoint))) = self.checkpoints.load(id) else {
-                continue;
+            let (manifest, checkpoint) = match self.checkpoints.load(id) {
+                Ok(Some(pair)) => pair,
+                // Half-written or unreadable state cannot be resumed, and
+                // leaving it means every future offer walks and parses it
+                // again before it can start.
+                Ok(None) | Err(_) => {
+                    let _ = self.checkpoints.remove(id);
+                    discarded += 1;
+                    continue;
+                }
             };
             if matches!(
                 checkpoint.state,
                 fluxy_core::TransferState::Completed | fluxy_core::TransferState::Cancelled
             ) {
+                // Builds before this one kept the directory after a finished
+                // receive. Nothing can resume it, so it is removed here rather
+                // than left for the next start to find.
+                let _ = self.checkpoints.remove(id);
+                discarded += 1;
                 continue;
             }
             let Some(device_id) = checkpoint.device_id else {
@@ -869,6 +883,9 @@ impl TransferRuntime {
                 records.insert(id, Arc::new(record));
                 restored += 1;
             }
+        }
+        if discarded > 0 {
+            tracing::info!(discarded, "dropped checkpoints that cannot be resumed");
         }
         if restored > 0 {
             // The UI pulls a snapshot on startup, so no event is needed here;
@@ -3601,6 +3618,23 @@ mod tests {
         live.set_state(TransferState::Completed);
         runtime.delete_file(&live.transfer_id.to_string()).unwrap();
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn restore_discards_a_checkpoint_that_cannot_be_resumed() {
+        let (runtime, _dir) = runtime();
+        let id = Uuid::now_v7();
+        let progress = runtime.checkpoints.progress_path(id);
+        std::fs::create_dir_all(progress.parent().unwrap()).unwrap();
+        std::fs::write(&progress, b"half a checkpoint").unwrap();
+
+        runtime.restore_interrupted();
+
+        assert!(lock(&runtime.records).is_empty(), "nothing to restore");
+        assert!(
+            !runtime.checkpoints.dir_for(id).exists(),
+            "an unusable checkpoint is removed, not left for every offer to parse"
+        );
     }
 
     #[test]
