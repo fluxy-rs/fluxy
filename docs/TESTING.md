@@ -675,7 +675,7 @@ pwsh -File scripts/acceptance/run-acceptance.ps1 matrix  # Windows-only: the acc
 
 The second command runs the three fault cases that assert on an outcome - a cut
 link, a restarted receiver, a source that changes - and those run for every pull
-request in the Transfer faults CI job. The two ignored cases need something a
+request that changes code, in the Transfer faults CI job. The two ignored cases need something a
 shared runner does not have: the p95 chat latency budget needs an idle host, and
 the 10 GiB benchmark needs a `FLUXY_BENCH_FILE` of at least that size.
 
