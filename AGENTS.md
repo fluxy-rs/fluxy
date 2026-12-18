@@ -394,6 +394,14 @@ Another branch, another pull request. Not a convenience commit tacked onto the
 current one, and not "I was already in the file". The cost of the extra PR is a
 few minutes; the cost of a mixed one is a reviewer who cannot reject half of it.
 
+A batch of review findings is not one purpose either. One review can produce a
+checkpoint fix, a protocol diagnostic and a CI change; those are three pull
+requests, split by the concern each finding belongs to, even though a single
+review produced them. This is about findings outside this diff's purpose: a
+finding inside it is fixed here. A finding that belongs to another concern is
+answered with a link to the pull request that fixes it, and this review is clean
+once the re-run accepts that answer.
+
 ### When the second change depends on the first
 
 Stack them rather than merging the two purposes:
@@ -407,6 +415,72 @@ gh pr create --base feat/the-first-thing
 
 The second pull request shows only its own diff. Once the first lands and its
 branch is deleted, GitHub retargets the second at `main` on its own.
+
+## Every pull request is reviewed by an agent that did not write it
+
+CI proves the tree compiles and that the tests which already existed still pass.
+It cannot see that the change does something other than what its author thinks.
+The author is the worst reader for that: they know what they meant, so they read
+it that way. Every pull request therefore gets a review from a fresh agent with
+none of the author's context, and it merges only when that review is clean.
+
+### The rule
+
+1. After `gh pr create`, dispatch the reviewer with `subagent`. Never
+   `subagent_fork`: a fork inherits this conversation, and with it exactly the
+   assumptions the review exists to test.
+2. Any commit pushed afterwards invalidates the review, and so does any answer
+   to a finding: a refutation is an argument, and the next review has to accept
+   it. Run the review again against the complete diff at the new head - a later
+   commit can change what an earlier one means, so the delta alone is not a
+   review.
+3. Merge only when the latest review reports no blocker or should-fix finding; a
+   nit-only verdict counts as clean. A finding is settled when it is fixed in a
+   commit, or when the re-run accepts the reply that refutes it; the author
+   cannot settle it alone. Green CI and a clean verdict are both required;
+   neither replaces the other.
+4. Existing review comments are part of the input. Read every one, decide
+   whether it is right, and fix it if it is. A comment that is wrong is answered
+   with the code that shows why, in a reply - not ignored, and never resolved
+   without an answer on the thread.
+5. As the author, post the verdict and its findings as a comment on the pull
+   request, and post the answer to each finding there too. The review is a merge
+   gate, so the record of it has to outlive this session: a later reader must be
+   able to see what was found and what was done about it.
+
+### The brief
+
+The reviewer shares no context, so the brief has to stand alone: repository path,
+pull request number, base and head, and these instructions.
+
+- Read the whole diff (`gh pr diff N`) and the code around every hunk, not just
+  the changed lines. Follow the call chain far enough to know who is affected.
+- Treat the pull request description and the commit messages as claims to check,
+  not as facts.
+- Verify before reporting. Open the file, read the function, run the targeted
+  test or command. A finding that cannot be pointed at a file:line is not a
+  finding, and a suspicion that dissolves on inspection is dropped, not hedged.
+- Look for the failure classes this repository keeps producing: a resource
+  acquired and never released, a state that can move backwards, an error that is
+  swallowed, a path that races, an event emitted per item instead of per change,
+  a test that asserts on timing rather than on an outcome.
+- Do not edit, commit, push or comment. Report back.
+- End with a verdict: `clean`, or findings numbered by severity (blocker /
+  should-fix / nit), each with file:line, the evidence and the smallest fix.
+- When the review runs again, give it the previous findings and the replies to
+  them. A refutation is an argument it has to be able to check, not something it
+  should have to rediscover.
+
+At the depth limit a subagent cannot dispatch another one. If you wrote the pull
+request as a subagent, say so in your report and ask the delegating agent to
+dispatch the reviewer; the review still has to happen before merge.
+
+### Answering a finding
+
+Every finding is answered in the pull request: fixed in a commit, or refuted
+with the line that proves it does not apply, and the answer is posted as a reply
+on the pull request. Then the review runs again on the new head, with the
+previous findings and replies in its brief, because the fix is code too.
 
 ## Solid 2 and @neut/ui
 
@@ -642,12 +716,17 @@ bun run check
 bun run test:frontend
 bun run check:security
 bun run check:docs
+bun run check:versions
+bunx biome ci .
 ```
 
-`udp-chaos` is excluded here for the same reason it is excluded in CI: its
-fault-injection cases assert on chat latency and on reconnect timing, which a
-shared machine does not hold steady. Run `cargo test -p udp-chaos` alone when
-you touch the transport.
+`udp-chaos` is left out of the workspace run because its fault-injection cases
+are timer-driven and flake under load. CI runs the three outcome-based ones in
+their own job, twice, and keeps the other two ignored: the p95 chat latency
+budget needs an idle host, and the 10 GiB benchmark needs a `FLUXY_BENCH_FILE` of
+at least that size. Run
+`cargo test -p udp-chaos --test transfer_faults` alone when you touch the
+transport.
 
 Bindings come from `FLUXY_EXPORT_BINDINGS=1 cargo run -q -p fluxy`; never edit
 `src/bindings.ts` by hand. UI copy lives in `src/i18n/index.tsx` only, with zh and

@@ -122,6 +122,35 @@ jobs:
       - name: Decoder fuzz (20k mutations)
         run: cargo test -p fluxy-core --release --test decoder_fuzz
 
+  # A cut link, a receiver restart and a source that changes under the sender
+  # assert on the outcome of a fault rather than on how fast an idle host
+  # answers, and a resume regression is exactly what a reviewer cannot see by
+  # reading the diff. They are still timer-driven, and the docs record them
+  # flaking under load, so the command runs twice: a real regression fails both
+  # attempts, a loaded runner usually passes the second. The chat latency budget
+  # needs an idle host and the 10 GiB benchmark needs a file that large; both
+  # stay in the dispatch-only chaos job below.
+  #
+  # Ubuntu only: the point is to catch a regression before merge, and the
+  # dispatch job still repeats this on all three platforms.
+  fault-injection:
+    name: Transfer faults
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - name: Transfer faults
+        run: |
+          cargo test -p udp-chaos --test transfer_faults \
+            || cargo test -p udp-chaos --test transfer_faults
+
   web:
     name: Web
     needs: changes
@@ -136,6 +165,9 @@ jobs:
       # tree unformatted would otherwise be normalised by the next person to
       # run `bun run format`, burying their real change in whitespace.
       - run: bun run check:format
+      # check:format only compares whitespace; biome ci also reports the lint
+      # diagnostics, so a pull request cannot merge warnings no other gate sees.
+      - run: bunx biome ci .
       - run: bun run check:security
       - run: bun run check:docs
       - run: bun run check:versions
@@ -172,10 +204,10 @@ jobs:
         if: runner.os == 'Windows'
         run: pwsh -NoProfile -File scripts/e2e/run-e2e.ps1 local
 
-  # The UDP fault injection suite needs a network stack it controls: it asserts
-  # on chat latency while a transfer saturates the link, and on checkpointing
-  # after a forced reconnect. On a shared runner those assertions race the host,
-  # so it only runs on a manual dispatch. It needs no frontend and no bun: the
+  # The full UDP suite on all three platforms, on demand. The chat latency
+  # budget needs an idle host and the 10 GiB benchmark needs a file that large,
+  # so neither can run on a shared runner; the fault cases that do hold already
+  # run for pull requests on ubuntu above. It needs no frontend and no bun: the
   # workspace it tests never builds the Tauri shell.
   chaos:
     name: UDP fault injection
@@ -198,6 +230,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - run: cargo test -p udp-chaos
+      # The latency budget is ignored by default so the pull request job can run
+      # the rest; dispatch is where it belongs, on a runner nobody else is using.
+      - name: Chat latency budget
+        run: cargo test -p udp-chaos --test transfer_faults chat_stays_responsive -- --ignored --nocapture
 
   # The Android track is expensive: an SDK, an NDK and a Gradle download are too
   # slow for every pull request, and a signed build is produced by release.yml.
@@ -248,11 +284,15 @@ jobs:
             "$readelf" -lW "$so" | awk '$1 == "LOAD" && $NF != "0x4000" { exit 1 }'
           done
 
-  # Dependency and advisory policy is a release gate, and it needs the RustSec
-  # database, so it runs on demand rather than on every push.
+  # Dependency and advisory policy is a release gate, so it also runs for pull
+  # requests: a local run cannot see whether a crate was yanked, because this
+  # machine reads the index through rsproxy, and a dependency the release would
+  # reject has to fail before merge rather than in release preflight. Linux
+  # only, and once.
   audit:
     name: Dependency audit
-    if: github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
