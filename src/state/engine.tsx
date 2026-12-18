@@ -913,8 +913,11 @@ export function EngineProvider(props: ParentProps) {
     try {
       await startPairingCommand(deviceId);
     } catch (cause) {
-      setPairingBusy(false);
       setPairingError(toFailure(cause));
+    } finally {
+      // The SAS arrives as an event. Until it does, both buttons used to stay
+      // disabled, so a peer that went quiet left a dialog nothing could close.
+      setPairingBusy(false);
     }
   }
 
@@ -926,8 +929,9 @@ export function EngineProvider(props: ParentProps) {
     try {
       await confirmPairingCommand(current.challenge_id, true);
     } catch (cause) {
-      setPairingBusy(false);
       setPairingError(toFailure(cause));
+    } finally {
+      setPairingBusy(false);
     }
   }
 
