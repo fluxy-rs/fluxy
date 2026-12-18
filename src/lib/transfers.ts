@@ -110,3 +110,28 @@ export function forDevice(
 export function sortByRecency(transfers: readonly TransferSummary[]): TransferSummary[] {
   return [...transfers].sort((a, b) => b.updated_at_ms - a.updated_at_ms);
 }
+
+/**
+ * Fold a command's batch response into the list in one pass.
+ *
+ * Starting a folder used to call the single-record update once per file, and
+ * each call rebuilt the whole array and the whole snapshot. A 500-file folder
+ * meant 500 copies averaging 250 elements before the first byte moved.
+ */
+export function mergeTransferBatch(
+  current: readonly TransferSummary[],
+  incoming: readonly TransferSummary[],
+): TransferSummary[] {
+  if (incoming.length === 0) return current as TransferSummary[];
+  const updates = new Map(incoming.map((transfer) => [transfer.transfer_id, transfer]));
+  const merged = current.map((transfer) => {
+    const update = updates.get(transfer.transfer_id);
+    if (!update) return transfer;
+    updates.delete(transfer.transfer_id);
+    return { ...transfer, ...update };
+  });
+  // Whatever the response named and the list did not hold is new; it goes on
+  // top, which is where the one-at-a-time version put it.
+  const added = incoming.filter((transfer) => updates.has(transfer.transfer_id));
+  return added.length === 0 ? merged : [...added, ...merged];
+}

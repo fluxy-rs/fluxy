@@ -9,6 +9,9 @@ import type { TimelineEntry } from "./ChatWorkspace.types";
 
 type Translator = ReturnType<typeof useI18n>["t"];
 
+/** Entries cached between rebuilds, keyed the same way the rows are. */
+export type TimelineCache = Map<string, TimelineEntry>;
+
 /**
  * Text and files in one stream, ordered by when they started.
  *
@@ -20,14 +23,44 @@ export function buildTimeline(
   messages: ChatMessageView[],
   transfers: TransferSummary[],
   deviceId: string,
+  cache: TimelineCache = new Map(),
 ): TimelineEntry[] {
-  const texts: TimelineEntry[] = messages
-    .filter((message) => message.device_id === deviceId)
-    .map((message) => ({ kind: "text" as const, at: message.created_at_ms, message }));
-  const files: TimelineEntry[] = transfers
-    .filter((transfer) => transfer.device_id === deviceId)
-    .map((transfer) => ({ kind: "file" as const, at: transfer.created_at_ms, transfer }));
-  return [...texts, ...files].sort((a, b) => a.at - b.at);
+  const entries: TimelineEntry[] = [];
+  const seen = new Set<string>();
+
+  // Entries are reused whenever the record behind them is the same object.
+  // Without that, a progress tick rebuilt the array with fresh entries and
+  // Solid's keyed <For> tore down every row - including every Markdown body,
+  // which then re-parsed itself up to ten times a second.
+  const text = (message: ChatMessageView): TimelineEntry => {
+    const key = "text:" + message.message_id;
+    seen.add(key);
+    const previous = cache.get(key);
+    if (previous && previous.kind === "text" && previous.message === message) return previous;
+    const entry: TimelineEntry = { kind: "text", at: message.created_at_ms, message };
+    cache.set(key, entry);
+    return entry;
+  };
+  const file = (transfer: TransferSummary): TimelineEntry => {
+    const key = "file:" + transfer.transfer_id;
+    seen.add(key);
+    const previous = cache.get(key);
+    if (previous && previous.kind === "file" && previous.transfer === transfer) return previous;
+    const entry: TimelineEntry = { kind: "file", at: transfer.created_at_ms, transfer };
+    cache.set(key, entry);
+    return entry;
+  };
+
+  for (const message of messages) {
+    if (message.device_id === deviceId) entries.push(text(message));
+  }
+  for (const transfer of transfers) {
+    if (transfer.device_id === deviceId) entries.push(file(transfer));
+  }
+  for (const key of cache.keys()) {
+    if (!seen.has(key)) cache.delete(key);
+  }
+  return entries.sort((a, b) => a.at - b.at);
 }
 
 /**
