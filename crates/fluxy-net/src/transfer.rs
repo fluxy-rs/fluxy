@@ -45,6 +45,12 @@ pub const TRANSFER_TICK: Duration = Duration::from_millis(100);
 /// cannot happen per chunk; 32 blocks bounds the re-download after a crash to
 /// 128 MiB at the default 4 MiB block without measurably slowing a transfer.
 pub const DEFAULT_CHECKPOINT_INTERVAL: usize = 32;
+/// Longest a received block may wait before it is covered by a checkpoint.
+///
+/// The block budget alone is not enough: a slow link may take minutes to
+/// receive 32 blocks, and a crash then loses everything since the last save.
+/// Whichever comes first, 32 blocks or this interval, decides.
+pub const CHECKPOINT_SAVE_INTERVAL: Duration = Duration::from_secs(2);
 /// Bytes a receiver writes before anything else on its transfer stream.
 pub const TRANSFER_STREAM_NAME_LEN: usize = 16;
 /// Streams a connection may park while they wait for their transfer to register.
@@ -874,8 +880,13 @@ pub async fn receive_file_resumable(
     checkpoint.set_state(state.state());
     if let Some(resume) = resume {
         let _ = resume.store.save_progress(&checkpoint);
-        // A cancelled or corrupt transfer is not resumable: drop the
-        // checkpoint unless the caller explicitly keeps it on cancel.
+        // A cancelled or corrupt transfer is not resumable: drop the checkpoint
+        // unless the caller explicitly keeps it on cancel.
+        //
+        // A finished transfer deliberately keeps it for now. The caller still
+        // has to finalize the sink, and a rename that fails leaves a retry with
+        // no plan - create_new would then refuse the leftover .part forever.
+        // The caller removes it once the file is in place.
         if corrupt || (cancelled && !options.keep_checkpoint_on_cancel) {
             let _ = resume.store.remove(transfer_id);
         }
@@ -945,6 +956,7 @@ async fn pull_file(
         // has to acknowledge chunks.
         let mut covered_blocks = checkpoint.blocks_done();
         let mut covered_bytes = checkpoint.received_bytes(&manifest);
+        let mut saved_at = Instant::now();
 
     tracing::debug!(%transfer_id, "receiver: stream open, sending chunk requests");
         send_requests(
@@ -1056,7 +1068,8 @@ async fn pull_file(
                                 }
                                 if let Some(resume) = resume
                                     && resume.interval > 0
-                                    && covered_blocks.is_multiple_of(resume.interval)
+                                    && (covered_blocks.is_multiple_of(resume.interval)
+                                        || saved_at.elapsed() >= CHECKPOINT_SAVE_INTERVAL)
                                 {
                                     // The checkpoint claims these blocks are
                                     // here, so their bytes have to be durable
@@ -1068,6 +1081,7 @@ async fn pull_file(
                                     // filling.
                                     sink.sync()?;
                                     resume.store.save_progress(checkpoint)?;
+                                    saved_at = Instant::now();
                                 }
                             }
                             send_ack(
@@ -2238,6 +2252,8 @@ mod tests {
             .unwrap();
         assert_eq!(served, missing);
         assert_eq!(served_bytes.load(Ordering::SeqCst), missing);
+        // The checkpoint outlives the call: the caller still has to finalize
+        // the sink, and only then is there nothing left to resume.
         let completed = store.resume_plan(transfer_id, &manifest).unwrap().unwrap();
         assert!(completed.missing.is_empty());
         assert_eq!(completed.checkpoint.state, TransferState::Completed);
@@ -2670,21 +2686,42 @@ mod tests {
         assert!(manager.partial_path(transfer_id).exists());
 
         // Chunks already requested may still land after the pause is recorded,
-        // and how long that takes depends on the runner. Wait for the count to
-        // stop moving, then assert it really has stopped.
+        // and a shared runner can delay one by hundreds of milliseconds. The
+        // only stable definition of stopped is a full second without a change,
+        // followed by another second proving the plateau held.
         let mut frozen = paused_plan.checkpoint.blocks_done();
+        let mut quiet = 0;
         let mut completed = false;
-        for _ in 0..40 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while quiet < 10 {
+            assert!(
+                Instant::now() < deadline,
+                "a paused transfer kept pulling blocks"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
             let Some(plan) = poll_store.resume_plan(transfer_id, &manifest).unwrap() else {
                 completed = true;
                 break;
             };
             let current = plan.checkpoint.blocks_done();
             if current == frozen {
-                break;
+                quiet += 1;
+            } else {
+                frozen = current;
+                quiet = 0;
             }
-            frozen = current;
+        }
+        if !completed {
+            tokio::time::sleep(Duration::from_millis(1000)).await;
+            if let Some(plan) = poll_store.resume_plan(transfer_id, &manifest).unwrap() {
+                assert_eq!(
+                    frozen,
+                    plan.checkpoint.blocks_done(),
+                    "a paused transfer must not keep pulling"
+                );
+            } else {
+                completed = true;
+            }
         }
         if completed {
             // The pause lost the race: every block arrived first and the
@@ -2699,12 +2736,6 @@ mod tests {
             );
             return;
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let Some(still_plan) = poll_store.resume_plan(transfer_id, &manifest).unwrap() else {
-            return;
-        };
-        let still = still_plan.checkpoint.blocks_done();
-        assert_eq!(frozen, still, "a paused transfer must not keep pulling");
 
         assert!(control.resume());
         let (result, sink) = timeout(Duration::from_secs(30), handle)
@@ -2717,10 +2748,12 @@ mod tests {
         let written = std::fs::read(path.as_path()).unwrap();
         assert_eq!(written, data);
         assert!(manifest.verify_root(&written));
+        // This test finalizes the sink itself, so it plays the caller's part
+        // too: the checkpoint is removed only after the file is in place.
         let completed = poll_store
             .resume_plan(transfer_id, &manifest)
             .unwrap()
-            .unwrap();
+            .expect("a finished receive keeps its checkpoint until the caller removes it");
         assert_eq!(completed.checkpoint.state, TransferState::Completed);
 
         let served = timeout(Duration::from_secs(10), server_task)
