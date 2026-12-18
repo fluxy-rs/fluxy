@@ -35,6 +35,9 @@ export function pairingPayload(snapshot: AppSnapshot | null): string {
   return JSON.stringify(payload);
 }
 
+/** A hex-encoded Ed25519 public key, which is what the pin is compared with. */
+const FINGERPRINT = /^[0-9a-f]{64}$/i;
+
 /** Null when the code is not ours or is missing what pairing needs. */
 export function parsePairingPayload(raw: string): PairingPayload | null {
   let value: unknown;
@@ -46,14 +49,24 @@ export function parsePairingPayload(raw: string): PairingPayload | null {
   if (typeof value !== "object" || value === null) return null;
   const payload = value as Partial<PairingPayload>;
   if (payload.t !== "fluxy-pair") return null;
-  if (!payload.id || !payload.fp) return null;
+  // Everything below reaches the pairing command. A code from a photograph,
+  // a stale build or another product must fail here with "not our code"
+  // rather than three layers down with a parse error.
+  if (typeof payload.id !== "string" || payload.id.length === 0) return null;
+  if (typeof payload.fp !== "string" || !FINGERPRINT.test(payload.fp)) return null;
+  if (typeof payload.addr !== "string" || payload.addr.trim().length === 0) return null;
+  if (/\s/.test(payload.addr)) return null;
+  const port = payload.port;
+  if (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
   return {
     v: 1,
     t: "fluxy-pair",
     id: payload.id,
     name: payload.name ?? "",
-    addr: payload.addr ?? "",
-    port: payload.port ?? 0,
+    addr: payload.addr,
+    port,
     fp: payload.fp,
   };
 }
