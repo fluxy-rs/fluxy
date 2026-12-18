@@ -18,9 +18,9 @@ const workspaceVersion = /\[workspace\.package\][\s\S]*?version = "([^"]+)"/.exe
 // naming the crates and missing the next one that is added.
 // The vendored barcode scanner is the exception: its Rust crate has to match
 // the upstream npm package Tauri compares it against (2.5.3), not the app.
-const internal = [...cargo.matchAll(/^([a-z0-9-]+) = \{ path = "[^"]+", version = "([^"]+)" \}/gm)]
-  .filter((match) => match[1] !== "tauri-plugin-barcode-scanner")
-  .map((match) => match[2]);
+const internal = [
+  ...cargo.matchAll(/^([a-z0-9-]+) = \{ path = "[^"]+", version = "([^"]+)" \}/gm),
+].filter((match) => match[1] !== "tauri-plugin-barcode-scanner");
 const packageJson = readJson("package.json").version;
 const tauri = readJson("src-tauri/tauri.conf.json").version;
 
@@ -29,8 +29,10 @@ const seen = {
   "package.json": packageJson,
   "src-tauri/tauri.conf.json": tauri,
 };
-for (const version of internal) {
-  seen["Cargo.toml internal dependency"] = version;
+// One key per crate. A single shared key kept only the last entry, so a partial
+// bump of an earlier dependency was never compared.
+for (const [, name, version] of internal) {
+  seen[`Cargo.toml internal ${name}`] = version;
 }
 
 const values = [...new Set(Object.values(seen))];
