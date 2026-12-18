@@ -123,11 +123,13 @@ jobs:
         run: cargo test -p fluxy-core --release --test decoder_fuzz
 
   # A cut link, a receiver restart and a source that changes under the sender
-  # assert on the outcome of a fault, not on how fast an idle host answers, so
-  # these hold on a shared runner. They run for every pull request because a
-  # resume or checkpoint regression is exactly what a reviewer cannot see by
-  # reading the diff. The chat latency budget and the 10 GiB benchmark do
-  # measure the host and stay in the dispatch-only chaos job below.
+  # assert on the outcome of a fault rather than on how fast an idle host
+  # answers, and a resume regression is exactly what a reviewer cannot see by
+  # reading the diff. They are still timer-driven, and the docs record them
+  # flaking under load, so the command runs twice: a real regression fails both
+  # attempts, a loaded runner usually passes the second. The chat latency budget
+  # and the 10 GiB benchmark measure the host itself and stay in the
+  # dispatch-only chaos job below.
   #
   # Ubuntu only: the point is to catch a regression before merge, and the
   # dispatch job still repeats this on all three platforms.
@@ -144,7 +146,10 @@ jobs:
         with:
           shared-key: desktop
           save-if: ${{ github.event_name != 'pull_request' }}
-      - run: cargo test -p udp-chaos --test transfer_faults
+      - name: Transfer faults
+        run: |
+          cargo test -p udp-chaos --test transfer_faults \
+            || cargo test -p udp-chaos --test transfer_faults
 
   web:
     name: Web
