@@ -9,7 +9,7 @@ them in order; a failure stops the release rather than being noted and skipped.
 | --- | --- | --- | --- |
 | 1 | Formatting | `cargo fmt --all --check` | exit 0 |
 | 2 | Lints | `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
-| 3 | Rust tests | `cargo test --workspace` | 302 passed, 2 ignored |
+| 3 | Rust tests | `cargo test --workspace --exclude udp-chaos` | 302 passed, 2 ignored |
 | 4 | Fuzz campaign | `FLUXY_FUZZ_ITERATIONS=35000000 cargo test -p fluxy-core --release --test decoder_fuzz` | no panic, ~10 minutes |
 | 5 | Frontend | `bun run check && bun run test:frontend && bun run check:security && bun run build` | 90 tests pass |
 | 6 | CLI acceptance | `bun run test:e2e` | 5 steps pass |

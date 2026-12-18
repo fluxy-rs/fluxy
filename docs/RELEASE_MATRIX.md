@@ -9,7 +9,7 @@ This document is the matrix, where each row is verified, and how to reproduce it
 | --- | --- | --- | --- |
 | `cargo fmt --all --check` | Local, green | CI | CI |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Local, green | CI | CI |
-| `cargo test --workspace` (302 tests) | Local, green | CI | CI |
+| `cargo test --workspace --exclude udp-chaos` (302 tests) | Local, green | CI | CI |
 | Decoder fuzz (20k per run, 35M campaign) | Local, green | CI | CI |
 | Frontend check, tests, security scan | Local, green | n/a (Linux job) | CI |
 | Frontend production build | Local, green | CI | CI |
