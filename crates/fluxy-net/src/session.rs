@@ -813,6 +813,7 @@ async fn handle_transfer_envelope(
     kind: MessageKind,
     envelope: &Envelope,
     events: &mpsc::Sender<SessionEvent>,
+    stop: &mut Option<StopReason>,
 ) -> bool {
     let event = match kind {
         MessageKind::TransferOffer => {
@@ -947,7 +948,12 @@ async fn handle_transfer_envelope(
         }
         _ => return true,
     };
-    events.send(event).await.is_ok()
+    if events.send(event).await.is_ok() {
+        true
+    } else {
+        *stop = Some(StopReason::EventsClosed);
+        false
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1402,7 +1408,7 @@ async fn handle_envelope(
             | MessageKind::TransferPause
             | MessageKind::TransferCancel
             | MessageKind::TransferResume),
-        ) => handle_transfer_envelope(kind, &envelope, events).await,
+        ) => handle_transfer_envelope(kind, &envelope, events, stop).await,
         Ok(MessageKind::Error) => {
             if let Ok(error) = decode_payload::<WireError>(&envelope.payload) {
                 let _ = events
