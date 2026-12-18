@@ -3,8 +3,9 @@
 //! Every test drives the real driver from `fluxy-app` over real UDP loopback
 //! through the chaos proxy: a cut link, a restarted receiver, a source that
 //! changes under the sender, and chat that must stay responsive while the link
-//! is saturated. Chat latency and the 10 GiB benchmark (T-01) are ignored: both
-//! measure an idle host, which a shared CI runner does not provide.
+//! is saturated. The chat latency budget and the 10 GiB benchmark (T-01) are
+//! ignored: the first needs an idle host, the second needs a file that large,
+//! and a shared CI runner provides neither.
 
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};

@@ -128,8 +128,8 @@ jobs:
   # reading the diff. They are still timer-driven, and the docs record them
   # flaking under load, so the command runs twice: a real regression fails both
   # attempts, a loaded runner usually passes the second. The chat latency budget
-  # and the 10 GiB benchmark measure the host itself and stay in the
-  # dispatch-only chaos job below.
+  # needs an idle host and the 10 GiB benchmark needs a file that large; both
+  # stay in the dispatch-only chaos job below.
   #
   # Ubuntu only: the point is to catch a regression before merge, and the
   # dispatch job still repeats this on all three platforms.
@@ -205,9 +205,9 @@ jobs:
         run: pwsh -NoProfile -File scripts/e2e/run-e2e.ps1 local
 
   # The full UDP suite on all three platforms, on demand. The chat latency
-  # budget and the 10 GiB benchmark race the host rather than the transport, so
-  # they cannot run on a shared runner; the fault cases that do hold already run
-  # for pull requests on ubuntu above. It needs no frontend and no bun: the
+  # budget needs an idle host and the 10 GiB benchmark needs a file that large,
+  # so neither can run on a shared runner; the fault cases that do hold already
+  # run for pull requests on ubuntu above. It needs no frontend and no bun: the
   # workspace it tests never builds the Tauri shell.
   chaos:
     name: UDP fault injection
