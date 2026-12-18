@@ -24,7 +24,8 @@ This document is the matrix, where each row is verified, and how to reproduce it
 
 "Local" means this repository's development machine, a Windows 11 host. "CI"
 means `.github/workflows/ci.yml`, which runs the same commands on
-`ubuntu-latest`, `macos-latest` and `windows-latest` for every pull request.
+`ubuntu-latest`, `macos-latest` and `windows-latest` for every pull request
+that changes code (a documentation-only change skips the matrix).
 A merge to main does not repeat the matrix - the merged tree is the one the pull
 request just tested - so `.github/workflows/warm-cache.yml` refills the cargo and
 bun caches after a dependency change instead, and `release.yml` builds and
