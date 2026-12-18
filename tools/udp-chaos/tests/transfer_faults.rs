@@ -299,8 +299,14 @@ impl Fixture {
         let source = dir.path().join("payload.bin");
         write_pattern_file(&source, size);
         let sender = Arc::new(HeadlessTransfer::new(dir.path().join("sender"), config).unwrap());
-        let receiver =
-            Arc::new(HeadlessTransfer::new(dir.path().join("receiver"), config).unwrap());
+        // One checkpoint per block: the tests cut the link once they can see a
+        // durable record of progress, and the production cadence (32 blocks or
+        // two seconds) can be longer than the transfer itself on loopback.
+        let receiver = Arc::new(
+            HeadlessTransfer::new(dir.path().join("receiver"), config)
+                .unwrap()
+                .with_checkpoint_interval(1),
+        );
         Self {
             _dir: dir,
             source,
