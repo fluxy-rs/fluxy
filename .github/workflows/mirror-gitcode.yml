@@ -59,7 +59,12 @@ jobs:
           MIRROR="https://gitcode.com/fluxy-rs/fluxy-releases/releases/download/$TAG"
           case "$TAG" in *-*) STATUS=pre ;; *) STATUS=latest ;; esac
           failures=0
-          # Re-running the mirror must not fail on assets already uploaded.
+          # GitCode addresses releases by tag and does not report an id.
+          code=$(curl -sS -o lookup.json -w '%{http_code}' -G "$API/releases/tags/$TAG" -H 'Accept: application/json' --data-urlencode "access_token=$GITCODE_TOKEN")
+          echo "lookup: HTTP $code"
+          # Re-running the mirror must not fail on assets already uploaded, so
+          # the list has to be read from the answer above: asking before the
+          # lookup left it empty and re-uploaded everything.
           existing=''
           if [ -f lookup.json ] && jq -e '.assets' lookup.json > /dev/null 2>&1; then
             existing=$(jq -r '.assets[]?.name' lookup.json)
@@ -69,9 +74,6 @@ jobs:
           # Reuse the GitHub body so both pages read the same.
           BODY=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body --jq .body)
 
-          # GitCode addresses releases by tag and does not report an id.
-          code=$(curl -sS -o lookup.json -w '%{http_code}' -G "$API/releases/tags/$TAG" -H 'Accept: application/json' --data-urlencode "access_token=$GITCODE_TOKEN")
-          echo "lookup: HTTP $code"
           if [ "$code" = 404 ]; then
             jq -n --arg tag "$TAG" --arg name "Fluxy $TAG" --arg body "$BODY" --arg status "$STATUS" \
               '{tag_name: $tag, name: $name, body: $body, release_status: $status}' > payload.json

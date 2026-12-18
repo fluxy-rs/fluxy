@@ -32,6 +32,20 @@ function run(command, commandArgs, options = {}) {
   return result.error ? 1 : (result.status ?? 1);
 }
 
+// Same contract as run(), but keeps what the command printed so the caller can
+// tell a network failure from a finding. The output is echoed either way.
+function runCaptured(command, commandArgs) {
+  const result = spawnSync(command, commandArgs, {
+    cwd: root,
+    shell: isWindows,
+    encoding: "utf8",
+  });
+  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  process.stdout.write(result.stdout ?? "");
+  process.stderr.write(result.stderr ?? "");
+  return { status: result.error ? 1 : (result.status ?? 1), output };
+}
+
 function step(name, action) {
   console.log(`== ${name}`);
   try {
@@ -48,9 +62,18 @@ step("cargo-deny licenses, bans, sources", () =>
 
 if (!skipAdvisories) {
   step("cargo-deny advisories (RustSec database)", () => {
+    const first = runCaptured("cargo", ["deny", "check", "advisories"]);
+    if (first.status === 0) return 0;
     // The database is a git repository. When the network is unavailable, fall
     // back to the cached copy so a release run still checks it.
-    if (run("cargo", ["deny", "check", "advisories"]) === 0) return 0;
+    //
+    // Only a fetch failure is retried. An offline pass is not the same check:
+    // this machine reads crates.io through rsproxy, which does not carry yank
+    // state, so retrying a finding would turn a vulnerability or a yanked
+    // crate into a green step instead of reporting it.
+    const fetchFailure = /failed to (fetch|update)|network|index update|sparse registry/i;
+    if (!fetchFailure.test(first.output)) return first.status;
+    console.log("== advisories: retrying offline against the cached database");
     return run("cargo", ["deny", "--offline", "check", "advisories"]);
   });
 }
