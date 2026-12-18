@@ -79,6 +79,8 @@ describe("pairing payload", () => {
     expect(parsePairingPayload(code({ addr: "" }))).toBeNull();
     expect(parsePairingPayload(code({ addr: "  " }))).toBeNull();
     expect(parsePairingPayload(code({ addr: "192.168.1.20 53000" }))).toBeNull();
+    // A scoped address cannot survive the host:port form the command takes.
+    expect(parsePairingPayload(code({ addr: "fe80::1%Wi-Fi" }))).toBeNull();
     expect(parsePairingPayload(code({ id: "" }))).toBeNull();
   });
 });
