@@ -394,7 +394,10 @@ async fn a_short_outage_recovers_without_losing_blocks() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_receiver_restart_resumes_from_its_checkpoint() {
-    let fixture = Fixture::new(32 * 1024 * 1024, transfer_config(800, 1));
+    // Three retries because phase 2 runs on whatever host CI gives us: one
+    // 800 ms attempt was enough for a busy runner to declare a chunk lost and
+    // fail the resume it was testing. Phase 1 still gives up on its own.
+    let fixture = Fixture::new(32 * 1024 * 1024, transfer_config(1_200, 3));
     let transfer_id = Uuid::now_v7();
     let peers = Peers::new();
 
