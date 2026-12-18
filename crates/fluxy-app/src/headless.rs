@@ -545,6 +545,9 @@ impl HeadlessTransfer {
         match result {
             Ok(bytes_written) => {
                 let output = sink.finalize()?;
+                // Nothing left to resume once the file is in place; a failed
+                // finalize keeps the checkpoint so a retry can finish it.
+                let _ = self.checkpoints.remove(offer.transfer_id);
                 let _ = sender
                     .send_transfer(TransferMessage::Complete {
                         transfer_id: offer.transfer_id,

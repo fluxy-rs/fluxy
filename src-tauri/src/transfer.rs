@@ -816,22 +816,29 @@ impl TransferRuntime {
         for id in ids {
             let (manifest, checkpoint) = match self.checkpoints.load(id) {
                 Ok(Some(pair)) => pair,
-                // Half-written or unreadable state cannot be resumed, and
-                // leaving it means every future offer walks and parses it
-                // again before it can start.
-                Ok(None) | Err(_) => {
+                // Complete on disk but unusable: no manifest, or progress that
+                // does not match it. Nothing can resume that, and leaving it
+                // means every future offer walks and parses it again.
+                Ok(None) => {
                     let _ = self.checkpoints.remove(id);
                     discarded += 1;
                     continue;
                 }
+                Err(error) => {
+                    // A read error can be transient (a busy or locked disk).
+                    // Removing the directory here would throw away a resumable
+                    // transfer over a momentary failure, so it stays for the
+                    // next start.
+                    tracing::debug!(%id, %error, "could not read a checkpoint; keeping it");
+                    continue;
+                }
             };
-            if matches!(
-                checkpoint.state,
-                fluxy_core::TransferState::Completed | fluxy_core::TransferState::Cancelled
-            ) {
+            if checkpoint.state == fluxy_core::TransferState::Completed {
                 // Builds before this one kept the directory after a finished
                 // receive. Nothing can resume it, so it is removed here rather
-                // than left for the next start to find.
+                // than left for the next start to find. A cancelled checkpoint
+                // is left alone: the API has a keep-on-cancel opt-in, and this
+                // sweep must not override a caller that used it.
                 let _ = self.checkpoints.remove(id);
                 discarded += 1;
                 continue;
@@ -2905,6 +2912,10 @@ impl TransferRuntime {
         match result {
             Ok(_) => {
                 sink.finalize()?;
+                // Only now is there nothing left to resume. Removing it before
+                // the rename would leave a retry with no plan and a partial
+                // file that create_new refuses to reopen.
+                let _ = self.checkpoints.remove(record.transfer_id);
                 let _ = session
                     .sender
                     .send_transfer(TransferMessage::Complete {
