@@ -880,11 +880,14 @@ pub async fn receive_file_resumable(
     checkpoint.set_state(state.state());
     if let Some(resume) = resume {
         let _ = resume.store.save_progress(&checkpoint);
-        // A finished file has nothing left to resume, and a cancelled or
-        // corrupt one must not be resumed. Keeping the directory in either
-        // case is how they accumulated: every offer then walked and parsed all
-        // of them before it could start.
-        if result.is_ok() || corrupt || (cancelled && !options.keep_checkpoint_on_cancel) {
+        // A cancelled or corrupt transfer is not resumable: drop the checkpoint
+        // unless the caller explicitly keeps it on cancel.
+        //
+        // A finished transfer deliberately keeps it for now. The caller still
+        // has to finalize the sink, and a rename that fails leaves a retry with
+        // no plan - create_new would then refuse the leftover .part forever.
+        // The caller removes it once the file is in place.
+        if corrupt || (cancelled && !options.keep_checkpoint_on_cancel) {
             let _ = resume.store.remove(transfer_id);
         }
     }
@@ -2249,9 +2252,11 @@ mod tests {
             .unwrap();
         assert_eq!(served, missing);
         assert_eq!(served_bytes.load(Ordering::SeqCst), missing);
-        // A finished receive leaves nothing to resume, so the directory is
-        // removed rather than left for the next offer to walk and parse.
-        assert!(store.resume_plan(transfer_id, &manifest).unwrap().is_none());
+        // The checkpoint outlives the call: the caller still has to finalize
+        // the sink, and only then is there nothing left to resume.
+        let completed = store.resume_plan(transfer_id, &manifest).unwrap().unwrap();
+        assert!(completed.missing.is_empty());
+        assert_eq!(completed.checkpoint.state, TransferState::Completed);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2743,12 +2748,13 @@ mod tests {
         let written = std::fs::read(path.as_path()).unwrap();
         assert_eq!(written, data);
         assert!(manifest.verify_root(&written));
-        assert!(
-            poll_store
-                .resume_plan(transfer_id, &manifest)
-                .unwrap()
-                .is_none()
-        );
+        // This test finalizes the sink itself, so it plays the caller's part
+        // too: the checkpoint is removed only after the file is in place.
+        let completed = poll_store
+            .resume_plan(transfer_id, &manifest)
+            .unwrap()
+            .expect("a finished receive keeps its checkpoint until the caller removes it");
+        assert_eq!(completed.checkpoint.state, TransferState::Completed);
 
         let served = timeout(Duration::from_secs(10), server_task)
             .await
