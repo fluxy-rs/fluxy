@@ -857,22 +857,42 @@ pub async fn receive_file_resumable(
     .await;
 
     // 3005: the final root hash is checked before the transfer may complete.
+    //
+    // A failed state move must not skip the checkpoint update and the partial
+    // file cleanup below. A pause that lands after the last block leaves the
+    // machine in Paused, which refuses Verifying, and a `?` here returned with
+    // a checkpoint still claiming progress. The root hash is the completion
+    // criterion, so it is checked even when the bookkeeping refuses the move.
     if result.is_ok() {
-        state.begin_verify()?;
-        let computed = sink.root_hash()?;
-        if computed == manifest.root_hash {
-            state.complete()?;
-        } else {
-            state.fail()?;
-            result = Err(TransferError::HashMismatch {
-                expected: manifest.root_hash,
-                actual: computed,
-            });
+        if let Err(error) = state.begin_verify() {
+            tracing::warn!(%error, "verification state refused; checking the root hash anyway");
+        }
+        match sink.root_hash() {
+            Ok(computed) if computed == manifest.root_hash => {
+                if let Err(error) = state.complete() {
+                    tracing::warn!(%error, "the file is complete but the state machine refused it");
+                }
+            }
+            Ok(computed) => {
+                let _ = state.fail();
+                result = Err(TransferError::HashMismatch {
+                    expected: manifest.root_hash,
+                    actual: computed,
+                });
+            }
+            Err(error) => {
+                // Verifying -> Failed is the only move available here; the
+                // transfer did not produce a file that can be verified.
+                let _ = state.fail();
+                result = Err(error.into());
+            }
         }
     } else if matches!(&result, Err(TransferError::Canceled)) {
-        state.cancel()?;
-    } else {
-        state.interrupt()?;
+        if let Err(error) = state.cancel() {
+            tracing::warn!(%error, "a cancelled transfer could not mark itself cancelled");
+        }
+    } else if let Err(error) = state.interrupt() {
+        tracing::warn!(%error, "a failed transfer could not mark itself interrupted");
     }
 
     let cancelled = matches!(&result, Err(TransferError::Canceled));
