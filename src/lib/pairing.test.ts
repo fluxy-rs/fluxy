@@ -33,6 +33,16 @@ describe("pairing payload", () => {
     expect(pairingPayload(snapshot)).toBe("");
   });
 
+  it("does not produce a code for a scoped address the manual path drops", () => {
+    // Link-local IPv6 arrives as "fe80::1%Ethernet 2". The pairing command takes
+    // "host:port" and then a SocketAddr, neither of which carries the scope, so
+    // the dial would fail (or the space would make the parser reject it).
+    for (const local_address of ["fe80::1%Ethernet 2", "fe80::1%Wi-Fi"]) {
+      const snapshot = makeSnapshot({ network: { ...makeNetwork(), local_address } });
+      expect(pairingPayload(snapshot), local_address).toBe("");
+    }
+  });
+
   it("accepts a well-formed code", () => {
     expect(parsePairingPayload(code())).toEqual({
       v: 1,

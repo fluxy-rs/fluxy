@@ -27,6 +27,12 @@ export function pairingPayload(snapshot: AppSnapshot | null): string {
   // rejects such a code. The QR dialog already shows an "unavailable" state
   // for an empty payload, which is the honest answer.
   if (!addr.trim()) return "";
+  // A link-local address arrives scoped as "fe80::1%Ethernet 2". The pairing
+  // command takes "host:port" and then a SocketAddr, neither of which carries
+  // that scope, so the code would connect nowhere - or, with a name that has a
+  // space in it, be rejected by the parser as not ours. Show the unavailable
+  // state instead of a code that cannot dial.
+  if (/[\s%]/.test(addr)) return "";
   const payload: PairingPayload = {
     v: 1,
     t: "fluxy-pair",
@@ -39,7 +45,7 @@ export function pairingPayload(snapshot: AppSnapshot | null): string {
   return JSON.stringify(payload);
 }
 
-/** The SHA-256 fingerprint of the peer certificate, hex-encoded. */
+/** The BLAKE3 digest of the peer certificate DER, hex-encoded. */
 const FINGERPRINT = /^[0-9a-f]{64}$/i;
 
 /** Null when the code is not ours or is missing what pairing needs. */
