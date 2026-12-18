@@ -530,8 +530,12 @@ impl MdnsDiscovery {
                     return Some(DiscoveryEvent::Found(Box::new(record)));
                 }
                 Ok(ServiceEvent::ServiceRemoved(_, fullname)) => {
-                    if let Some(device_id) = self.by_fullname.remove(&fullname) {
-                        self.table.remove(device_id);
+                    // Emit only for a peer the table actually held: a Lost for
+                    // an id that was never there would remove an unrelated row
+                    // in the device list.
+                    if let Some(device_id) = self.by_fullname.remove(&fullname)
+                        && self.table.remove(device_id).is_some()
+                    {
                         return Some(DiscoveryEvent::Lost(device_id));
                     }
                 }
