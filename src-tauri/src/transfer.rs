@@ -824,23 +824,37 @@ impl TransferRuntime {
                     discarded += 1;
                     continue;
                 }
-                Err(error) => {
+                Err(error) => match error {
                     // A read error can be transient (a busy or locked disk).
                     // Removing the directory here would throw away a resumable
                     // transfer over a momentary failure, so it stays for the
                     // next start.
-                    tracing::debug!(%id, %error, "could not read a checkpoint; keeping it");
-                    continue;
-                }
+                    fluxy_core::transfer::CheckpointError::Io(_) => {
+                        tracing::debug!(%id, %error, "could not read a checkpoint; keeping it");
+                        continue;
+                    }
+                    // A corrupt or unsupported checkpoint can never be resumed;
+                    // keeping it means every offer walks and parses it again.
+                    _ => {
+                        let _ = self.checkpoints.remove(id);
+                        discarded += 1;
+                        continue;
+                    }
+                },
             };
             if checkpoint.state == fluxy_core::TransferState::Completed {
                 // Builds before this one kept the directory after a finished
                 // receive. Nothing can resume it, so it is removed here rather
-                // than left for the next start to find. A cancelled checkpoint
-                // is left alone: the API has a keep-on-cancel opt-in, and this
-                // sweep must not override a caller that used it.
+                // than left for the next start to find.
                 let _ = self.checkpoints.remove(id);
                 discarded += 1;
+                continue;
+            }
+            if checkpoint.state == fluxy_core::TransferState::Cancelled {
+                // Keep the directory: a caller may have opted to keep a
+                // cancelled checkpoint. Do not restore it - the state machine
+                // restarts a cancelled entry from zero, so the row would say
+                // interrupted and then re-download everything.
                 continue;
             }
             let Some(device_id) = checkpoint.device_id else {
@@ -2836,6 +2850,11 @@ impl TransferRuntime {
         // The sender mints a new transfer id for every send, and after a restart
         // it cannot reuse the old one, so look the checkpoint up by content
         // first and fall back to the id for the same-process case.
+        // The checkpoint may live under another id: after a restart the sender
+        // mints a new transfer id, so the plan is found by content. Keep the id
+        // that actually owns the directory - the completion cleanup has to
+        // remove that one, not the id this attempt happens to use.
+        let mut checkpoint_id = record.transfer_id;
         let plan = match self
             .checkpoints
             .resume_plan(record.transfer_id, &manifest)?
@@ -2844,7 +2863,10 @@ impl TransferRuntime {
             None => self
                 .checkpoints
                 .resume_plan_for(&offer.file_name, &manifest)?
-                .map(|(_id, plan)| plan),
+                .map(|(id, plan)| {
+                    checkpoint_id = id;
+                    plan
+                }),
         };
         // A batch file lands under its root; a single file lands in the current
         // receive directory, which can change between transfers.
@@ -2916,6 +2938,9 @@ impl TransferRuntime {
                 // the rename would leave a retry with no plan and a partial
                 // file that create_new refuses to reopen.
                 let _ = self.checkpoints.remove(record.transfer_id);
+                if checkpoint_id != record.transfer_id {
+                    let _ = self.checkpoints.remove(checkpoint_id);
+                }
                 let _ = session
                     .sender
                     .send_transfer(TransferMessage::Complete {
