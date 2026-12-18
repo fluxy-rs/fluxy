@@ -549,7 +549,10 @@ async fn serve_on_stream(
                     .await
                     .map_err(|error| TransportError::Stream(error.to_string()))?;
                 served += length as u64;
-                tracing::info!(
+                // One line per 4 MiB chunk is a quarter of a million lines for a
+                // 1 TiB transfer; it is a measurement, not an event.
+                tracing::debug!(
+                    %transfer_id,
                     index,
                     bytes = length,
                     read_ms,
@@ -707,7 +710,7 @@ pub fn prepare_sink(
                 ranges = covered.len(),
                 "prepare_sink: resuming into the existing file"
             );
-            tracing::info!(%transfer_id, "prepare_sink: asking the manager to resume");
+            tracing::debug!(%transfer_id, "prepare_sink: asking the manager to resume");
             // A checkpoint can outlive the partial file it describes: the
             // file is cleaned up when a transfer fails, but the checkpoint is
             // kept so a retry can resume. Reopening it then fails with
@@ -716,18 +719,18 @@ pub fn prepare_sink(
             let sink = match manager.resume_sink(owner, file_name, manifest.file_size, &covered) {
                 Ok(sink) => sink,
                 Err(FileError::NotFound(_)) => {
-                    tracing::info!(target: "fluxy", %transfer_id, %owner, "prepare_sink: the partial file is gone; starting over");
+                    tracing::debug!(target: "fluxy", %transfer_id, %owner, "prepare_sink: the partial file is gone; starting over");
                     manager.create_sink_with_id(transfer_id, file_name, manifest.file_size)?
                 }
                 Err(error) => return Err(error.into()),
             };
-            tracing::info!(%transfer_id, "prepare_sink: the manager returned a sink");
+            tracing::debug!(%transfer_id, "prepare_sink: the manager returned a sink");
             Ok(sink)
         }
         None => {
-            tracing::info!(%transfer_id, file = %file_name, "prepare_sink: creating a new file");
+            tracing::debug!(%transfer_id, file = %file_name, "prepare_sink: creating a new file");
             let sink = manager.create_sink_with_id(transfer_id, file_name, manifest.file_size)?;
-            tracing::info!(%transfer_id, "prepare_sink: the manager returned a sink");
+            tracing::debug!(%transfer_id, "prepare_sink: the manager returned a sink");
             Ok(sink)
         }
     }
@@ -900,7 +903,7 @@ async fn pull_file(
     let resume = options.resume;
     let control = options.control;
     let mut paused = false;
-    tracing::info!(%transfer_id, "receiver: pulling, opening a stream");
+    tracing::debug!(%transfer_id, "receiver: pulling, opening a stream");
     let (mut control_send, control_recv) = connection
         .open_bi()
         .await
@@ -943,7 +946,7 @@ async fn pull_file(
         let mut covered_blocks = checkpoint.blocks_done();
         let mut covered_bytes = checkpoint.received_bytes(&manifest);
 
-        tracing::info!(%transfer_id, "receiver: stream open, sending chunk requests");
+    tracing::debug!(%transfer_id, "receiver: stream open, sending chunk requests");
         send_requests(
             &mut control_send,
             identity,
@@ -953,7 +956,7 @@ async fn pull_file(
             Instant::now(),
         )
         .await?;
-        tracing::info!(%transfer_id, "receiver: requests sent, waiting for the manifest");
+    tracing::debug!(%transfer_id, "receiver: requests sent, waiting for the manifest");
         let first = tokio::time::timeout(TRANSFER_IO_TIMEOUT, incoming.recv())
             .await
             .map_err(|_| TransferError::Timeout)?
@@ -966,7 +969,7 @@ async fn pull_file(
             ));
         };
         accept_manifest(&manifest_frame, transfer_id, &manifest)?;
-        tracing::info!(%transfer_id, "receiver: manifest accepted, pulling chunks");
+    tracing::debug!(%transfer_id, "receiver: manifest accepted, pulling chunks");
 
         loop {
             if scheduler.is_complete() {

@@ -9,6 +9,13 @@ use crate::Error;
 /// Newest log file name; the rotating appender appends a date to it.
 pub const LOG_PREFIX: &str = "fluxy";
 
+/// How many daily files are kept.
+///
+/// Nothing else prunes this directory, and the app writes every received
+/// message and every transfer step at info: without a cap an install that is
+/// never looked at grows a file a day until the disk decides otherwise.
+pub const LOG_RETENTION: usize = 5;
+
 /// Keeps the non-blocking writer's worker alive for the process lifetime.
 ///
 /// Dropping the guard stops the writer thread and the last lines are lost, so it
@@ -20,25 +27,47 @@ static GUARD: std::sync::OnceLock<tracing_appender::non_blocking::WorkerGuard> =
 static LOG_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 pub fn init(log_dir: &Path) -> Result<(), Error> {
-    std::fs::create_dir_all(log_dir)?;
     let _ = LOG_DIR.set(log_dir.to_path_buf());
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    // FLUXY_LOG first: RUST_LOG is the convention, but a packaged app is
+    // started from Explorer or a phone launcher, where neither is set. This
+    // gives support a way to ask for debug output without a rebuild.
+    let filter = EnvFilter::try_from_env("FLUXY_LOG")
+        .or_else(|_| EnvFilter::try_from_default_env())
+        .unwrap_or_else(|_| EnvFilter::new("info"));
 
     // Always mirror to stderr (that is what `tauri dev` and logcat show), and
     // additionally keep a daily file so a release build - where nothing is
     // attached to the process - can still be inspected from the settings page.
-    let file = tracing_appender::rolling::daily(log_dir, format!("{LOG_PREFIX}.log"));
-    let (file, guard) = tracing_appender::non_blocking(file);
-    let _ = GUARD.set(guard);
+    //
+    // A data directory that cannot be written (read-only share, full disk,
+    // storage permission revoked) must not stop the app from starting: the
+    // log is a diagnostic, not a precondition for running.
+    let file = std::fs::create_dir_all(log_dir).ok().and_then(|()| {
+        tracing_appender::rolling::RollingFileAppender::builder()
+            .rotation(tracing_appender::rolling::Rotation::DAILY)
+            .filename_prefix(format!("{LOG_PREFIX}.log"))
+            .max_log_files(LOG_RETENTION)
+            .build(log_dir)
+            .ok()
+    });
+    if file.is_none() {
+        eprintln!("fluxy: the log file is unavailable; writing to stderr only");
+    }
+    let (file, guard) = file.map(tracing_appender::non_blocking).unzip();
+    if let Some(guard) = guard {
+        let _ = GUARD.set(guard);
+    }
 
     // The same writer feeds stderr and the file, so ANSI colour has to go:
     // escape codes are noise in logcat and unreadable in the settings panel.
-    let _ = tracing_subscriber::fmt()
+    let builder = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_target(false)
-        .with_ansi(false)
-        .with_writer(std::io::stderr.and(file))
-        .try_init();
+        .with_ansi(false);
+    let _ = match file {
+        Some(file) => builder.with_writer(std::io::stderr.and(file)).try_init(),
+        None => builder.with_writer(std::io::stderr).try_init(),
+    };
 
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),

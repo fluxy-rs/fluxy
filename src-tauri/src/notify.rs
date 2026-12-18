@@ -335,7 +335,7 @@ impl Notifier {
     /// know which conversation to open, and the OS only hands back what we put
     /// in.
     pub fn notify_chat(&self, device_id: &str, name: &str) {
-        tracing::warn!(device_id, "notify_chat entered");
+        tracing::debug!(device_id, "notify_chat entered");
         let labels = self.labels();
         self.send_with_extra(
             "chat",
@@ -423,7 +423,7 @@ impl Notifier {
             attempts.push(kind);
         }
         if !self.enabled() {
-            tracing::warn!(kind, "notification skipped: disabled");
+            tracing::debug!(kind, "notification skipped: disabled");
             return;
         }
         let app = self.inner.app.lock().map(|app| app.clone()).unwrap_or(None);
@@ -432,7 +432,8 @@ impl Notifier {
             return;
         };
         if main_is_focused(&app) {
-            tracing::warn!(kind, "notification skipped: window focused");
+            // The normal case: the user is looking at the app.
+            tracing::debug!(kind, "notification skipped: window focused");
             return;
         }
         let id = self
@@ -462,7 +463,7 @@ impl Notifier {
                 .map(|mobile| mobile.notify_chat(device, title, body))
                 .unwrap_or_else(|| Err("the mobile bridge is not installed".to_string()));
             match result {
-                Ok(()) => tracing::warn!(kind, "chat notification posted"),
+                Ok(()) => tracing::debug!(kind, "chat notification posted"),
                 Err(error) => tracing::warn!(%error, "could not post the notification"),
             }
             return;

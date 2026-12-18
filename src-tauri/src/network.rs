@@ -523,10 +523,6 @@ impl NetworkRuntime {
     /// Everything discovery has seen recently, newest first.
     pub fn nearby_snapshot(&self) -> Vec<NearbyPeer> {
         let now = now_ms();
-        tracing::info!(
-            total = self.nearby.lock().map(|peers| peers.len()).unwrap_or(0),
-            "nearby snapshot requested"
-        );
         let mut peers: Vec<NearbyPeer> = self
             .nearby
             .lock()
