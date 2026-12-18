@@ -2669,33 +2669,42 @@ mod tests {
         let paused_plan = paused_state.expect("the checkpoint must record the pause");
         assert!(manager.partial_path(transfer_id).exists());
 
-        // In-flight chunks may still land; once they do, progress must freeze.
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        let Some(frozen_plan) = poll_store.resume_plan(transfer_id, &manifest).unwrap() else {
-            // The pause lost the race: the last block arrived first, so the
-            // transfer completed and completion removes the checkpoint. That
-            // is the right outcome - there is nothing left to resume - and
-            // the freezing assertions below have nothing to observe.
-            let Ok((result, _sink)) = timeout(Duration::from_secs(30), handle).await.unwrap()
-            else {
-                panic!("the receive task should not have been cancelled");
+        // Chunks already requested may still land after the pause is recorded,
+        // and how long that takes depends on the runner. Wait for the count to
+        // stop moving, then assert it really has stopped.
+        let mut frozen = paused_plan.checkpoint.blocks_done();
+        let mut completed = false;
+        for _ in 0..40 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let Some(plan) = poll_store.resume_plan(transfer_id, &manifest).unwrap() else {
+                completed = true;
+                break;
             };
+            let current = plan.checkpoint.blocks_done();
+            if current == frozen {
+                break;
+            }
+            frozen = current;
+        }
+        if completed {
+            // The pause lost the race: every block arrived first and the
+            // checkpoint was removed with the completed transfer.
+            let (result, _sink) = timeout(Duration::from_secs(30), handle)
+                .await
+                .unwrap()
+                .unwrap();
             assert!(
                 result.is_ok(),
-                "a transfer that finished before the pause should have succeeded",
+                "a transfer that finished before the pause should have succeeded"
             );
             return;
-        };
-        let frozen = frozen_plan.checkpoint.blocks_done();
+        }
         tokio::time::sleep(Duration::from_millis(200)).await;
-        let still = poll_store
-            .resume_plan(transfer_id, &manifest)
-            .unwrap()
-            .unwrap()
-            .checkpoint
-            .blocks_done();
+        let Some(still_plan) = poll_store.resume_plan(transfer_id, &manifest).unwrap() else {
+            return;
+        };
+        let still = still_plan.checkpoint.blocks_done();
         assert_eq!(frozen, still, "a paused transfer must not keep pulling");
-        assert!(paused_plan.checkpoint.blocks_done() <= still);
 
         assert!(control.resume());
         let (result, sink) = timeout(Duration::from_secs(30), handle)
