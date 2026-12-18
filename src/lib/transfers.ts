@@ -128,6 +128,11 @@ export function mergeTransferBatch(
     const update = updates.get(transfer.transfer_id);
     if (!update) return transfer;
     updates.delete(transfer.transfer_id);
+    // A command response captured before the event that already moved this
+    // row on must not roll it back: an accept that raced the last chunk used
+    // to put a completed transfer back to queued, at zero bytes, with no
+    // further event coming to correct it.
+    if (update.updated_at_ms < transfer.updated_at_ms) return transfer;
     return { ...transfer, ...update };
   });
   // Whatever the response named and the list did not hold is new; it goes on

@@ -50,6 +50,24 @@ describe("transfer tally", () => {
     expect(list[0].state).toBe("queued");
   });
 
+  it("ignores a response captured before the row it would overwrite", () => {
+    const finished = makeTransfer({
+      transfer_id: "a",
+      state: "completed" as never,
+      updated_at_ms: 200,
+      bytes_done: 100,
+    });
+    const stale = makeTransfer({
+      transfer_id: "a",
+      state: "queued" as never,
+      updated_at_ms: 100,
+      bytes_done: 0,
+    });
+    const merged = mergeTransferBatch([finished], [stale]);
+    expect(merged[0].state).toBe("completed");
+    expect(merged[0].bytes_done).toBe(100);
+  });
+
   it("counts an interrupted transfer as attention, not as motion", () => {
     const totals = tally([make("interrupted", 58, 100)]);
     expect(totals.active).toBe(1);

@@ -27,8 +27,18 @@ describe("device previews", () => {
     const previews = buildPreviews(
       [conversation("a", 10)],
       [
-        makeTransfer({ transfer_id: "old", device_id: "a", file_name: "old.bin", created_at_ms: 5 }),
-        makeTransfer({ transfer_id: "new", device_id: "a", file_name: "new.bin", created_at_ms: 20 }),
+        makeTransfer({
+          transfer_id: "old",
+          device_id: "a",
+          file_name: "old.bin",
+          created_at_ms: 5,
+        }),
+        makeTransfer({
+          transfer_id: "new",
+          device_id: "a",
+          file_name: "new.bin",
+          created_at_ms: 20,
+        }),
       ],
       label,
     );

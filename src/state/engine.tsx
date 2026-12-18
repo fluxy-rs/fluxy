@@ -639,6 +639,7 @@ export function EngineProvider(props: ParentProps) {
       const transfers = [...previous.transfers];
       const index = transfers.findIndex((item) => item.transfer_id === next.transfer_id);
       if (index >= 0) {
+        if (next.updated_at_ms < transfers[index].updated_at_ms) return previous;
         transfers[index] = { ...transfers[index], ...next };
       } else {
         transfers.unshift(next);
