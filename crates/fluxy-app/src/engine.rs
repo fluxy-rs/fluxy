@@ -18,7 +18,8 @@ pub struct EngineStatus {
     pub listen_port: u16,
     pub trusted_device_count: usize,
     pub dev_loopback: bool,
-    /// SHA-256 of this device's certificate as 64 lowercase hex characters.
+    /// BLAKE3 digest of this device's certificate DER, as 64 lowercase hex
+    /// characters (the same value the handshake compares, see tls.rs).
     /// A pairing QR code carries it so the scanning device can pin the peer
     /// without waiting for discovery to see it.
     pub identity_fingerprint: String,
