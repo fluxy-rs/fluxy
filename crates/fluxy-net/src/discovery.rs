@@ -339,6 +339,12 @@ pub struct MdnsDiscovery {
     own_id: Uuid,
     table: PeerTable,
     by_fullname: HashMap<String, Uuid>,
+    /// Expiries that happened in one prune, handed out one event at a time.
+    ///
+    /// A single prune can drop several peers, and the caller removes a row from
+    /// the device list on each Lost event: returning only the first left the
+    /// rest in the UI with an address that no longer answers.
+    pending_lost: std::collections::VecDeque<Uuid>,
     allow_loopback: bool,
     selected_interface: Option<String>,
     fullname: Option<String>,
@@ -467,6 +473,7 @@ impl MdnsDiscovery {
             own_id: device_id,
             table: PeerTable::new(config.peer_ttl),
             by_fullname: HashMap::new(),
+            pending_lost: std::collections::VecDeque::new(),
             allow_loopback: config.allow_loopback,
             selected_interface: config.interface,
             fullname,
@@ -480,6 +487,9 @@ impl MdnsDiscovery {
     pub async fn next_event(&mut self) -> Option<DiscoveryEvent> {
         let receiver = self.receiver.as_ref()?.clone();
         loop {
+            if let Some(device_id) = self.pending_lost.pop_front() {
+                return Some(DiscoveryEvent::Lost(device_id));
+            }
             let prune_after = self
                 .table
                 .ttl()
@@ -493,7 +503,8 @@ impl MdnsDiscovery {
                     }
                     self.by_fullname
                         .retain(|_, device_id| !expired.contains(device_id));
-                    return Some(DiscoveryEvent::Lost(expired[0]));
+                    self.pending_lost.extend(expired);
+                    return self.pending_lost.pop_front().map(DiscoveryEvent::Lost);
                 }
             };
             match event {
@@ -519,8 +530,12 @@ impl MdnsDiscovery {
                     return Some(DiscoveryEvent::Found(Box::new(record)));
                 }
                 Ok(ServiceEvent::ServiceRemoved(_, fullname)) => {
-                    if let Some(device_id) = self.by_fullname.remove(&fullname) {
-                        self.table.remove(device_id);
+                    // Emit only for a peer the table actually held: a Lost for
+                    // an id that was never there would remove an unrelated row
+                    // in the device list.
+                    if let Some(device_id) = self.by_fullname.remove(&fullname)
+                        && self.table.remove(device_id).is_some()
+                    {
                         return Some(DiscoveryEvent::Lost(device_id));
                     }
                 }
