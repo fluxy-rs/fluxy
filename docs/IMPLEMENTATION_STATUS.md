@@ -908,7 +908,7 @@ bun run build                           # pass
 bun run test:e2e                        # pass, 5 local steps: pair, restart/resume chat ACK, clipboard consent, untrusted reject, loopback guard
 scripts/acceptance/run-acceptance.ps1 matrix   # pass, T-01/T-02/T-03/T-04/T-06 automated, T-05 manual
 scripts/acceptance/run-acceptance.ps1 bench --size 10GiB --release  # pass, 10.00 GiB in 72.5s, receiver peak RSS 51 MiB
- cargo test -p udp-chaos --test transfer_faults  # pass, 3 fault tests (T-02/T-03/T-04), 2 ignored (T-06 latency budget, T-01 10 GiB bench)
+cargo test -p udp-chaos --test transfer_faults  # pass, 3 fault tests (T-02/T-03/T-04), 2 ignored (T-06 latency budget, T-01 10 GiB bench)
 FLUXY_BENCH_FILE=<10GiB> cargo test -p udp-chaos --test transfer_faults a_ten_gib -- --ignored  # pass, root hashes match
 # e2e cross-host rehearsal (serve+join)   # pass, SAS, chat ACK, and clipboard offer through the machine-readable serve/join modes
 # live desktop diagnostics               # pass, mDNS + fallback active; gateway, directed/limited targets, probe counter visible
