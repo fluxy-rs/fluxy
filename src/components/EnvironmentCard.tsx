@@ -2,6 +2,7 @@ import { For, createMemo, createSignal } from "solid-js";
 import { Button, toast } from "../ui";
 import { useI18n } from "../i18n";
 import { useEngine } from "../state/engine";
+import { copyText as writeClipboard } from "../lib/format";
 
 /**
  * What this machine is running.
@@ -59,13 +60,12 @@ export function EnvironmentCard() {
       .join("\n");
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(report());
+    if (await writeClipboard(report())) {
       setCopied(true);
       toast.success(t("help.envCopied"));
-    } catch {
-      toast.error(t("chat.copyFailed"));
+      return;
     }
+    toast.error(t("chat.copyFailed"));
   }
 
   return (

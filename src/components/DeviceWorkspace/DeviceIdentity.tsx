@@ -1,7 +1,7 @@
 import type { PeerSummary } from "../../bindings";
 import { useI18n } from "../../i18n";
 import { platformLabel } from "../../lib/platform";
-import { shortId } from "../../lib/format";
+import { copyText as writeClipboard, shortId } from "../../lib/format";
 import { Copy } from "../../lib/icons";
 import { toast } from "../../ui";
 import { PeerAvatar } from "../PeerAvatar";
@@ -58,10 +58,10 @@ export function DeviceIdentity(props: {
             class="grid size-6 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label={t("home.copyId")}
             onClick={() => {
-              void navigator.clipboard
-                .writeText(peer().device_id)
-                .then(() => toast.success(t("common.copied")))
-                .catch(() => toast.error(t("common.copyFailed")));
+              void writeClipboard(peer().device_id).then((copied) => {
+                if (copied) toast.success(t("common.copied"));
+                else toast.error(t("common.copyFailed"));
+              });
             }}
           >
             <Copy size={12} aria-hidden="true" />
