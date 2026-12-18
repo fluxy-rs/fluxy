@@ -36,11 +36,9 @@ export function ScanButton() {
         toast.error(t("mobile.scanNotOurs"));
         return;
       }
-      if (payload.addr && payload.port > 0) {
-        await engine.pairManual(`${payload.addr}:${payload.port}`, payload.fp);
-        return;
-      }
-      await engine.pairStart(payload.id);
+      // The parser guarantees an address and a usable port: a code without one
+      // is rejected as "not ours" before this point.
+      await engine.pairManual(`${payload.addr}:${payload.port}`, payload.fp);
     } catch (cause) {
       // The plugin rejects with a plain object, so String(cause) prints
       // [object Object] and hides the reason.
