@@ -599,7 +599,7 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_burst_raises_one_transfer_notification_per_device() {
+    fn a_batch_burst_raises_one_transfer_notification_per_device_and_outcome() {
         let notifier = Notifier::default();
         notifier.notify_transfer_completed("device-1", "Peer", "one.bin");
         notifier.notify_transfer_completed("device-1", "Peer", "two.bin");
@@ -622,7 +622,9 @@ mod tests {
         let notifier = Notifier::default();
         notifier.notify_transfer_completed("device-1", "Peer", "one.bin");
         notifier.notify_transfer_failed("device-1", "Peer", "two.bin");
+        notifier.notify_transfer_failed("device-1", "Peer", "three.bin");
         // Two members of one batch, one outcome each: the user hears both.
+        // A second failure in the same window is the repeat that coalesces.
         assert_eq!(
             notifier.attempts(),
             vec!["transfer_completed", "transfer_failed"]

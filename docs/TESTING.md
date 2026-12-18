@@ -837,7 +837,7 @@ bun run test:frontend
   `notify_transfer_completed`/`notify_transfer_failed`, which carry the file
   name and the peer name and never file content. `TransferRuntime` calls them
   from `complete` and `fail_with` and never from `cancelled`, so a user cancel
-  does not interrupt. A per-device two-second window keeps a bulk send that
+does not interrupt. A per-device, per-outcome two-second window keeps a bulk send that
   finishes at once to one notification instead of one per file, and the M3-01
   notification preference mutes the whole path.
 
