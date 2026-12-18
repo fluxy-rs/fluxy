@@ -993,7 +993,11 @@ async fn actor_loop(
                             config.max_clipboard_bytes,
                             &events,
                         ).await {
-                            disconnect(&connection, &events, "control stream closed").await;
+                            // The stream is still open on this path: the frame
+                            // itself was refused (a session or device mismatch,
+                            // an oversized text). Naming that is the difference
+                            // between a diagnosis and a silent drop.
+                            disconnect(&connection, &events, "control envelope rejected").await;
                             break;
                         }
                     }
