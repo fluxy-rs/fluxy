@@ -10,7 +10,7 @@
 //! the name a sender serving two files at once took the other file's stream and
 //! answered its requests with a manifest that carried the wrong transfer id.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -237,8 +237,82 @@ struct StreamRouter {
 #[derive(Default)]
 struct RouterState {
     waiting: HashMap<Uuid, oneshot::Sender<Result<Incoming, String>>>,
-    parked: HashMap<Uuid, Vec<Incoming>>,
+    parked: ParkedStreams<Incoming>,
     closed: Option<String>,
+}
+
+/// How long a stream may wait for the transfer that names it.
+///
+/// The receiver opens the stream and then waits at most `TRANSFER_IO_TIMEOUT`
+/// for the manifest, so a stream the sender has not claimed within that window
+/// is already dead on the other end. The deadline is a backstop for exactly
+/// that case - a transfer cancelled on the sending side - and a little above
+/// the receiver's own limit so a live transfer is never cut first.
+const PARKED_STREAM_TTL: Duration = Duration::from_secs(60);
+
+/// How often the router frees expired parked streams.
+///
+/// It cannot only run on parking and claiming: the failure this guards against
+/// is every stream slot being parked, and then neither event happens again.
+const PARKED_SWEEP: Duration = Duration::from_secs(10);
+
+/// Streams parked by transfer id, oldest first.
+///
+/// Ordered so eviction has a defined victim: the stream that has waited
+/// longest. The previous map evicted an arbitrary transfer's stream, which
+/// could drop a live transfer's connection while a dead one stayed.
+struct ParkedStreams<T> {
+    entries: VecDeque<(Uuid, Instant, T)>,
+}
+
+impl<T> Default for ParkedStreams<T> {
+    fn default() -> Self {
+        Self {
+            entries: VecDeque::new(),
+        }
+    }
+}
+
+impl<T> ParkedStreams<T> {
+    fn push(&mut self, transfer_id: Uuid, incoming: T, now: Instant) {
+        self.expire(now);
+        // The transport advertises sixteen streams, so this bound is defensive
+        // rather than reachable; oldest-first because a dead stream is usually
+        // the one that has waited longest.
+        while self.entries.len() >= MAX_PARKED_STREAMS {
+            self.entries.pop_front();
+        }
+        self.entries.push_back((transfer_id, now, incoming));
+    }
+
+    /// The most recently parked stream for this transfer, if any.
+    fn take(&mut self, transfer_id: Uuid, now: Instant) -> Option<T> {
+        self.expire(now);
+        let index = self
+            .entries
+            .iter()
+            .rposition(|(id, _, _)| *id == transfer_id)?;
+        self.entries.remove(index).map(|(_, _, incoming)| incoming)
+    }
+
+    fn expire(&mut self, now: Instant) {
+        while let Some((_, parked_at, _)) = self.entries.front() {
+            if now.saturating_duration_since(*parked_at) < PARKED_STREAM_TTL {
+                break;
+            }
+            self.entries.pop_front();
+        }
+    }
+
+    /// Drop every parked stream, closing each one's connection slot.
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
 }
 
 impl RouterState {
@@ -247,23 +321,12 @@ impl RouterState {
     /// The cap is a guard against a peer that names streams nothing will ever
     /// claim, not a queue size: a real batch has one stream per file.
     fn park(&mut self, transfer_id: Uuid, incoming: Incoming) {
-        let parked: usize = self.parked.values().map(Vec::len).sum();
-        if parked >= MAX_PARKED_STREAMS
-            && let Some(victim) = self.parked.keys().next().copied()
-        {
-            self.parked.remove(&victim);
-        }
-        self.parked.entry(transfer_id).or_default().push(incoming);
+        self.parked.push(transfer_id, incoming, Instant::now());
     }
 
     /// Take the parked stream for a transfer, if one arrived early.
     fn take_parked(&mut self, transfer_id: Uuid) -> Option<Incoming> {
-        let mut parked = self.parked.remove(&transfer_id)?;
-        let incoming = parked.pop();
-        if !parked.is_empty() {
-            self.parked.insert(transfer_id, parked);
-        }
-        incoming
+        self.parked.take(transfer_id, Instant::now())
     }
 }
 
@@ -306,16 +369,27 @@ impl StreamRouter {
     }
 
     async fn accept_loop(self: Arc<Self>) {
+        let mut sweep = tokio::time::interval(PARKED_SWEEP);
+        sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            let (send, recv) = match self.connection.accept_bi().await {
-                Ok(pair) => pair,
-                Err(error) => {
-                    // Every sender still waiting has to learn the connection is
-                    // gone now, not after its own timeout.
-                    self.close(&format!(
-                        "the connection closed while waiting for a transfer stream: {error}"
-                    ));
-                    break;
+            let (send, recv) = tokio::select! {
+                accepted = self.connection.accept_bi() => match accepted {
+                    Ok(pair) => pair,
+                    Err(error) => {
+                        // Every sender still waiting has to learn the connection
+                        // is gone now, not after its own timeout.
+                        self.close(&format!(
+                            "the connection closed while waiting for a transfer stream: {error}"
+                        ));
+                        break;
+                    }
+                },
+                _ = sweep.tick() => {
+                    // Freeing a stream the peer never claimed returns its slot
+                    // to the connection. Parking and claiming alone cannot do
+                    // it: when every slot is parked, neither event happens.
+                    self.lock().parked.expire(Instant::now());
+                    continue;
                 }
             };
             let router = self.clone();
@@ -1366,6 +1440,56 @@ async fn send_ack(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_parked_stream_that_is_never_claimed_expires() {
+        let mut parked: ParkedStreams<u8> = ParkedStreams::default();
+        let id = Uuid::now_v7();
+        let start = Instant::now();
+        parked.push(id, 7, start);
+        assert_eq!(parked.len(), 1);
+        assert_eq!(
+            parked.take(id, start + PARKED_STREAM_TTL - Duration::from_secs(1)),
+            Some(7)
+        );
+        // A stream parked past the deadline is dropped instead of holding a
+        // connection slot for a transfer nothing will ever claim.
+        parked.push(id, 8, start);
+        assert_eq!(
+            parked.take(id, start + PARKED_STREAM_TTL + Duration::from_secs(1)),
+            None
+        );
+        assert_eq!(parked.len(), 0);
+    }
+
+    #[test]
+    fn the_oldest_parked_stream_is_evicted_first() {
+        let mut parked: ParkedStreams<usize> = ParkedStreams::default();
+        let start = Instant::now();
+        for index in 0..MAX_PARKED_STREAMS + 4 {
+            let at = start + Duration::from_millis(index as u64);
+            parked.push(Uuid::from_u128(index as u128), index, at);
+        }
+        assert_eq!(parked.len(), MAX_PARKED_STREAMS);
+        // The four oldest went, not an arbitrary transfer's stream.
+        assert_eq!(parked.take(Uuid::from_u128(0), start), None);
+        assert_eq!(parked.take(Uuid::from_u128(4), start), Some(4));
+        assert_eq!(
+            parked.take(Uuid::from_u128((MAX_PARKED_STREAMS + 3) as u128), start),
+            Some(MAX_PARKED_STREAMS + 3)
+        );
+    }
+
+    #[test]
+    fn the_newest_parked_stream_for_a_transfer_is_taken_first() {
+        let mut parked: ParkedStreams<u8> = ParkedStreams::default();
+        let id = Uuid::now_v7();
+        let start = Instant::now();
+        parked.push(id, 1, start);
+        parked.push(id, 2, start + Duration::from_millis(1));
+        assert_eq!(parked.take(id, start + Duration::from_millis(2)), Some(2));
+        assert_eq!(parked.take(id, start + Duration::from_millis(3)), Some(1));
+    }
+
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::path::Path;
 
