@@ -172,6 +172,26 @@ impl NearbyPeer {
         }
     }
 
+    /// Whether two records would render the same row.
+    ///
+    /// The UDP probe re-reports every peer it can see, every couple of
+    /// seconds, and each report used to become a Peer::Updated event - which
+    /// the page answers with a full state snapshot. last_seen is deliberately
+    /// left out: it moves on every announcement and is not worth a snapshot,
+    /// while the fields below are exactly what the device list shows.
+    fn same_appearance(&self, other: &Self) -> bool {
+        self.device_id == other.device_id
+            && self.name == other.name
+            && self.platform == other.platform
+            && self.manufacturer == other.manufacturer
+            && self.model == other.model
+            && self.os_version == other.os_version
+            && self.addresses == other.addresses
+            && self.port == other.port
+            && self.cert_fingerprint == other.cert_fingerprint
+            && self.interface == other.interface
+    }
+
     pub fn socket_addr(&self) -> Option<SocketAddr> {
         let address = self
             .addresses
@@ -1062,10 +1082,23 @@ impl NetworkRuntime {
     }
 
     fn update_interface_options(&self, options: Vec<InterfaceOptionView>) {
-        if let Ok(mut state) = self.state.lock() {
-            state.interface_options = options;
+        // The monitor ticks every two seconds. Bumping the snapshot version on
+        // an unchanged list made every later peer or trust event look stale to
+        // the page, which then refetched the whole snapshot for nothing.
+        let changed = match self.state.lock() {
+            Ok(mut state) => {
+                if state.interface_options == options {
+                    false
+                } else {
+                    state.interface_options = options;
+                    true
+                }
+            }
+            Err(_) => false,
+        };
+        if changed {
+            self.hub.bump_snapshot();
         }
-        self.hub.bump_snapshot();
     }
 
     /// Change the selection from the settings page: persist it, then restart the
@@ -1375,7 +1408,8 @@ impl NetworkRuntime {
                 keep_mdns = true;
             } else {
                 let mut peer = peer;
-                if let Some(previous) = peers.get(&peer.device_id) {
+                let previous = peers.get(&peer.device_id).cloned();
+                if let Some(previous) = &previous {
                     // A resolver caches what a previous instance of the peer
                     // advertised; the UDP probe hears the current port every two
                     // seconds, so its value wins when the two disagree.
@@ -1405,9 +1439,19 @@ impl NetworkRuntime {
                     self.chat
                         .update_peer_addr(peer.device_id, SocketAddr::new(first, peer.port));
                 }
+                // An announcement that changes nothing the device list can show
+                // is not news. Emitting it cost a Peer::Updated event and, in
+                // the page, a whole state snapshot - once every probe interval
+                // for as long as the app ran.
+                let changed = previous
+                    .as_ref()
+                    .is_none_or(|previous| !previous.same_appearance(&peer));
                 summary = Some(peer.summary());
-                existed = peers.insert(peer.device_id, peer).is_some();
-                tracing::info!(nearby_len = peers.len(), "nearby map after upsert");
+                existed = previous.is_some();
+                peers.insert(peer.device_id, peer);
+                if !changed {
+                    return;
+                }
             }
         }
         if keep_mdns {
@@ -2034,6 +2078,35 @@ mod tests {
             fluxy_net::interface::InterfaceKind::Ethernet,
             &["10.0.0.5"],
         )
+    }
+
+    fn peer(port: u16, last_seen_ms: i64) -> NearbyPeer {
+        NearbyPeer {
+            device_id: Uuid::nil(),
+            name: "Laptop".into(),
+            platform: "windows".into(),
+            manufacturer: "Microsoft".into(),
+            model: "Surface".into(),
+            os_version: "11".into(),
+            addresses: vec!["192.168.1.20".parse().expect("address")],
+            port,
+            cert_fingerprint: [0; 32],
+            last_seen_ms,
+            interface: Some("Wi-Fi".into()),
+            source: DiscoverySource::Gateway,
+        }
+    }
+
+    #[test]
+    fn a_repeated_announcement_is_not_a_change() {
+        let first = peer(5000, 1);
+        // last_seen moves on every probe and must not count as news: it would
+        // make the page refetch a full snapshot every probe interval.
+        assert!(first.same_appearance(&peer(5000, 99)));
+        assert!(!first.same_appearance(&peer(5001, 1)));
+        let mut renamed = peer(5000, 1);
+        renamed.name = "Other".into();
+        assert!(!first.same_appearance(&renamed));
     }
 
     fn selection(interface: InterfaceInfo, address: &str) -> Selection {
