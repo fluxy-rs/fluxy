@@ -260,6 +260,8 @@ pub struct HeadlessTransfer {
     manifests: ManifestCache,
     checkpoints: CheckpointStore,
     config: TransferConfig,
+    /// Blocks between durable checkpoints on the receive path.
+    checkpoint_interval: usize,
 }
 
 impl HeadlessTransfer {
@@ -283,6 +285,7 @@ impl HeadlessTransfer {
             manifests: ManifestCache::new(manifests),
             checkpoints: CheckpointStore::new(checkpoints),
             config,
+            checkpoint_interval: fluxy_net::transfer::DEFAULT_CHECKPOINT_INTERVAL,
         })
     }
 
@@ -294,6 +297,15 @@ impl HeadlessTransfer {
     /// Replace the transfer tuning (streams, window, chunk ceiling).
     pub fn with_config(mut self, config: TransferConfig) -> Self {
         self.config = config;
+        self
+    }
+
+    /// How often a receive persists its checkpoint.
+    ///
+    /// The fault tests cut the link at a point they have to observe on disk, so
+    /// they ask for a checkpoint per block; the app keeps the default.
+    pub fn with_checkpoint_interval(mut self, blocks: usize) -> Self {
+        self.checkpoint_interval = blocks.max(1);
         self
     }
 
@@ -511,7 +523,8 @@ impl HeadlessTransfer {
             &manifest,
             plan.as_ref(),
         )?;
-        let resume = CheckpointResume::from_plan(&self.checkpoints, file_name.clone(), plan);
+        let resume = CheckpointResume::from_plan(&self.checkpoints, file_name.clone(), plan)
+            .with_interval(self.checkpoint_interval);
         let options = TransferOptions {
             resume: Some(&resume),
             control: None,

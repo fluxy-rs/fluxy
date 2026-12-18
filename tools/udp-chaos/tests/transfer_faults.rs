@@ -3,7 +3,8 @@
 //! Every test drives the real driver from `fluxy-app` over real UDP loopback
 //! through the chaos proxy: a cut link, a restarted receiver, a source that
 //! changes under the sender, and chat that must stay responsive while the link
-//! is saturated. The 10 GiB benchmark (T-01) is the ignored test at the bottom.
+//! is saturated. Chat latency and the 10 GiB benchmark (T-01) are ignored: both
+//! measure an idle host, which a shared CI runner does not provide.
 
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -299,8 +300,14 @@ impl Fixture {
         let source = dir.path().join("payload.bin");
         write_pattern_file(&source, size);
         let sender = Arc::new(HeadlessTransfer::new(dir.path().join("sender"), config).unwrap());
-        let receiver =
-            Arc::new(HeadlessTransfer::new(dir.path().join("receiver"), config).unwrap());
+        // One checkpoint per block: the tests cut the link once they can see a
+        // durable record of progress, and the production cadence (32 blocks or
+        // two seconds) can be longer than the transfer itself on loopback.
+        let receiver = Arc::new(
+            HeadlessTransfer::new(dir.path().join("receiver"), config)
+                .unwrap()
+                .with_checkpoint_interval(1),
+        );
         Self {
             _dir: dir,
             source,
@@ -536,7 +543,12 @@ async fn a_changed_source_is_refused_with_3002() {
     link.shutdown().await;
 }
 
+// Ignored by default: the p95 budget below is a property of an idle host, and
+// the test that used to make this whole suite dispatch-only. Run it alone on a
+// quiet machine with
+// `cargo test -p udp-chaos --test transfer_faults chat_stays_responsive -- --ignored --nocapture`.
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "p95 chat latency needs an idle host; the command is in the comment above"]
 async fn chat_stays_responsive_while_the_link_is_saturated() {
     const MESSAGES: usize = 100;
     const P95_BUDGET: Duration = Duration::from_millis(250);

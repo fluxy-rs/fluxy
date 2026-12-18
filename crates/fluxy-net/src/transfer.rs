@@ -45,6 +45,12 @@ pub const TRANSFER_TICK: Duration = Duration::from_millis(100);
 /// cannot happen per chunk; 32 blocks bounds the re-download after a crash to
 /// 128 MiB at the default 4 MiB block without measurably slowing a transfer.
 pub const DEFAULT_CHECKPOINT_INTERVAL: usize = 32;
+/// Longest a received block may wait before it is covered by a checkpoint.
+///
+/// The block budget alone is not enough: a slow link may take minutes to
+/// receive 32 blocks, and a crash then loses everything since the last save.
+/// Whichever comes first, 32 blocks or this interval, decides.
+pub const CHECKPOINT_SAVE_INTERVAL: Duration = Duration::from_secs(2);
 /// Bytes a receiver writes before anything else on its transfer stream.
 pub const TRANSFER_STREAM_NAME_LEN: usize = 16;
 /// Streams a connection may park while they wait for their transfer to register.
@@ -874,9 +880,11 @@ pub async fn receive_file_resumable(
     checkpoint.set_state(state.state());
     if let Some(resume) = resume {
         let _ = resume.store.save_progress(&checkpoint);
-        // A cancelled or corrupt transfer is not resumable: drop the
-        // checkpoint unless the caller explicitly keeps it on cancel.
-        if corrupt || (cancelled && !options.keep_checkpoint_on_cancel) {
+        // A finished file has nothing left to resume, and a cancelled or
+        // corrupt one must not be resumed. Keeping the directory in either
+        // case is how they accumulated: every offer then walked and parsed all
+        // of them before it could start.
+        if result.is_ok() || corrupt || (cancelled && !options.keep_checkpoint_on_cancel) {
             let _ = resume.store.remove(transfer_id);
         }
     }
@@ -945,6 +953,7 @@ async fn pull_file(
         // has to acknowledge chunks.
         let mut covered_blocks = checkpoint.blocks_done();
         let mut covered_bytes = checkpoint.received_bytes(&manifest);
+        let mut saved_at = Instant::now();
 
     tracing::debug!(%transfer_id, "receiver: stream open, sending chunk requests");
         send_requests(
@@ -1056,7 +1065,8 @@ async fn pull_file(
                                 }
                                 if let Some(resume) = resume
                                     && resume.interval > 0
-                                    && covered_blocks.is_multiple_of(resume.interval)
+                                    && (covered_blocks.is_multiple_of(resume.interval)
+                                        || saved_at.elapsed() >= CHECKPOINT_SAVE_INTERVAL)
                                 {
                                     // The checkpoint claims these blocks are
                                     // here, so their bytes have to be durable
@@ -1068,6 +1078,7 @@ async fn pull_file(
                                     // filling.
                                     sink.sync()?;
                                     resume.store.save_progress(checkpoint)?;
+                                    saved_at = Instant::now();
                                 }
                             }
                             send_ack(
@@ -2238,9 +2249,9 @@ mod tests {
             .unwrap();
         assert_eq!(served, missing);
         assert_eq!(served_bytes.load(Ordering::SeqCst), missing);
-        let completed = store.resume_plan(transfer_id, &manifest).unwrap().unwrap();
-        assert!(completed.missing.is_empty());
-        assert_eq!(completed.checkpoint.state, TransferState::Completed);
+        // A finished receive leaves nothing to resume, so the directory is
+        // removed rather than left for the next offer to walk and parse.
+        assert!(store.resume_plan(transfer_id, &manifest).unwrap().is_none());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2717,11 +2728,12 @@ mod tests {
         let written = std::fs::read(path.as_path()).unwrap();
         assert_eq!(written, data);
         assert!(manifest.verify_root(&written));
-        let completed = poll_store
-            .resume_plan(transfer_id, &manifest)
-            .unwrap()
-            .unwrap();
-        assert_eq!(completed.checkpoint.state, TransferState::Completed);
+        assert!(
+            poll_store
+                .resume_plan(transfer_id, &manifest)
+                .unwrap()
+                .is_none()
+        );
 
         let served = timeout(Duration::from_secs(10), server_task)
             .await
