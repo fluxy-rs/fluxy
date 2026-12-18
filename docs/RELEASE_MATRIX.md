@@ -78,7 +78,8 @@ manual check in docs/TESTING.md on a host of that platform before a release.
 ## Release gate
 
 1. `rust` matrix green on all three OSes.
-2. `web` and `e2e` green on all three OSes.
+2. `e2e` green on all three OSes, and `web` green on Linux (the frontend job
+   runs once, on ubuntu).
 3. The on-demand `bundle` job green for the platforms being released.
 4. Manual rows recorded: clean-machine install (docs/PACKAGING.md), tray and
    login item, notifications, and the two-machine transfer matrix.
