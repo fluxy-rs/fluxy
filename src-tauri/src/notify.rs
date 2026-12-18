@@ -165,8 +165,10 @@ struct NotifierInner {
     next_id: AtomicI32,
     /// Desktop notifications are opt-out; the settings page owns the value.
     enabled: AtomicBool,
-    /// Last transfer notification per device, used to coalesce a batch.
-    transfers: Mutex<HashMap<String, Instant>>,
+    /// Last transfer notification per device and outcome, used to coalesce a
+    /// batch. Keyed by outcome too: a failure inside a success's window is the
+    /// one notification the user must not lose.
+    transfers: Mutex<HashMap<(String, &'static str), Instant>>,
     /// Test-only record of every requested dispatch, captured before the mute
     /// and window-focus checks so a test can assert which transitions ask for a
     /// notification at all.
@@ -364,7 +366,7 @@ impl Notifier {
     }
 
     pub fn notify_transfer_completed(&self, device_id: &str, name: &str, file: &str) {
-        if !self.transfer_window_open(device_id) {
+        if !self.transfer_window_open(device_id, "completed") {
             return;
         }
         let labels = self.labels();
@@ -376,7 +378,7 @@ impl Notifier {
     }
 
     pub fn notify_transfer_failed(&self, device_id: &str, name: &str, file: &str) {
-        if !self.transfer_window_open(device_id) {
+        if !self.transfer_window_open(device_id, "failed") {
             return;
         }
         let labels = self.labels();
@@ -387,17 +389,18 @@ impl Notifier {
         );
     }
 
-    /// True when this device has not raised a transfer notification inside the
-    /// coalescing window. Records the attempt so a burst stays quiet.
-    fn transfer_window_open(&self, device_id: &str) -> bool {
+    /// True when this device has not raised a notification of this outcome
+    /// inside the coalescing window. Records the attempt so a burst stays
+    /// quiet without letting a success mask a failure that follows it.
+    fn transfer_window_open(&self, device_id: &str, outcome: &'static str) -> bool {
         let now = Instant::now();
         let Ok(mut transfers) = self.inner.transfers.lock() else {
             return true;
         };
-        match transfers.get(device_id) {
+        match transfers.get(&(device_id.to_string(), outcome)) {
             Some(previous) if now.duration_since(*previous) < TRANSFER_NOTIFY_WINDOW => false,
             _ => {
-                transfers.insert(device_id.to_string(), now);
+                transfers.insert((device_id.to_string(), outcome), now);
                 true
             }
         }
@@ -601,12 +604,28 @@ mod tests {
         notifier.notify_transfer_completed("device-1", "Peer", "one.bin");
         notifier.notify_transfer_completed("device-1", "Peer", "two.bin");
         notifier.notify_transfer_completed("device-2", "Other", "three.bin");
-        // The failure is inside device-1's window as well, so a burst of one
-        // device stays a single notification either way.
+        // A failure has its own window: the success above must not hide it,
+        // even though both belong to the same device and the same burst.
         notifier.notify_transfer_failed("device-1", "Peer", "four.bin");
         assert_eq!(
             notifier.attempts(),
-            vec!["transfer_completed", "transfer_completed"]
+            vec![
+                "transfer_completed",
+                "transfer_completed",
+                "transfer_failed"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failure_after_a_success_is_not_coalesced_away() {
+        let notifier = Notifier::default();
+        notifier.notify_transfer_completed("device-1", "Peer", "one.bin");
+        notifier.notify_transfer_failed("device-1", "Peer", "two.bin");
+        // Two members of one batch, one outcome each: the user hears both.
+        assert_eq!(
+            notifier.attempts(),
+            vec!["transfer_completed", "transfer_failed"]
         );
     }
 
