@@ -837,12 +837,12 @@ bun run test:frontend
   `notify_transfer_completed`/`notify_transfer_failed`, which carry the file
   name and the peer name and never file content. `TransferRuntime` calls them
   from `complete` and `fail_with` and never from `cancelled`, so a user cancel
-does not interrupt. A per-device, per-outcome two-second window keeps a bulk send that
+  does not interrupt. A per-device, per-outcome two-second window keeps a bulk send that
   finishes at once to one notification instead of one per file, and the M3-01
   notification preference mutes the whole path.
 
 `notify.rs` records every requested dispatch behind `#[cfg(test)]`, which is
-what lets `a_batch_burst_raises_one_transfer_notification_per_device` and
+what lets `a_batch_burst_raises_one_transfer_notification_per_device_and_outcome` and
 `completion_and_failure_notify_but_a_cancel_does_not` assert the routing without
 a running Tauri app. The Windows toast caveat from M1-07 still applies to a
 manual check: an installed build is required for native toasts, and a
