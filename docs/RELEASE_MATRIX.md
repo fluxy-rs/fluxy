@@ -11,7 +11,8 @@ This document is the matrix, where each row is verified, and how to reproduce it
 | `cargo clippy --workspace --all-targets -- -D warnings` | Local, green | CI | CI |
 | `cargo test --workspace` (302 tests) | Local, green | CI | CI |
 | Decoder fuzz (20k per run, 35M campaign) | Local, green | CI | CI |
-| Frontend check, tests, security scan, build | Local, green | CI | CI |
+| Frontend check, tests, security scan | Local, green | n/a (Linux job) | CI |
+| Frontend production build | Local, green | CI | CI |
 | End-to-end CLI acceptance (5 steps) | Local, green | CI | CI |
 | Release binary (`tauri build --no-bundle`) | Local, green | CI (on demand) | CI (on demand) |
 | Installer (NSIS + MSI) | Local, green (install and uninstall verified) | n/a (DMG) | n/a (AppImage, deb) |
@@ -23,9 +24,11 @@ This document is the matrix, where each row is verified, and how to reproduce it
 | Two-machine transfer matrix (T-11, T-13) | Manual, needs two hosts | Manual | Manual |
 
 "Local" means this repository's development machine, a Windows 11 host. "CI"
-means `.github/workflows/ci.yml`, which runs the same commands on
-`ubuntu-latest`, `macos-latest` and `windows-latest` for every pull request
-that changes code (a documentation-only change skips the matrix).
+means `.github/workflows/ci.yml`. The Rust gates and the end-to-end scenario run
+on `ubuntu-latest`, `macos-latest` and `windows-latest` for every pull request
+that changes code (a documentation-only change skips the matrix); the frontend
+check, tests and security scan run once, on `ubuntu-latest`, while every Rust leg
+builds the frontend before its first cargo command.
 A merge to main does not repeat the matrix - the merged tree is the one the pull
 request just tested - so `.github/workflows/warm-cache.yml` refills the cargo and
 bun caches after a dependency change instead, and `release.yml` builds and
