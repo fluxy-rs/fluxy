@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parsePairingPayload } from "./pairing";
+import { pairingPayload, parsePairingPayload } from "./pairing";
+import { makeNetwork, makeSnapshot } from "../test/fixtures";
 
 const FINGERPRINT = "ab".repeat(32);
 
@@ -17,6 +18,21 @@ function code(overrides: Record<string, unknown> = {}): string {
 }
 
 describe("pairing payload", () => {
+  it("accepts the code this app produces", () => {
+    const snapshot = makeSnapshot();
+    const parsed = parsePairingPayload(pairingPayload(snapshot));
+    expect(parsed).not.toBeNull();
+    expect(parsed?.port).toBe(snapshot.status.listen_port);
+    expect(parsed?.fp).toBe(snapshot.status.identity_fingerprint);
+    expect(parsed?.addr).toBe(snapshot.network.local_address);
+  });
+
+  it("does not produce a code without an address to connect to", () => {
+    // The scanner rejects an address-less code, so the dialog must not show one.
+    const snapshot = makeSnapshot({ network: { ...makeNetwork(), local_address: null } });
+    expect(pairingPayload(snapshot)).toBe("");
+  });
+
   it("accepts a well-formed code", () => {
     expect(parsePairingPayload(code())).toEqual({
       v: 1,

@@ -23,6 +23,10 @@ export function pairingPayload(snapshot: AppSnapshot | null): string {
   const status = snapshot?.status;
   if (!status) return "";
   const addr = snapshot?.network?.local_address ?? "";
+  // Without an address there is nothing to connect to, and the scanner now
+  // rejects such a code. The QR dialog already shows an "unavailable" state
+  // for an empty payload, which is the honest answer.
+  if (!addr.trim()) return "";
   const payload: PairingPayload = {
     v: 1,
     t: "fluxy-pair",
@@ -35,7 +39,7 @@ export function pairingPayload(snapshot: AppSnapshot | null): string {
   return JSON.stringify(payload);
 }
 
-/** A hex-encoded Ed25519 public key, which is what the pin is compared with. */
+/** The SHA-256 fingerprint of the peer certificate, hex-encoded. */
 const FINGERPRINT = /^[0-9a-f]{64}$/i;
 
 /** Null when the code is not ours or is missing what pairing needs. */
