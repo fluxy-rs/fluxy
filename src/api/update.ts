@@ -85,9 +85,6 @@ export async function checkUpdate(): Promise<UpdateInfo | null> {
  * The listener lives only as long as this call: progress that arrives after the
  * update finished would update a bar that no longer exists, and it has to be
  * removed even when the install fails.
- */
-/**
- * Download and install, forwarding progress events until the command settles.
  *
  * On Android the backend returns the APK it verified; the system installer is
  * the only thing allowed to replace a package, so the file is opened through
@@ -101,7 +98,7 @@ export async function installUpdate(onProgress: (progress: UpdateProgress) => vo
     );
     const apk = unwrap(await commands.installUpdate());
     if (apk) {
-      await invoke("plugin:fluxy-mobile|openFile", { path: apk });
+      await invoke("plugin:fluxy-mobile|open_file", { path: apk });
     }
   } finally {
     unlisten?.();

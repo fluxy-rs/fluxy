@@ -3001,7 +3001,29 @@ impl TransferRuntime {
     /// For a receive that is the copy under the receive root; for a send it is
     /// the file the user picked, which is why the card asks before calling this.
     pub fn delete_file(&self, transfer_id: &str) -> Result<(), IpcError> {
-        let path = self.local_path(parse_uuid(transfer_id, "transfer")?)?;
+        let transfer_id = parse_uuid(transfer_id, "transfer")?;
+        let record = self.record(transfer_id)?;
+        // A delete that raced the transfer removed the file the sender was
+        // reading out from under it - the user's original, on a send - or the
+        // sink a receiver was still writing. Only a row that owns no live
+        // writer may be deleted; everything else answers with the state so the
+        // page can explain why the action is unavailable.
+        let state = record.state();
+        if !matches!(
+            state,
+            TransferState::Completed
+                | TransferState::Failed
+                | TransferState::Cancelled
+                | TransferState::Interrupted
+        ) {
+            return Err(IpcError {
+                code: "transfer_active".into(),
+                code_number: 3001,
+                message: format!("cannot delete the file of a transfer that is {state:?}"),
+                retryable: true,
+            });
+        }
+        let path = self.local_path(transfer_id)?;
         std::fs::remove_file(&path).map_err(|error| IpcError {
             code: "file_access".into(),
             code_number: 3001,
@@ -3559,6 +3581,40 @@ mod tests {
                 .register_file(dir.path().join("nope.bin").to_str().unwrap())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn deleting_the_file_of_a_live_transfer_is_refused() {
+        let (runtime, dir) = runtime();
+        let path = dir.path().join("live.bin");
+        std::fs::write(&path, b"payload").unwrap();
+        let view = runtime.register_file(path.to_str().unwrap()).unwrap();
+        let file_id = Uuid::parse_str(&view.file_id).unwrap();
+        let handle = lock(&runtime.files)
+            .get(&file_id)
+            .expect("register_file keeps the entry")
+            .handle;
+
+        let live = record(TransferDirection::Send, "live.bin", 7);
+        *lock(&live.source) = Some(SourcePlan {
+            handle,
+            source_key: path.to_string_lossy().into_owned(),
+        });
+        // A send that is moving owns the read handle: deleting its file would
+        // unlink the user's original mid-transfer.
+        live.set_state(TransferState::Transferring);
+        runtime.insert(live.clone());
+
+        let error = runtime
+            .delete_file(&live.transfer_id.to_string())
+            .expect_err("a live transfer must not release its file");
+        assert_eq!(error.code, "transfer_active");
+        assert!(path.exists(), "the file a sender is reading must survive");
+
+        // The same action is what the card offers once the row is terminal.
+        live.set_state(TransferState::Completed);
+        runtime.delete_file(&live.transfer_id.to_string()).unwrap();
+        assert!(!path.exists());
     }
 
     #[test]

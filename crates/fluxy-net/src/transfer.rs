@@ -39,6 +39,12 @@ use crate::transport::{TransportError, read_envelope, write_envelope};
 pub const TRANSFER_IO_TIMEOUT: Duration = Duration::from_secs(30);
 /// Poll interval for retries and timeout expiry.
 pub const TRANSFER_TICK: Duration = Duration::from_millis(100);
+/// Chunks received between two durable checkpoint writes.
+///
+/// A save is an fsync of the data plus a JSON rewrite of the bitmap, so it
+/// cannot happen per chunk; 32 blocks bounds the re-download after a crash to
+/// 128 MiB at the default 4 MiB block without measurably slowing a transfer.
+pub const DEFAULT_CHECKPOINT_INTERVAL: usize = 32;
 /// Bytes a receiver writes before anything else on its transfer stream.
 pub const TRANSFER_STREAM_NAME_LEN: usize = 16;
 /// Streams a connection may park while they wait for their transfer to register.
@@ -592,6 +598,13 @@ pub struct CheckpointResume<'a> {
     /// Peer on the other end, persisted so a restart can rebuild the record.
     pub device_id: Option<Uuid>,
     /// Persist progress after every N received chunks.
+    ///
+    /// Every save is an fsync plus a rewrite of the whole bitmap, and the
+    /// receiver pays it inline before it can acknowledge the chunk. One meant a
+    /// save per 4 MiB chunk - 25 fsyncs a second at 100 MB/s, several
+    /// milliseconds each on flash - so the default trades a little resume
+    /// granularity (at most 32 blocks, 128 MiB at the default block size) for
+    /// an uninterrupted receive loop.
     pub interval: usize,
 }
 
@@ -602,7 +615,7 @@ impl<'a> CheckpointResume<'a> {
             checkpoint: None,
             file_name: file_name.into(),
             device_id: None,
-            interval: 1,
+            interval: DEFAULT_CHECKPOINT_INTERVAL,
         }
     }
 
@@ -622,7 +635,7 @@ impl<'a> CheckpointResume<'a> {
             checkpoint: plan.map(|plan| plan.checkpoint),
             file_name: file_name.into(),
             device_id: None,
-            interval: 1,
+            interval: DEFAULT_CHECKPOINT_INTERVAL,
         }
     }
 
@@ -923,6 +936,12 @@ async fn pull_file(
         let mut ticker = tokio::time::interval(TRANSFER_TICK);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut received: u64 = 0;
+        // Counting the bitmap once and keeping the totals here is what makes
+        // the loop linear. Both accessors used to walk every block on every
+        // chunk, which is quadratic in the file size and ran on the task that
+        // has to acknowledge chunks.
+        let mut covered_blocks = checkpoint.blocks_done();
+        let mut covered_bytes = checkpoint.received_bytes(&manifest);
 
         tracing::info!(%transfer_id, "receiver: stream open, sending chunk requests");
         send_requests(
@@ -1027,13 +1046,24 @@ async fn pull_file(
                             checkpoint.mark_received(index);
                             if fresh {
                                 received += length as u64;
+                                covered_blocks += 1;
+                                covered_bytes += length as u64;
                                 if let Some(progress) = options.progress {
-                                    progress(checkpoint.received_bytes(&manifest), manifest.file_size);
+                                    progress(covered_bytes, manifest.file_size);
                                 }
                                 if let Some(resume) = resume
                                     && resume.interval > 0
-                                    && checkpoint.blocks_done().is_multiple_of(resume.interval)
+                                    && covered_blocks.is_multiple_of(resume.interval)
                                 {
+                                    // The checkpoint claims these blocks are
+                                    // here, so their bytes have to be durable
+                                    // first. Without this a power cut left a
+                                    // checkpoint covering data the filesystem
+                                    // never wrote; the resume skipped them,
+                                    // failed the root hash and deleted the
+                                    // partial file it had just spent an hour
+                                    // filling.
+                                    sink.sync()?;
                                     resume.store.save_progress(checkpoint)?;
                                 }
                             }
@@ -1073,7 +1103,12 @@ async fn pull_file(
                                 paused = true;
                                 state.pause()?;
                                 checkpoint.set_state(state.state());
-                                if let Some(resume) = resume {
+                                // Same ordering as the periodic save: only a
+                                // successful sync may be followed by a
+                                // checkpoint that claims the bytes arrived.
+                                if let Some(resume) = resume
+                                    && sink.sync().is_ok()
+                                {
                                     let _ = resume.store.save_progress(checkpoint);
                                 }
                             }
@@ -2382,6 +2417,9 @@ mod tests {
         let handle = tokio::spawn(async move {
             let store = CheckpointStore::new(&task_dir);
             let mut sink = sink;
+            // The test aborts once the checkpoint shows a block, so it has to
+            // be written per block rather than on the production cadence.
+            let resume = CheckpointResume::new(&store, "abort.bin").with_interval(1);
             receive_file_resumable(
                 &task_connection,
                 &task_identity,
@@ -2390,7 +2428,7 @@ mod tests {
                 task_manifest,
                 sink.as_mut(),
                 config,
-                TransferOptions::with_resume(&CheckpointResume::new(&store, "abort.bin")),
+                TransferOptions::with_resume(&resume),
             )
             .await
         });
@@ -2601,7 +2639,9 @@ mod tests {
                 sink.as_mut(),
                 config,
                 TransferOptions {
-                    resume: Some(&CheckpointResume::new(&store, "paused.bin")),
+                    // Per-chunk checkpoints: the test pauses by watching the
+                    // file, so it needs the file to move on every block.
+                    resume: Some(&CheckpointResume::new(&store, "paused.bin").with_interval(1)),
                     control: Some(&task_control),
                     keep_checkpoint_on_cancel: false,
                     progress: None,
@@ -2740,7 +2780,7 @@ mod tests {
                 sink.as_mut(),
                 config,
                 TransferOptions {
-                    resume: Some(&CheckpointResume::new(&store, "cancelled.bin")),
+                    resume: Some(&CheckpointResume::new(&store, "cancelled.bin").with_interval(1)),
                     control: Some(&task_control),
                     keep_checkpoint_on_cancel: false,
                     progress: None,
