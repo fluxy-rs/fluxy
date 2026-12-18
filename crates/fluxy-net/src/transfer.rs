@@ -863,7 +863,17 @@ pub async fn receive_file_resumable(
     // machine in Paused, which refuses Verifying, and a `?` here returned with
     // a checkpoint still claiming progress. The root hash is the completion
     // criterion, so it is checked even when the bookkeeping refuses the move.
+    let mut unverifiable = false;
     if result.is_ok() {
+        if state.state() == TransferState::Paused {
+            // A pause that lands after the last block leaves the machine here,
+            // and Paused cannot move to Verifying. The file is complete, so
+            // resume first rather than persisting a paused checkpoint for a
+            // file that is about to be finalized.
+            if let Err(error) = state.resume() {
+                tracing::warn!(%error, "a paused transfer could not resume to verify");
+            }
+        }
         if let Err(error) = state.begin_verify() {
             tracing::warn!(%error, "verification state refused; checking the root hash anyway");
         }
@@ -884,6 +894,7 @@ pub async fn receive_file_resumable(
                 // Verifying -> Failed is the only move available here; the
                 // transfer did not produce a file that can be verified.
                 let _ = state.fail();
+                unverifiable = true;
                 result = Err(error.into());
             }
         }
@@ -896,7 +907,11 @@ pub async fn receive_file_resumable(
     }
 
     let cancelled = matches!(&result, Err(TransferError::Canceled));
-    let corrupt = matches!(&result, Err(TransferError::HashMismatch { .. }));
+    // An unreadable sink is as unusable as a wrong hash: the caller cannot
+    // finalize it, and a retry that resumed from the bitmap would fail the
+    // same way, so it is discarded like a corrupt one instead of leaving a
+    // Failed checkpoint that a retry resets to zero.
+    let corrupt = matches!(&result, Err(TransferError::HashMismatch { .. })) || unverifiable;
     checkpoint.set_state(state.state());
     if let Some(resume) = resume {
         let _ = resume.store.save_progress(&checkpoint);
