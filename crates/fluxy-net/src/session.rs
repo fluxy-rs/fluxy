@@ -629,7 +629,10 @@ impl ControlSession {
         let (events, event_rx) = mpsc::channel(64);
         let (incoming, incoming_rx) = mpsc::channel(32);
 
-        let reader = tokio::spawn(read_loop(recv, incoming));
+        // The reader is the only layer that knows why the control stream
+        // ended; the actor just sees the channel close.
+        let ended = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let reader = tokio::spawn(read_loop(recv, incoming, ended.clone()));
         let task = tokio::spawn(actor_loop(
             connection.clone(),
             identity.clone(),
@@ -640,6 +643,7 @@ impl ControlSession {
             events,
             config,
             reader,
+            ended,
         ));
 
         Self {
@@ -659,10 +663,27 @@ impl Drop for ControlSession {
     }
 }
 
-async fn read_loop(mut recv: RecvStream, incoming: mpsc::Sender<Envelope>) {
-    while let Ok(envelope) = read_envelope(&mut recv).await {
-        if incoming.send(envelope).await.is_err() {
-            break;
+async fn read_loop(
+    mut recv: RecvStream,
+    incoming: mpsc::Sender<Envelope>,
+    ended: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+) {
+    loop {
+        match read_envelope(&mut recv).await {
+            Ok(envelope) => {
+                if incoming.send(envelope).await.is_err() {
+                    return;
+                }
+            }
+            Err(error) => {
+                // A frame that cannot be decoded, or an oversized one, closes
+                // the stream exactly like a peer going away. Recording it here
+                // is the only difference between a diagnosis and "it dropped".
+                if let Ok(mut slot) = ended.lock() {
+                    *slot = Some(error.to_string());
+                }
+                return;
+            }
         }
     }
 }
@@ -940,6 +961,7 @@ async fn actor_loop(
     events: mpsc::Sender<SessionEvent>,
     config: SessionConfig,
     reader: JoinHandle<()>,
+    ended: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 ) {
     let mut sequence = 1u64;
     let mut seen = VecDeque::new();
@@ -976,7 +998,14 @@ async fn actor_loop(
                         }
                     }
                     None => {
-                        disconnect(&connection, &events, "control stream closed").await;
+                        // Say why when the reader knows: an oversized frame and
+                        // a peer that walked away both close this channel.
+                        let reason = ended
+                            .lock()
+                            .ok()
+                            .and_then(|slot| slot.clone())
+                            .unwrap_or_else(|| "control stream closed".into());
+                        disconnect(&connection, &events, &reason).await;
                         break;
                     }
                 }
