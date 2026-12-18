@@ -931,26 +931,61 @@ pub async fn receive_file_resumable(
     .await;
 
     // 3005: the final root hash is checked before the transfer may complete.
+    //
+    // A failed state move must not skip the checkpoint update and the partial
+    // file cleanup below. A pause that lands after the last block leaves the
+    // machine in Paused, which refuses Verifying, and a `?` here returned with
+    // a checkpoint still claiming progress. The root hash is the completion
+    // criterion, so it is checked even when the bookkeeping refuses the move.
+    let mut unverifiable = false;
     if result.is_ok() {
-        state.begin_verify()?;
-        let computed = sink.root_hash()?;
-        if computed == manifest.root_hash {
-            state.complete()?;
-        } else {
-            state.fail()?;
-            result = Err(TransferError::HashMismatch {
-                expected: manifest.root_hash,
-                actual: computed,
-            });
+        if state.state() == TransferState::Paused {
+            // A pause that lands after the last block leaves the machine here,
+            // and Paused cannot move to Verifying. The file is complete, so
+            // resume first rather than persisting a paused checkpoint for a
+            // file that is about to be finalized.
+            if let Err(error) = state.resume() {
+                tracing::warn!(%error, "a paused transfer could not resume to verify");
+            }
+        }
+        if let Err(error) = state.begin_verify() {
+            tracing::warn!(%error, "verification state refused; checking the root hash anyway");
+        }
+        match sink.root_hash() {
+            Ok(computed) if computed == manifest.root_hash => {
+                if let Err(error) = state.complete() {
+                    tracing::warn!(%error, "the file is complete but the state machine refused it");
+                }
+            }
+            Ok(computed) => {
+                let _ = state.fail();
+                result = Err(TransferError::HashMismatch {
+                    expected: manifest.root_hash,
+                    actual: computed,
+                });
+            }
+            Err(error) => {
+                // Verifying -> Failed is the only move available here; the
+                // transfer did not produce a file that can be verified.
+                let _ = state.fail();
+                unverifiable = true;
+                result = Err(error.into());
+            }
         }
     } else if matches!(&result, Err(TransferError::Canceled)) {
-        state.cancel()?;
-    } else {
-        state.interrupt()?;
+        if let Err(error) = state.cancel() {
+            tracing::warn!(%error, "a cancelled transfer could not mark itself cancelled");
+        }
+    } else if let Err(error) = state.interrupt() {
+        tracing::warn!(%error, "a failed transfer could not mark itself interrupted");
     }
 
     let cancelled = matches!(&result, Err(TransferError::Canceled));
-    let corrupt = matches!(&result, Err(TransferError::HashMismatch { .. }));
+    // An unreadable sink is as unusable as a wrong hash: the caller cannot
+    // finalize it, and a retry that resumed from the bitmap would fail the
+    // same way, so it is discarded like a corrupt one instead of leaving a
+    // Failed checkpoint that a retry resets to zero.
+    let corrupt = matches!(&result, Err(TransferError::HashMismatch { .. })) || unverifiable;
     checkpoint.set_state(state.state());
     if let Some(resume) = resume {
         let _ = resume.store.save_progress(&checkpoint);
