@@ -71,7 +71,11 @@ if (!skipAdvisories) {
     // this machine reads crates.io through rsproxy, which does not carry yank
     // state, so retrying a finding would turn a vulnerability or a yanked
     // crate into a green step instead of reporting it.
-    const fetchFailure = /failed to (fetch|update)|network|index update|sparse registry/i;
+    // Anchored to the ways cargo-deny reports a registry or database problem.
+    // A bare "network" matched advisory prose as well, and then the weaker
+    // offline pass could turn a real finding into a green step.
+    const fetchFailure =
+      /failed to (fetch|update|download)|unable to (fetch|update)|index (update|refresh)|sparse registry/i;
     if (!fetchFailure.test(first.output)) return first.status;
     console.log("== advisories: retrying offline against the cached database");
     return run("cargo", ["deny", "--offline", "check", "advisories"]);
