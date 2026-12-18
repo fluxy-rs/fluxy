@@ -669,8 +669,14 @@ Focused commands:
 cargo test -p fluxy-app
 cargo test -p udp-chaos --test transfer_faults
 FLUXY_BENCH_FILE=<10GiB file> cargo test -p udp-chaos --test transfer_faults a_ten_gib -- --ignored --nocapture
+cargo test -p udp-chaos --test transfer_faults chat_stays_responsive -- --ignored --nocapture
 pwsh -File scripts/acceptance/run-acceptance.ps1 matrix  # Windows-only: the acceptance matrix drives Windows paths
 ~~~
+
+The first command runs the three fault cases that assert on an outcome - a cut
+link, a restarted receiver, a source that changes - and those run for every pull
+request in the Transfer faults CI job. The two ignored cases above measure how
+fast an idle host answers, so they stay on a manual dispatch or a quiet machine.
 
 Covered behavior:
 
