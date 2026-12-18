@@ -74,10 +74,12 @@ export function PairingQrDialog(props: { open: boolean; onOpenChange: (open: boo
             The token is deliberately not spelled out here: Tailwind scans
             comments for candidates and would re-emit it. */}
         <div class="flex justify-center rounded-lg qr-paper p-3" innerHTML={svg()} />
+        {/* The caption names the address a peer would dial. An empty payload
+            means there was no dialable address, so it must not print one. */}
+        <p class="mt-3 text-center font-mono text-xs text-muted-foreground">
+          {status()?.device_name} · {address()}
+        </p>
       </Show>
-      <p class="text-center font-mono text-xs text-muted-foreground">
-        {status()?.device_name} · {address()}
-      </p>
     </Dialog>
   );
 }
