@@ -1156,7 +1156,7 @@ impl TransferRuntime {
                 retryable: false,
             });
         }
-        tracing::info!(device = %device_id, files = file_ids.len(), "start_transfers entered");
+        tracing::debug!(device = %device_id, files = file_ids.len(), "start_transfers entered");
         let device = parse_uuid(device_id, "device")?;
         let chat = self.chat()?;
         // A share into a freshly started app arrives before discovery has seen
@@ -1183,9 +1183,9 @@ impl TransferRuntime {
                 }
             }
         };
-        tracing::info!(peer = %peer.name, "start_transfers: peer known, opening");
+        tracing::debug!(peer = %peer.name, "start_transfers: peer known, opening");
         chat.open(peer.clone())?;
-        tracing::info!("start_transfers: session requested");
+        tracing::debug!("start_transfers: session requested");
 
         // Resolve every file before creating a record: a batch must not leave
         // half of its records queued behind a barrier that will never fill, and
@@ -1197,7 +1197,7 @@ impl TransferRuntime {
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         for file_id in file_ids {
             let key = parse_uuid(file_id, "file")?;
-            tracing::info!(%file_id, "start_transfers: resolving file");
+            tracing::debug!(%file_id, "start_transfers: resolving file");
             let file = lock(&self.files)
                 .get(&key)
                 .cloned()
@@ -1208,7 +1208,7 @@ impl TransferRuntime {
                     retryable: false,
                 })?;
             if !seen.insert(file.source_key.clone()) {
-                tracing::info!(file = %file.name, "start_transfers: the batch names this file twice; skipping");
+                tracing::debug!(file = %file.name, "start_transfers: the batch names this file twice; skipping");
                 continue;
             }
             files.push(file);
@@ -1227,26 +1227,12 @@ impl TransferRuntime {
             // same peer. A fresh id would leave the old row in the list (two
             // entries for one file) and orphan whatever checkpoint exists, so
             // the retry would silently start from zero.
-            tracing::info!(
+            tracing::debug!(
                 file = %file.name,
                 size,
                 device = %device,
                 "start_transfers: looking for an interrupted send to reuse"
             );
-            if let Ok(records) = self.records.lock() {
-                for record in records.values() {
-                    if record.direction == TransferDirection::Send {
-                        tracing::info!(
-                            candidate = %record.transfer_id,
-                            file = %record.file_name,
-                            bytes = record.bytes_total,
-                            device = %record.device_id,
-                            state = ?record.state(),
-                            "start_transfers: existing send"
-                        );
-                    }
-                }
-            }
             let transfer_id = self
                 .records
                 .lock()
@@ -1304,9 +1290,9 @@ impl TransferRuntime {
             });
             ids.push(transfer_id);
         }
-        tracing::info!(count = ids.len(), "start_transfers: queued, pumping");
+        tracing::debug!(count = ids.len(), "start_transfers: queued, pumping");
         self.pump_queue();
-        tracing::info!("start_transfers: pumped");
+        tracing::debug!("start_transfers: pumped");
         ids.iter()
             .map(|id| self.record(*id).map(|record| record.summary()))
             .collect()

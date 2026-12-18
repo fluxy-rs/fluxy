@@ -2,7 +2,7 @@ import { createMemo, createSignal } from "solid-js";
 import type { PeerSummary, TransferSummary } from "../../bindings";
 import { useEngine } from "../../state/engine";
 import { useI18n } from "../../i18n";
-import type { MenuTarget } from "./ChatWorkspace.types";
+import type { MenuTarget, TimelineEntry } from "./ChatWorkspace.types";
 import * as commands from "./ChatWorkspace.commands";
 import { buildTimeline } from "./ChatWorkspace.selectors";
 import { useChatDialogs } from "./useChatDialogs";
@@ -44,9 +44,11 @@ export function useChatWorkspace(props: { peer: PeerSummary | undefined }) {
       .filter((message) => message.device_id === id && !hidden.includes(message.message_id));
   });
 
+  // Reused across rebuilds so an unchanged message keeps its row object.
+  const timelineCache = new Map<string, TimelineEntry>();
   const timeline = createMemo(() => {
     const id = deviceId();
-    return id ? buildTimeline(messages(), transfers(), id) : [];
+    return id ? buildTimeline(messages(), transfers(), id, timelineCache) : [];
   });
 
   const readings = useChatSelectors({ engine, t, conversations, transfers, peers });

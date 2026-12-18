@@ -1,5 +1,6 @@
 import type { ChatMessageView, TransferAction, TransferSummary } from "../../bindings";
 import { toast } from "../../ui";
+import { copyText as writeClipboard } from "../../lib/format";
 import type { useEngine } from "../../state/engine";
 import type { useI18n } from "../../i18n";
 import { failureMessage } from "./ChatWorkspace.utils";
@@ -68,12 +69,11 @@ export async function forwardText(engine: Engine, t: Translator, deviceId: strin
 }
 
 export async function copyText(t: Translator, text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
+  if (await writeClipboard(text)) {
     toast.success(t("chat.copied"));
-  } catch {
-    toast.error(t("chat.copyFailed"));
+    return;
   }
+  toast.error(t("chat.copyFailed"));
 }
 
 /// Lets one message be selected, then selects it so the handles appear.

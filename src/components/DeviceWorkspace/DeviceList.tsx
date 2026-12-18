@@ -1,6 +1,7 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { useHref } from "@solidjs/router";
 import type { PeerSummary } from "../../bindings";
+import { buildPreviews } from "../../lib/device-preview";
 import { useEngine } from "../../state/engine";
 import { useI18n } from "../../i18n";
 import { orderDevices } from "../../lib/device-order";
@@ -29,12 +30,15 @@ export function DeviceList(props: {
 
   const peers = createMemo<PeerSummary[]>(() => engine.snapshot()?.peers ?? []);
 
-  const lastMessageAt = (deviceId: string) =>
-    engine.chatConversations().find((conversation) => conversation.device_id === deviceId)
-      ?.last_at_ms ?? 0;
+  // One pass for every row, not a filter and a sort per row.
+  const previews = createMemo(() =>
+    buildPreviews(engine.chatConversations(), engine.transfers(), (name) =>
+      t("chat.lastFile", { name }),
+    ),
+  );
 
   const ordered = createMemo(() =>
-    orderDevices(peers(), lastMessageAt, locale()).filter((peer) => {
+    orderDevices(peers(), (id) => previews().get(id)?.textAt ?? 0, locale()).filter((peer) => {
       const needle = filter().trim().toLowerCase();
       if (!needle) return true;
       return (
@@ -104,6 +108,7 @@ export function DeviceList(props: {
             {(peer) => (
               <PeerRow
                 peer={peer}
+                preview={previews().get(peer.device_id) ?? EMPTY_PREVIEW}
                 selected={peer.device_id === props.selectedId}
                 onSelect={props.onSelect}
               />
@@ -120,6 +125,7 @@ export function DeviceList(props: {
             {(peer) => (
               <PeerRow
                 peer={peer}
+                preview={previews().get(peer.device_id) ?? EMPTY_PREVIEW}
                 selected={peer.device_id === props.selectedId}
                 onSelect={props.onSelect}
               />
@@ -137,30 +143,19 @@ export function DeviceList(props: {
   );
 }
 
+/** A device row with no history yet. */
+const EMPTY_PREVIEW = { label: null, at: 0, file: false, textAt: 0 };
+
 /** One device. The second line is whichever of a message or a file came last. */
-function PeerRow(props: { peer: PeerSummary; selected: boolean; onSelect: (id: string) => void }) {
+function PeerRow(props: {
+  peer: PeerSummary;
+  preview: { label: string | null; at: number; file: boolean };
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
   const engine = useEngine();
   const { t, locale } = useI18n();
   const href = useHref(() => `/devices/${encodeURIComponent(props.peer.device_id)}`);
-
-  const preview = createMemo(() => {
-    const text = engine
-      .chatConversations()
-      .find((conversation) => conversation.device_id === props.peer.device_id);
-    const file = engine
-      .transfers()
-      .filter((transfer) => transfer.device_id === props.peer.device_id)
-      .sort((a, b) => b.created_at_ms - a.created_at_ms)[0];
-    const textAt = text?.last_at_ms ?? 0;
-    if (file && file.created_at_ms > textAt) {
-      return {
-        label: t("chat.lastFile", { name: file.file_name }),
-        at: file.created_at_ms,
-        file: true,
-      };
-    }
-    return { label: text?.last_message ?? null, at: textAt, file: false };
-  });
 
   const detail = () =>
     props.peer.trusted
@@ -211,17 +206,17 @@ function PeerRow(props: { peer: PeerSummary; selected: boolean; onSelect: (id: s
           <span
             class={[
               "truncate text-label text-muted-foreground",
-              { "font-mono text-meta": preview().file },
+              { "font-mono text-meta": props.preview.file },
             ]}
           >
-            {preview().label ?? detail()}
+            {props.preview.label ?? detail()}
           </span>
         </span>
       </a>
       <span class="flex shrink-0 flex-col items-end gap-1">
-        <Show when={preview().at > 0}>
+        <Show when={props.preview.at > 0}>
           <time class="font-mono text-micro text-muted-foreground">
-            {new Date(preview().at).toLocaleDateString(locale(), {
+            {new Date(props.preview.at).toLocaleDateString(locale(), {
               month: "short",
               day: "numeric",
             })}

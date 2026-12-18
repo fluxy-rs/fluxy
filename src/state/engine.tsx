@@ -1,7 +1,10 @@
 import { pendingOffers } from "../lib/offers";
+import { mergeTransferBatch } from "../lib/transfers";
+import { type ChatBuffer, mergeChatBuffers, pruneChatBuffers } from "./chat-buffers";
 import {
   createContext,
   createEffect,
+  createMemo,
   createSignal,
   onCleanup,
   onSettled,
@@ -255,13 +258,17 @@ export function EngineProvider(props: ParentProps) {
   const [transferError, setTransferError] = createSignal<EngineFailure | null>(null);
   const [dragActive, setDragActive] = createSignal(false);
   const [drop, setDrop] = createSignal<TransferDrop | null>(null);
-  const chatConversations = () => snapshot()?.chat.conversations ?? [];
-  const chatMessages = () => snapshot()?.chat.messages ?? [];
-  const clipboardShares = () => snapshot()?.clipboard.shares ?? [];
-  const transfers = () => snapshot()?.transfers ?? [];
-  const incomingOffers = () => pendingOffers(transfers());
-  const incomingOffer = () => incomingOffers()[0] ?? null;
-  const chatBuffers = new Map<string, Partial<ChatMessageView>>();
+  // Memoised, not plain accessors: the snapshot object is replaced up to ten
+  // times a second per moving transfer, and every reader below used to re-run
+  // its filter and its JSX on each of those ticks even when its own slice had
+  // not changed. Solid skips a memo whose value is the same reference.
+  const chatConversations = createMemo(() => snapshot()?.chat.conversations ?? []);
+  const chatMessages = createMemo(() => snapshot()?.chat.messages ?? []);
+  const clipboardShares = createMemo(() => snapshot()?.clipboard.shares ?? []);
+  const transfers = createMemo(() => snapshot()?.transfers ?? []);
+  const incomingOffers = createMemo(() => pendingOffers(transfers()));
+  const incomingOffer = createMemo(() => incomingOffers()[0] ?? null);
+  const chatBuffers: ChatBuffer = new Map();
   let pairingTimer: number | undefined;
 
   let expectedSeq = 0;
@@ -317,7 +324,7 @@ export function EngineProvider(props: ParentProps) {
 
     const task = (async () => {
       try {
-        const next = mergeChatBuffers(await getStateSnapshot());
+        const next = mergeChatBuffers(chatBuffers, await getStateSnapshot());
         if (disposed) {
           return;
         }
@@ -327,7 +334,7 @@ export function EngineProvider(props: ParentProps) {
           return;
         }
         setSnapshot(next);
-        pruneChatBuffers(next);
+        pruneChatBuffers(chatBuffers, next);
         expectedSeq = Math.max(expectedSeq, next.seq);
         currentSnapshotVersion = Math.max(currentSnapshotVersion, next.snapshot_version);
         setError(null);
@@ -409,25 +416,6 @@ export function EngineProvider(props: ParentProps) {
         setPairing(null);
         setPairingBusy(false);
         break;
-      }
-    }
-  }
-
-  function mergeChatBuffers(next: AppSnapshot): AppSnapshot {
-    if (chatBuffers.size === 0) return next;
-    const messages = next.chat.messages.map((message) => {
-      const patch = chatBuffers.get(message.message_id);
-      if (!patch) return message;
-      return { ...message, ...patch };
-    });
-    return { ...next, chat: { ...next.chat, messages } };
-  }
-
-  function pruneChatBuffers(next: AppSnapshot) {
-    for (const [messageId, patch] of chatBuffers) {
-      const message = next.chat.messages.find((item) => item.message_id === messageId);
-      if (message && message.state === patch.state) {
-        chatBuffers.delete(messageId);
       }
     }
   }
@@ -651,12 +639,23 @@ export function EngineProvider(props: ParentProps) {
       const transfers = [...previous.transfers];
       const index = transfers.findIndex((item) => item.transfer_id === next.transfer_id);
       if (index >= 0) {
+        if (next.updated_at_ms < transfers[index].updated_at_ms) return previous;
         transfers[index] = { ...transfers[index], ...next };
       } else {
         transfers.unshift(next);
       }
       return { ...previous, transfers };
     });
+  }
+
+  /** Apply a command's whole batch with one snapshot replacement. */
+  function upsertTransfers(next: TransferSummary[]) {
+    if (next.length === 0) return;
+    setSnapshot((previous) =>
+      previous
+        ? { ...previous, transfers: mergeTransferBatch(previous.transfers, next) }
+        : previous,
+    );
   }
 
   function patchTransfer(transferId: string, patch: Partial<TransferSummary>) {
@@ -914,8 +913,11 @@ export function EngineProvider(props: ParentProps) {
     try {
       await startPairingCommand(deviceId);
     } catch (cause) {
-      setPairingBusy(false);
       setPairingError(toFailure(cause));
+    } finally {
+      // The SAS arrives as an event. Until it does, both buttons used to stay
+      // disabled, so a peer that went quiet left a dialog nothing could close.
+      setPairingBusy(false);
     }
   }
 
@@ -927,8 +929,9 @@ export function EngineProvider(props: ParentProps) {
     try {
       await confirmPairingCommand(current.challenge_id, true);
     } catch (cause) {
-      setPairingBusy(false);
       setPairingError(toFailure(cause));
+    } finally {
+      setPairingBusy(false);
     }
   }
 
@@ -1030,9 +1033,7 @@ export function EngineProvider(props: ParentProps) {
     setTransferError(null);
     try {
       const summaries = await startFolderCommand(deviceId, folderId);
-      for (const summary of summaries) {
-        upsertTransfer(summary);
-      }
+      upsertTransfers(summaries);
       return summaries;
     } catch (cause) {
       setTransferError(toFailure(cause));
@@ -1044,9 +1045,7 @@ export function EngineProvider(props: ParentProps) {
     setTransferError(null);
     try {
       const summaries = await startTransfersCommand(deviceId, fileIds);
-      for (const summary of summaries) {
-        upsertTransfer(summary);
-      }
+      upsertTransfers(summaries);
       return summaries;
     } catch (cause) {
       setTransferError(toFailure(cause));
@@ -1211,7 +1210,7 @@ export function EngineProvider(props: ParentProps) {
 
   async function forwardTransfer(transferId: string, deviceId: string): Promise<TransferSummary[]> {
     const started = await forwardTransferCommand(transferId, deviceId);
-    for (const summary of started) upsertTransfer(summary);
+    upsertTransfers(started);
     return started;
   }
 

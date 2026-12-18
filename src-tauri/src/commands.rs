@@ -344,14 +344,32 @@ pub async fn pick_source_file(
 /// to see why something failed on a device that has already been installed.
 #[tauri::command]
 #[specta::specta]
-pub fn app_log_tail(limit: usize) -> Result<Vec<String>, IpcError> {
+pub async fn app_log_tail(limit: usize) -> Result<Vec<String>, IpcError> {
     let capped = limit.clamp(1, 5_000);
-    fluxy_app::logging::tail_recent(capped).map_err(|error| IpcError {
-        code: "log".into(),
-        code_number: 4901,
-        message: error.to_string(),
-        retryable: true,
+    off_thread(move || {
+        fluxy_app::logging::tail_recent(capped).map_err(|error| IpcError {
+            code: "log".into(),
+            code_number: 4901,
+            message: error.to_string(),
+            retryable: true,
+        })
     })
+    .await
+}
+
+/// Run one filesystem-bound call off the UI thread.
+///
+/// A synchronous Tauri command runs on the main thread, so a folder scan of a
+/// photo library, a multi-gigabyte delete, or a whole-log read froze the window
+/// and queued every other command behind it.
+async fn off_thread<T, F>(work: F) -> Result<T, IpcError>
+where
+    F: FnOnce() -> Result<T, IpcError> + Send + 'static,
+    T: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| IpcError::internal(format!("background task failed: {error}")))?
 }
 
 /// Register a document handed to us by URI (share sheet or a deep link).
@@ -531,22 +549,24 @@ pub async fn start_transfers(
 /// WebView only receives an id and a summary.
 #[tauri::command]
 #[specta::specta]
-pub fn register_folder(
+pub async fn register_folder(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<RegisteredFolderView, IpcError> {
-    state.transfer.register_folder(&path)
+    let transfer = state.transfer.clone();
+    off_thread(move || transfer.register_folder(&path)).await
 }
 
 /// Queue one transfer per file of a registered folder.
 #[tauri::command]
 #[specta::specta]
-pub fn start_folder(
+pub async fn start_folder(
     state: State<'_, AppState>,
     device_id: String,
     folder_id: String,
 ) -> Result<Vec<TransferSummary>, IpcError> {
-    state.transfer.start_folder(&device_id, &folder_id)
+    let transfer = state.transfer.clone();
+    off_thread(move || transfer.start_folder(&device_id, &folder_id)).await
 }
 
 /// Change the global active-transfer cap and persist it.
@@ -758,11 +778,12 @@ pub fn set_network_selection(
 /// Register a local file and return the opaque handle used to send it.
 #[tauri::command]
 #[specta::specta]
-pub fn register_file(
+pub async fn register_file(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<RegisteredFileView, IpcError> {
-    state.transfer.register_file(&path)
+    let transfer = state.transfer.clone();
+    off_thread(move || transfer.register_file(&path)).await
 }
 
 /// Offer one registered file to a trusted device.
@@ -835,11 +856,12 @@ pub fn transfer_reveal(state: State<'_, AppState>, transfer_id: String) -> Resul
 /// Delete a finished transfer's file from this machine.
 #[tauri::command]
 #[specta::specta]
-pub fn transfer_delete_file(
+pub async fn transfer_delete_file(
     state: State<'_, AppState>,
     transfer_id: String,
 ) -> Result<(), IpcError> {
-    state.transfer.delete_file(&transfer_id)
+    let transfer = state.transfer.clone();
+    off_thread(move || transfer.delete_file(&transfer_id)).await
 }
 
 /// Send an already-completed file to another trusted device.

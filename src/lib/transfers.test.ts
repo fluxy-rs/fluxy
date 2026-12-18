@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tally } from "./transfers";
+import { mergeTransferBatch, tally } from "./transfers";
 import { makeTransfer } from "../test/fixtures";
 
 /**
@@ -21,6 +21,53 @@ function make(state: string, done = 0, total = 100) {
 }
 
 describe("transfer tally", () => {
+  it("folds a batch response into the list with one pass", () => {
+    const first = makeTransfer({ transfer_id: "a", state: "queued" as never });
+    const second = makeTransfer({ transfer_id: "b", state: "queued" as never });
+    const fresh = makeTransfer({ transfer_id: "c", state: "queued" as never });
+    const merged = mergeTransferBatch(
+      [first, second],
+      [
+        { ...first, state: "preparing" as never },
+        { ...second, state: "preparing" as never },
+        fresh,
+      ],
+    );
+
+    // New rows land on top, the way the one-at-a-time unshift used to put them.
+    expect(merged.map((transfer) => transfer.transfer_id)).toEqual(["c", "a", "b"]);
+    expect(merged.find((transfer) => transfer.transfer_id === "a")?.state).toBe("preparing");
+  });
+
+  it("keeps the same list when a command answers with nothing", () => {
+    const list = [makeTransfer({ transfer_id: "a" })];
+    expect(mergeTransferBatch(list, [])).toBe(list);
+  });
+
+  it("does not mutate the list it was given", () => {
+    const list = [makeTransfer({ transfer_id: "a", state: "queued" as never })];
+    mergeTransferBatch(list, [{ ...list[0], state: "completed" as never }]);
+    expect(list[0].state).toBe("queued");
+  });
+
+  it("ignores a response captured before the row it would overwrite", () => {
+    const finished = makeTransfer({
+      transfer_id: "a",
+      state: "completed" as never,
+      updated_at_ms: 200,
+      bytes_done: 100,
+    });
+    const stale = makeTransfer({
+      transfer_id: "a",
+      state: "queued" as never,
+      updated_at_ms: 100,
+      bytes_done: 0,
+    });
+    const merged = mergeTransferBatch([finished], [stale]);
+    expect(merged[0].state).toBe("completed");
+    expect(merged[0].bytes_done).toBe(100);
+  });
+
   it("counts an interrupted transfer as attention, not as motion", () => {
     const totals = tally([make("interrupted", 58, 100)]);
     expect(totals.active).toBe(1);

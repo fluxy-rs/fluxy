@@ -47,7 +47,7 @@ export function MessageActions(props: {
         side="top"
         align="center"
         sideOffset={10}
-        class="w-auto max-w-[min(22rem,calc(100vw-1rem))] gap-0 rounded-xl bg-[#4c4c4c] p-1 text-white shadow-2xl ring-1 ring-white/10"
+        class="w-auto max-w-[min(22rem,calc(100vw-1rem))] gap-0 rounded-xl bg-popover p-1 text-popover-foreground shadow-2xl ring-1 ring-border"
       >
         <div
           role="menu"
@@ -68,8 +68,13 @@ export function MessageActions(props: {
                     action.onSelect();
                   }}
                 >
-                  <Icon size={22} class={action.destructive ? "text-[#ff8a80]" : "text-white"} />
-                  <span class={["text-xs leading-tight", { "text-[#ff8a80]": action.destructive }]}>
+                  <Icon
+                    size={22}
+                    class={action.destructive ? "text-destructive" : "text-popover-foreground"}
+                  />
+                  <span
+                    class={["text-xs leading-tight", { "text-destructive": action.destructive }]}
+                  >
                     {action.label}
                   </span>
                 </button>

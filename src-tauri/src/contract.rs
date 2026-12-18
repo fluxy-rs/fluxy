@@ -144,7 +144,7 @@ impl From<&AppConfig> for SettingsSnapshot {
 
 /// One entry of the local interface list. It is a settings-page view only: the
 /// list never enters the protocol, and no peer ever learns it.
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct InterfaceOptionView {
     /// Platform interface name, the value the settings page sends back.
     pub name: String,

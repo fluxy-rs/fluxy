@@ -24,6 +24,9 @@ export function ChatComposer(props: {
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.shiftKey) return;
+    // An IME commits the candidate with Enter. Sending here discarded the
+    // half-converted text the user was still choosing from.
+    if (event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     props.onSend();
   };

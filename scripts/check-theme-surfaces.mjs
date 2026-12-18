@@ -30,6 +30,11 @@ const FORBIDDEN = [
   ],
   [/(?:^|[^\w-])text-black(?![\w/-])/, "a bare black text colour (use text-foreground)"],
   [/(?:^|[^\w-])bg-black(?![\w/-])/, "a bare black background (use a token)"],
+  [/(?:^|[^\w-])text-white(?![\w/-])/, "a bare white text colour (use a token)"],
+  // An arbitrary value is a hard-coded colour too, and the three rules above
+  // could not see it: the message menu shipped a fixed grey panel and a
+  // pastel red that failed contrast on it, and this gate passed.
+  [/(?:^|[^\w-])(?:bg|text|border|ring|fill|stroke)-\[#/, "a hard-coded hex colour (use a token)"],
 ];
 
 /** Files that legitimately contain the words above, with the reason. */

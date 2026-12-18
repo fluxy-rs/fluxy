@@ -76,21 +76,21 @@ export function IncomingOfferDialog() {
     if (offers.length === 0 || pending()) return;
     setPending(true);
     try {
-      // Answer every offer in the batch: the sender is blocked on each one, so
-      // leaving the rest unanswered stalls the queue behind a prompt that has
-      // already been dismissed.
-      for (const offer of offers) {
-        await engine.respondTransfer(offer.transfer_id, accepted);
-      }
-      toast.success(
-        many()
-          ? t(accepted ? "transfers.acceptedMany" : "transfers.rejectedMany", {
-              count: offers.length,
-            })
-          : t(accepted ? "transfers.acceptedToast" : "transfers.rejectedToast", {
-              name: offers[0].file_name,
-            }),
+      // Answer every offer: one failure must not leave the rest hanging.
+      const results = await Promise.allSettled(
+        offers.map((offer) => engine.respondTransfer(offer.transfer_id, accepted)),
       );
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure?.status === "rejected") throw failure.reason;
+      const batch = many();
+      const key = accepted
+        ? batch
+          ? "transfers.acceptedMany"
+          : "transfers.acceptedToast"
+        : batch
+          ? "transfers.rejectedMany"
+          : "transfers.rejectedToast";
+      toast.success(t(key, batch ? { count: offers.length } : { name: offers[0].file_name }));
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : String(cause));
     } finally {
