@@ -673,10 +673,11 @@ cargo test -p udp-chaos --test transfer_faults chat_stays_responsive -- --ignore
 pwsh -File scripts/acceptance/run-acceptance.ps1 matrix  # Windows-only: the acceptance matrix drives Windows paths
 ~~~
 
-The first command runs the three fault cases that assert on an outcome - a cut
+The second command runs the three fault cases that assert on an outcome - a cut
 link, a restarted receiver, a source that changes - and those run for every pull
-request in the Transfer faults CI job. The two ignored cases above measure how
-fast an idle host answers, so they stay on a manual dispatch or a quiet machine.
+request in the Transfer faults CI job. The two ignored cases need something a
+shared runner does not have: the p95 chat latency budget needs an idle host, and
+the 10 GiB benchmark needs a `FLUXY_BENCH_FILE` of at least that size.
 
 Covered behavior:
 
