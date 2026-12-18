@@ -981,6 +981,7 @@ async fn actor_loop(
                     Some(envelope) => {
                         let now = Instant::now();
                         idle.as_mut().reset((now + config.idle_timeout).into());
+                        let mut stop = None;
                         if !handle_envelope(
                             &mut send,
                             &identity,
@@ -992,12 +993,24 @@ async fn actor_loop(
                             config.max_text_bytes,
                             config.max_clipboard_bytes,
                             &events,
+                            &mut stop,
                         ).await {
-                            // The stream is still open on this path: the frame
-                            // itself was refused (a session or device mismatch,
-                            // an oversized text). Naming that is the difference
-                            // between a diagnosis and a silent drop.
-                            disconnect(&connection, &events, "control envelope rejected").await;
+                            // The reason decides the label: a refused frame
+                            // leaves a healthy stream, a failed write does not.
+                            match stop {
+                                Some(StopReason::AlreadyAnnounced) => {}
+                                Some(StopReason::WriteFailed) => {
+                                    disconnect(&connection, &events, "control write failed").await;
+                                }
+                                Some(StopReason::EventsClosed) => {
+                                    disconnect(&connection, &events, "session event channel closed")
+                                        .await;
+                                }
+                                _ => {
+                                    disconnect(&connection, &events, "control envelope rejected")
+                                        .await;
+                                }
+                            }
                             break;
                         }
                     }
@@ -1174,6 +1187,23 @@ async fn actor_loop(
     connection.close(0u32.into(), b"closed");
 }
 
+/// Why a control frame stopped the session.
+///
+/// The reader records why the *stream* ended; this records why the *frame*
+/// did, and the two are different diagnoses: a refused frame leaves the
+/// connection healthy, while a failed write means the peer is gone.
+#[derive(Clone, Copy)]
+enum StopReason {
+    /// The frame itself was refused: wrong session or device, oversized text.
+    Rejected,
+    /// Writing the reply to the peer failed.
+    WriteFailed,
+    /// The local event consumer is gone, so nothing can act on this session.
+    EventsClosed,
+    /// The handler already queued the Disconnected event for this stop.
+    AlreadyAnnounced,
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn handle_envelope(
     send: &mut SendStream,
@@ -1186,6 +1216,7 @@ async fn handle_envelope(
     max_text_bytes: usize,
     max_clipboard_bytes: usize,
     events: &mpsc::Sender<SessionEvent>,
+    stop: &mut Option<StopReason>,
 ) -> bool {
     if envelope.session_id.as_slice() != peer.session_id.as_bytes()
         || envelope.source_device_id.as_slice() != peer.device_id.as_bytes()
@@ -1201,6 +1232,7 @@ async fn handle_envelope(
             kind = envelope.kind,
             "control envelope rejected: session or device mismatch"
         );
+        *stop = Some(StopReason::Rejected);
         return false;
     }
     match MessageKind::try_from(envelope.kind) {
@@ -1211,7 +1243,12 @@ async fn handle_envelope(
                 Some(peer.session_id),
                 Vec::new(),
             );
-            write_envelope(send, &pong).await.is_ok()
+            if write_envelope(send, &pong).await.is_ok() {
+                true
+            } else {
+                *stop = Some(StopReason::WriteFailed);
+                false
+            }
         }
         Ok(MessageKind::Pong) => true,
         Ok(MessageKind::ChatText) => {
@@ -1219,6 +1256,7 @@ async fn handle_envelope(
                 return true;
             };
             if chat.text.len() > max_text_bytes {
+                *stop = Some(StopReason::Rejected);
                 return false;
             }
             let message_id = Uuid::from_slice(&envelope.message_id).unwrap_or(Uuid::nil());
@@ -1242,6 +1280,7 @@ async fn handle_envelope(
                     .await
                     .is_err()
             {
+                *stop = Some(StopReason::EventsClosed);
                 return false;
             }
             let ack = MessageAck {
@@ -1254,7 +1293,12 @@ async fn handle_envelope(
                 Some(peer.session_id),
                 encode_payload(&ack),
             );
-            write_envelope(send, &envelope).await.is_ok()
+            if write_envelope(send, &envelope).await.is_ok() {
+                true
+            } else {
+                *stop = Some(StopReason::WriteFailed);
+                false
+            }
         }
         Ok(MessageKind::MessageAck) => {
             if let Ok(ack) = decode_payload::<MessageAck>(&envelope.payload) {
@@ -1314,6 +1358,7 @@ async fn handle_envelope(
                 return true;
             };
             if clipboard.text.len() > max_clipboard_bytes {
+                *stop = Some(StopReason::Rejected);
                 return false;
             }
             let _ = events
@@ -1366,6 +1411,7 @@ async fn handle_envelope(
                     })
                     .await;
             }
+            *stop = Some(StopReason::AlreadyAnnounced);
             false
         }
         _ => true,
