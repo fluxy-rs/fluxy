@@ -2681,21 +2681,42 @@ mod tests {
         assert!(manager.partial_path(transfer_id).exists());
 
         // Chunks already requested may still land after the pause is recorded,
-        // and how long that takes depends on the runner. Wait for the count to
-        // stop moving, then assert it really has stopped.
+        // and a shared runner can delay one by hundreds of milliseconds. The
+        // only stable definition of stopped is a full second without a change,
+        // followed by another second proving the plateau held.
         let mut frozen = paused_plan.checkpoint.blocks_done();
+        let mut quiet = 0;
         let mut completed = false;
-        for _ in 0..40 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while quiet < 10 {
+            assert!(
+                Instant::now() < deadline,
+                "a paused transfer kept pulling blocks"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
             let Some(plan) = poll_store.resume_plan(transfer_id, &manifest).unwrap() else {
                 completed = true;
                 break;
             };
             let current = plan.checkpoint.blocks_done();
             if current == frozen {
-                break;
+                quiet += 1;
+            } else {
+                frozen = current;
+                quiet = 0;
             }
-            frozen = current;
+        }
+        if !completed {
+            tokio::time::sleep(Duration::from_millis(1000)).await;
+            if let Some(plan) = poll_store.resume_plan(transfer_id, &manifest).unwrap() {
+                assert_eq!(
+                    frozen,
+                    plan.checkpoint.blocks_done(),
+                    "a paused transfer must not keep pulling"
+                );
+            } else {
+                completed = true;
+            }
         }
         if completed {
             // The pause lost the race: every block arrived first and the
@@ -2710,12 +2731,6 @@ mod tests {
             );
             return;
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let Some(still_plan) = poll_store.resume_plan(transfer_id, &manifest).unwrap() else {
-            return;
-        };
-        let still = still_plan.checkpoint.blocks_done();
-        assert_eq!(frozen, still, "a paused transfer must not keep pulling");
 
         assert!(control.resume());
         let (result, sink) = timeout(Duration::from_secs(30), handle)
