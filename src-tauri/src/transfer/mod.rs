@@ -220,13 +220,6 @@ struct SourcePlan {
     source_key: String,
 }
 
-/// Holds every file of one gesture between hashing and offering.
-///
-/// Hashing is per file and its cost depends on the size, so a batch that starts
-/// together would otherwise reach the receiver in whatever order the hashes
-/// finish. The receiver then sees one gesture as several arrivals and asks once
-/// per wave - the second dialog a three-file send showed.
-
 #[derive(Clone)]
 struct OfferPlan {
     manifest: Manifest,

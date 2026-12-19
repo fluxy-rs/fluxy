@@ -4,6 +4,12 @@
 
 use super::*;
 
+/// Holds every file of one gesture between hashing and offering.
+///
+/// Hashing is per file and its cost depends on the size, so a batch that starts
+/// together would otherwise reach the receiver in whatever order the hashes
+/// finish. The receiver then sees one gesture as several arrivals and asks once
+/// per wave - the second dialog a three-file send showed.
 pub(super) struct BatchBarrier {
     pub(super) remaining: AtomicUsize,
     pub(super) ready: tokio::sync::Notify,
