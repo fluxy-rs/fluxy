@@ -287,7 +287,11 @@ impl ChatRuntime {
         }
         let text = self.clipboard.read_local_text().ok()?;
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
-        cache.record(token, digest, &text);
+        // Nothing can reuse the value without a counter, and recording it
+        // would copy up to a megabyte every tick for no reader.
+        if token.is_some() {
+            cache.record(token, digest, &text);
+        }
         watcher.poll_known(digest, &text, now, &recent)
     }
 
@@ -1804,6 +1808,33 @@ mod tests {
                     start + Duration::from_secs(30)
                 )
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn an_unchanged_token_still_sends_after_the_debounce() {
+        let (_dir, runtime, _backend) = watching_runtime("typed here");
+        let mut watcher = ClipboardWatcher::new();
+        let mut cache = ClipboardWatchCache::default();
+        let start = Instant::now();
+        // The first tick reads the clipboard and records it under the token.
+        assert!(
+            runtime
+                .clipboard_watch_tick(&mut watcher, &mut cache, Some(1), start)
+                .is_none()
+        );
+        // The second sees the same token and reuses the text instead of
+        // reading it again; the debounce still fires, so the value is sent.
+        assert_eq!(
+            runtime
+                .clipboard_watch_tick(
+                    &mut watcher,
+                    &mut cache,
+                    Some(1),
+                    start + Duration::from_secs(1)
+                )
+                .as_deref(),
+            Some("typed here")
         );
     }
 
