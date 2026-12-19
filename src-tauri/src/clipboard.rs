@@ -944,6 +944,60 @@ pub const CLIPBOARD_POLL_INTERVAL: Duration = Duration::from_millis(300);
 /// half-way.
 pub const CLIPBOARD_DEBOUNCE: Duration = Duration::from_millis(300);
 
+/// A platform counter that changes when the clipboard's content changes.
+///
+/// Windows publishes a sequence number that increments on every write, so a
+/// tick that sees the same number can skip the clipboard read and the hash;
+/// reading a megabyte and hashing it every 300 ms was most of the watcher's
+/// cost. A zero is "unknown" (the clipboard is not open yet), which falls back
+/// to reading. Other platforms have no equivalent here, so they keep reading.
+#[cfg(windows)]
+pub fn clipboard_change_token() -> Option<u64> {
+    // The call has no preconditions and only reports a counter.
+    let sequence =
+        unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() };
+    (sequence != 0).then_some(u64::from(sequence))
+}
+
+#[cfg(not(windows))]
+pub fn clipboard_change_token() -> Option<u64> {
+    None
+}
+
+/// What the last tick read, so an unchanged clipboard is not read again.
+///
+/// The token is recorded with the text rather than before the read: if the
+/// read fails, the old token stays and the next tick tries again instead of
+/// answering with text the clipboard no longer holds.
+#[derive(Debug, Default)]
+pub struct ClipboardWatchCache {
+    token: Option<u64>,
+    seen: Option<([u8; 32], String)>,
+}
+
+impl ClipboardWatchCache {
+    /// The last value, when the platform counter says nothing has changed.
+    pub(crate) fn reusable(&self, token: Option<u64>) -> Option<([u8; 32], &str)> {
+        let current = token?;
+        if self.token != Some(current) {
+            return None;
+        }
+        self.seen
+            .as_ref()
+            .map(|(digest, text)| (*digest, text.as_str()))
+    }
+
+    pub(crate) fn record(&mut self, token: Option<u64>, digest: [u8; 32], text: &str) {
+        self.token = token;
+        self.seen = Some((digest, text.to_string()));
+    }
+
+    pub fn reset(&mut self) {
+        self.token = None;
+        self.seen = None;
+    }
+}
+
 /// The automatic clipboard-send watcher. It owns no state that outlives the
 /// process and never talks to the network: it answers one question per tick -
 /// "should this text be sent now?" - which keeps the loop-prevention rules
@@ -999,6 +1053,24 @@ impl ClipboardWatcher {
             return None;
         }
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
+        self.poll_known(digest, text, now, recent_applied)
+    }
+
+    /// Like poll, for a value whose digest is already known.
+    ///
+    /// The platform counter lets most ticks reuse the last read, and rehashing
+    /// the same text every 300 ms was the cost the token exists to remove.
+    pub fn poll_known(
+        &mut self,
+        digest: [u8; 32],
+        text: &str,
+        now: Instant,
+        recent_applied: &dyn Fn(&[u8; 32]) -> bool,
+    ) -> Option<String> {
+        if text.is_empty() || text.len() > fluxy_net::MAX_CLIPBOARD_BYTES {
+            self.candidate = None;
+            return None;
+        }
         if recent_applied(&digest) {
             // The user just received this text; sending it back would echo.
             self.candidate = None;
@@ -1233,6 +1305,25 @@ mod tests {
                 .poll("fresh", start + CLIPBOARD_DEBOUNCE * 2, &none)
                 .is_some()
         );
+    }
+
+    #[test]
+    fn an_unchanged_token_reuses_the_last_read() {
+        let mut cache = ClipboardWatchCache::default();
+        // Nothing has been read yet, so the first tick has to read.
+        assert!(cache.reusable(Some(7)).is_none());
+
+        cache.record(Some(7), [1; 32], "hello");
+        assert_eq!(cache.reusable(Some(7)), Some(([1; 32], "hello")));
+        // A changed counter forces a read, and so does resetting the cache
+        // when the switch is turned off.
+        assert!(cache.reusable(Some(8)).is_none());
+        cache.reset();
+        assert!(cache.reusable(Some(7)).is_none());
+
+        // Platforms without a counter return None on every tick.
+        cache.record(Some(7), [1; 32], "hello");
+        assert!(cache.reusable(None).is_none());
     }
 
     #[test]
