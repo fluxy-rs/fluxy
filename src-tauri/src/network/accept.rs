@@ -152,27 +152,4 @@ impl NetworkRuntime {
         tokio::time::sleep(Duration::from_millis(150)).await;
         connection.close(0u32.into(), b"pair-finished");
     }
-
-    fn start_incoming_challenge(
-        &self,
-        prompt: &PairingPrompt,
-    ) -> Option<(String, oneshot::Receiver<bool>)> {
-        let challenge_id = Uuid::now_v7().to_string();
-        let (sender, receiver) = oneshot::channel();
-        let pending = PendingPairing {
-            challenge_id: challenge_id.clone(),
-            peer_device_id: prompt.peer_device_id.to_string(),
-            peer_name: prompt.peer_name.clone(),
-            peer_platform: prompt.peer_platform.clone(),
-            direction: "responder".into(),
-            sas: None,
-            expires_at: None,
-            sender: Some(sender),
-        };
-        self.challenges
-            .lock()
-            .ok()?
-            .insert(challenge_id.clone(), pending);
-        Some((challenge_id, receiver))
-    }
 }
