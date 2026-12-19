@@ -246,6 +246,20 @@ impl PeerTable {
                 record.addresses = advertisement.addresses;
                 record.port = advertisement.port;
                 record.interface = advertisement.interface;
+                // Hardware hints are optional: v1 packets and older peers
+                // carry none, so an empty value must not erase what mDNS
+                // already reported. A non-empty one replaces a value that may
+                // predate an OS upgrade, which the first sighting would
+                // otherwise freeze.
+                if !advertisement.manufacturer.is_empty() {
+                    record.manufacturer = advertisement.manufacturer;
+                }
+                if !advertisement.model.is_empty() {
+                    record.model = advertisement.model;
+                }
+                if !advertisement.os_version.is_empty() {
+                    record.os_version = advertisement.os_version;
+                }
                 record.last_seen = now;
                 record.expires_at = now + self.ttl;
                 record.clone()
@@ -905,5 +919,29 @@ mod tests {
         let record = found.expect("peer was not discovered within three seconds");
         assert_eq!(record.name, "first");
         assert_eq!(record.port, 42431);
+    }
+
+    #[test]
+    fn a_known_peer_refreshes_its_hardware_hints() {
+        let id = Uuid::now_v7();
+        let now = Instant::now();
+        let mut table = PeerTable::new(Duration::from_secs(30));
+
+        let mut first = advertisement(id, "192.168.1.10", 42421);
+        first.manufacturer = "LENOVO".into();
+        first.model = "21LF".into();
+        first.os_version = "Windows 11 24H2".into();
+        table.upsert_at(first, now);
+
+        // The next resolution carries an upgrade but no manufacturer or model,
+        // which is what a v1 packet or an older peer looks like.
+        let mut second = advertisement(id, "192.168.1.10", 42421);
+        second.os_version = "Windows 11 25H2".into();
+        let record = table.upsert_at(second, now + Duration::from_secs(1));
+
+        assert_eq!(record.os_version, "Windows 11 25H2");
+        // An empty hint is "unknown", not "erase what mDNS told us".
+        assert_eq!(record.manufacturer, "LENOVO");
+        assert_eq!(record.model, "21LF");
     }
 }
