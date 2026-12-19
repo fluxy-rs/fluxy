@@ -3,6 +3,10 @@
 //! This module deliberately keeps all key material in Rust. The WebView only
 //! receives peer display data, a six-digit SAS, and stable error codes.
 
+mod interface;
+
+use interface::{Binding, Reconcile, choose_binding, interface_options, reconcile};
+
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,11 +19,7 @@ use fluxy_core::{TrustEntry, TrustStore};
 use fluxy_net::default_gateway;
 // The interface table now answers on every platform, so these are not gated
 // the way they were when Android skipped it.
-use fluxy_net::interface::{
-    InterfaceInfo, Selection, SelectionError, SelectionMode, default_route_interface,
-    display_order, enumerate,
-};
-use fluxy_net::interface::{select_auto, select_manual};
+use fluxy_net::interface::{Selection, SelectionMode, default_route_interface, enumerate};
 use fluxy_net::{
     DEFAULT_PEER_TTL, DiscoveryConfig, DiscoveryEvent, FALLBACK_PEER_TTL, FALLBACK_PROBE_INTERVAL,
     FallbackConfig, FallbackDiagnostics, FallbackDiscovery, FallbackEvent, HandshakeError,
@@ -1761,23 +1761,6 @@ impl NetworkRuntime {
 
 /// What the listener binds: the plan's selection plus the facts the UI needs.
 #[derive(Debug, Clone)]
-struct Binding {
-    selection: Selection,
-    mode: SelectionMode,
-    local_addresses: Vec<String>,
-}
-
-impl Binding {
-    fn loopback(&self) -> bool {
-        self.selection.interface.is_loopback()
-    }
-
-    /// The interface name the UI shows. The settings page sends the platform
-    /// identifier from `interface_options` back, never this string.
-    fn interface(&self) -> Option<String> {
-        Some(self.selection.interface.label.clone())
-    }
-}
 
 /// Turn a plugin discovery answer into the runtime's own record. A malformed
 /// fingerprint means the peer cannot be trusted enough to pair with, so it is
@@ -1815,202 +1798,6 @@ fn peer_record(peer: &tauri_plugin_fluxy_mobile::DiscoveredPeer) -> Option<PeerR
     })
 }
 
-/// Pick the local address from the persisted preference. A manual selection that
-/// no longer exists is an error (the plan's 2003), never a silent downgrade.
-///
-/// The interface table answers whenever it exists, on every platform. Android
-/// used to skip it on the belief that SELinux always hides the interfaces; a
-/// car head unit reports wlan0 and eth0, and with the table ignored a manual
-/// pick bound the platform's default address instead - the setting applied,
-/// the IP never moved.
-fn choose_binding(
-    config: &AppConfig,
-    interfaces: &[InterfaceInfo],
-    default_route: Option<&str>,
-    mobile: Option<&tauri_plugin_fluxy_mobile::LocalNetworkInfo>,
-) -> Result<Binding, SelectionError> {
-    if !interfaces.is_empty() {
-        let local_addresses = interfaces
-            .iter()
-            .filter(|interface| !interface.is_loopback())
-            .flat_map(|interface| {
-                interface.addresses.iter().map(|address| {
-                    format!("{} {}", interface.label, address.display(&interface.label))
-                })
-            })
-            .collect::<Vec<_>>();
-        let selection = match config.network.mode {
-            SelectionMode::Manual => select_manual(
-                interfaces,
-                config.network.interface_id.as_deref().unwrap_or_default(),
-                config.network.address.as_deref().unwrap_or_default(),
-                config.dev_allow_loopback,
-            )?,
-            SelectionMode::Auto => {
-                select_auto(interfaces, default_route, config.dev_allow_loopback)?
-            }
-        };
-        return Ok(Binding {
-            selection,
-            mode: config.network.mode,
-            local_addresses,
-        });
-    }
-
-    // No table: some Android builds hide sysfs and proc under SELinux, and the
-    // platform plugin is then the only source. Binding the real address
-    // matters - 0.0.0.0 leaves the socket path-ambiguous, measured out as a
-    // 32 s delay before an inbound QUIC stream and as lost control frames -
-    // and SO_BINDTODEVICE is unavailable there, so the address is the lever.
-    if let SelectionMode::Manual = config.network.mode {
-        // A manual pick cannot be honoured without a table. Saying so beats
-        // binding another address and reporting success.
-        return Err(SelectionError::MissingInterface(
-            config.network.interface_id.clone().unwrap_or_default(),
-        ));
-    }
-    let parsed = mobile
-        .map(|info| {
-            info.addresses
-                .iter()
-                .filter_map(|text| text.parse::<IpAddr>().ok())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    // A private IPv4 is the LAN path; anything else is a last resort.
-    let address = parsed
-        .iter()
-        .copied()
-        .find(|address| matches!(address, IpAddr::V4(v4) if v4.is_private()))
-        .or_else(|| {
-            parsed
-                .iter()
-                .copied()
-                .find(|address| !address.is_loopback())
-        })
-        .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-    let name = mobile
-        .and_then(|info| info.interface.clone())
-        .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| "any".into());
-    tracing::info!(%address, %name, candidates = parsed.len(), "the listener binds the platform address");
-    Ok(Binding {
-        selection: Selection {
-            interface: InterfaceInfo {
-                label: name.clone(),
-                name,
-                description: None,
-                index: 0,
-                kind: fluxy_net::interface::InterfaceKind::Other,
-                up: true,
-                addresses: Vec::new(),
-            },
-            address,
-            source: fluxy_net::interface::SelectionSource::FirstAvailable,
-        },
-        mode: config.network.mode,
-        local_addresses: Vec::new(),
-    })
-}
-
-/// What the two-second interface poll decided.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(target_os = "android", allow(dead_code))]
-enum Reconcile {
-    /// The current address is still the right one.
-    Keep,
-    /// A different address is now the right one.
-    Rebind(Box<Selection>),
-    /// The user's chosen address is gone; report 2003 and wait for it to return.
-    Lost(String),
-}
-
-/// Compare the live interface table with what is bound.
-///
-/// Automatic mode follows the network: a better candidate (or the current one
-/// disappearing) moves the listener. Manual mode never downgrades silently; a
-/// vanished address is reported and the listener stays where the user put it
-/// until it comes back.
-fn reconcile(
-    interfaces: &[InterfaceInfo],
-    default_route: Option<&str>,
-    mode: SelectionMode,
-    current: &Selection,
-    allow_loopback: bool,
-) -> Reconcile {
-    // The Android listener is bound to the wildcard address and never moves;
-    // there is no interface table to reconcile against.
-    #[cfg(target_os = "android")]
-    {
-        let _ = (interfaces, default_route, mode, current, allow_loopback);
-        return Reconcile::Keep;
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        match mode {
-            SelectionMode::Manual => {
-                let present = interfaces.iter().find(|interface| {
-                    interface.name.eq_ignore_ascii_case(&current.interface.name)
-                        && interface.up
-                        && interface.address(current.address).is_some()
-                });
-                match present {
-                    Some(interface) if interface.index == current.interface.index => {
-                        Reconcile::Keep
-                    }
-                    Some(interface) => Reconcile::Rebind(Box::new(Selection {
-                        interface: interface.clone(),
-                        address: current.address,
-                        source: current.source,
-                    })),
-                    None => Reconcile::Lost(format!(
-                        "the chosen address {} on {} is gone",
-                        current.display_address(),
-                        current.interface.label
-                    )),
-                }
-            }
-            SelectionMode::Auto => match select_auto(interfaces, default_route, allow_loopback) {
-                Err(error) => Reconcile::Lost(error.to_string()),
-                Ok(selection)
-                    if selection.address == current.address
-                        && selection.interface.name == current.interface.name
-                        && selection.interface.index == current.interface.index =>
-                {
-                    Reconcile::Keep
-                }
-                Ok(selection) => Reconcile::Rebind(Box::new(selection)),
-            },
-        }
-    }
-}
-/// The interface list the settings page shows, best candidate first.
-fn interface_options(
-    interfaces: &[InterfaceInfo],
-    default_route: Option<&str>,
-    recommended: Option<&str>,
-) -> Vec<InterfaceOptionView> {
-    display_order(interfaces, default_route)
-        .into_iter()
-        .map(|interface| InterfaceOptionView {
-            addresses: interface
-                .addresses
-                .iter()
-                .map(|address| address.display(&interface.label))
-                .collect(),
-            recommended: recommended.is_some_and(|name| name.eq_ignore_ascii_case(&interface.name)),
-            default_route: default_route
-                .is_some_and(|name| name.eq_ignore_ascii_case(&interface.name)),
-            virtual_adapter: interface.is_virtual(),
-            up: interface.up,
-            kind: interface.kind.as_str().into(),
-            index: interface.index,
-            label: interface.label.clone(),
-            name: interface.name.clone(),
-        })
-        .collect()
-}
-
 fn handshake_failure(error: HandshakeError) -> (String, String) {
     let code = match &error {
         HandshakeError::Timeout => "timeout",
@@ -2037,6 +1824,7 @@ fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fluxy_net::interface::InterfaceInfo;
 
     fn interface(
         name: &str,
