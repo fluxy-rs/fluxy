@@ -18,7 +18,9 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::chat::{ChatPeer, ChatRuntime};
-use crate::clipboard::{CLIPBOARD_POLL_INTERVAL, ClipboardWatcher};
+use crate::clipboard::{
+    CLIPBOARD_POLL_INTERVAL, ClipboardWatchCache, ClipboardWatcher, clipboard_change_token,
+};
 use crate::network::NetworkRuntime;
 use crate::notify::Notifier;
 use crate::startup::{StartupBackend, platform_backend};
@@ -386,6 +388,7 @@ impl AppState {
         let chat = self.chat.clone();
         tauri::async_runtime::spawn(async move {
             let mut watcher = ClipboardWatcher::new();
+            let mut cache = ClipboardWatchCache::default();
             let mut watching = false;
             loop {
                 tokio::time::sleep(CLIPBOARD_POLL_INTERVAL).await;
@@ -394,6 +397,7 @@ impl AppState {
                     // from a fresh observation instead of sending stale content.
                     if watching {
                         watcher.reset();
+                        cache.reset();
                         watching = false;
                     }
                     continue;
@@ -402,10 +406,16 @@ impl AppState {
                     // Enabling only syncs what is copied from now on; whatever is
                     // already on the clipboard is recorded, not sent.
                     chat.prime_clipboard_watch(&mut watcher);
+                    cache.reset();
                     watching = true;
                 }
                 let now = Instant::now();
-                let Some(text) = chat.clipboard_watch_tick(&mut watcher, now) else {
+                // The token is the platform's word on whether the clipboard
+                // changed; an unchanged one reuses the last read instead of
+                // hashing a megabyte every 300 ms.
+                let token = clipboard_change_token();
+                let Some(text) = chat.clipboard_watch_tick(&mut watcher, &mut cache, token, now)
+                else {
                     continue;
                 };
                 // Each online trusted device decides for itself; offline devices

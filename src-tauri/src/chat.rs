@@ -24,7 +24,8 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::clipboard::{
-    ClipboardFollowUp, ClipboardState, ClipboardWatcher, SystemClipboard, TextClipboard,
+    ClipboardFollowUp, ClipboardState, ClipboardWatchCache, ClipboardWatcher, SystemClipboard,
+    TextClipboard,
 };
 use crate::contract::{
     AppEvent, ChatConversationView, ChatDirection, ChatEvent, ChatMessageState, ChatMessageView,
@@ -276,12 +277,22 @@ impl ChatRuntime {
     pub fn clipboard_watch_tick(
         &self,
         watcher: &mut ClipboardWatcher,
+        cache: &mut ClipboardWatchCache,
+        token: Option<u64>,
         now: Instant,
     ) -> Option<String> {
+        let recent = |digest: &[u8; 32]| self.clipboard.is_recent_applied(digest);
+        if let Some((digest, text)) = cache.reusable(token) {
+            return watcher.poll_known(digest, text, now, &recent);
+        }
         let text = self.clipboard.read_local_text().ok()?;
-        watcher.poll(&text, now, &|digest| {
-            self.clipboard.is_recent_applied(digest)
-        })
+        let digest = *blake3::hash(text.as_bytes()).as_bytes();
+        // Nothing can reuse the value without a counter, and recording it
+        // would copy up to a megabyte every tick for no reader.
+        if token.is_some() {
+            cache.record(token, digest, &text);
+        }
+        watcher.poll_known(digest, &text, now, &recent)
     }
 
     /// Record what is already on the clipboard when the watcher is switched on,
@@ -1708,20 +1719,39 @@ mod tests {
         // The value is now on the local clipboard, so a watching device would
         // see it - but it was received, so it must stay quiet.
         let mut watcher = ClipboardWatcher::new();
+        let mut cache = ClipboardWatchCache::default();
         let start = Instant::now();
-        assert!(runtime.clipboard_watch_tick(&mut watcher, start).is_none());
         assert!(
             runtime
-                .clipboard_watch_tick(&mut watcher, start + Duration::from_secs(5))
+                .clipboard_watch_tick(&mut watcher, &mut cache, None, start)
+                .is_none()
+        );
+        assert!(
+            runtime
+                .clipboard_watch_tick(
+                    &mut watcher,
+                    &mut cache,
+                    None,
+                    start + Duration::from_secs(5)
+                )
                 .is_none()
         );
 
         // Content the user copied locally is still sent after the debounce.
         backend.set("typed on this device");
-        assert!(runtime.clipboard_watch_tick(&mut watcher, start).is_none());
+        assert!(
+            runtime
+                .clipboard_watch_tick(&mut watcher, &mut cache, None, start)
+                .is_none()
+        );
         assert_eq!(
             runtime
-                .clipboard_watch_tick(&mut watcher, start + Duration::from_secs(1))
+                .clipboard_watch_tick(
+                    &mut watcher,
+                    &mut cache,
+                    None,
+                    start + Duration::from_secs(1)
+                )
                 .as_deref(),
             Some("typed on this device")
         );
@@ -1760,14 +1790,51 @@ mod tests {
     fn enabling_the_watcher_records_but_does_not_send_the_current_clipboard() {
         let (_dir, runtime, _backend) = watching_runtime("a password copied earlier");
         let mut watcher = ClipboardWatcher::new();
+        let mut cache = ClipboardWatchCache::default();
         let start = Instant::now();
         // The shell primes the watcher the first time it sees the switch on.
         runtime.prime_clipboard_watch(&mut watcher);
-        assert!(runtime.clipboard_watch_tick(&mut watcher, start).is_none());
         assert!(
             runtime
-                .clipboard_watch_tick(&mut watcher, start + Duration::from_secs(30))
+                .clipboard_watch_tick(&mut watcher, &mut cache, None, start)
                 .is_none()
+        );
+        assert!(
+            runtime
+                .clipboard_watch_tick(
+                    &mut watcher,
+                    &mut cache,
+                    None,
+                    start + Duration::from_secs(30)
+                )
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn an_unchanged_token_still_sends_after_the_debounce() {
+        let (_dir, runtime, _backend) = watching_runtime("typed here");
+        let mut watcher = ClipboardWatcher::new();
+        let mut cache = ClipboardWatchCache::default();
+        let start = Instant::now();
+        // The first tick reads the clipboard and records it under the token.
+        assert!(
+            runtime
+                .clipboard_watch_tick(&mut watcher, &mut cache, Some(1), start)
+                .is_none()
+        );
+        // The second sees the same token and reuses the text instead of
+        // reading it again; the debounce still fires, so the value is sent.
+        assert_eq!(
+            runtime
+                .clipboard_watch_tick(
+                    &mut watcher,
+                    &mut cache,
+                    Some(1),
+                    start + Duration::from_secs(1)
+                )
+                .as_deref(),
+            Some("typed here")
         );
     }
 
