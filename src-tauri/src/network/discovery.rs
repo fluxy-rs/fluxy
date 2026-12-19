@@ -45,7 +45,11 @@ impl NetworkRuntime {
 
     /// Poll the platform resolver and feed the same nearby table mDNS feeds.
     #[cfg(target_os = "android")]
-    fn spawn_platform_discovery(self: &Arc<Self>, port: u16, shutdown: watch::Receiver<bool>) {
+    pub(super) fn spawn_platform_discovery(
+        self: &Arc<Self>,
+        port: u16,
+        shutdown: watch::Receiver<bool>,
+    ) {
         let runtime = self.clone();
         tauri::async_runtime::spawn(async move {
             let Some(handle) = runtime.mobile.get().cloned() else {
