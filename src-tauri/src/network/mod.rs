@@ -1759,9 +1759,6 @@ impl NetworkRuntime {
     }
 }
 
-/// What the listener binds: the plan's selection plus the facts the UI needs.
-#[derive(Debug, Clone)]
-
 /// Turn a plugin discovery answer into the runtime's own record. A malformed
 /// fingerprint means the peer cannot be trusted enough to pair with, so it is
 /// dropped rather than shown with a broken pin.
