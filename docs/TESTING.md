@@ -1286,9 +1286,9 @@ bun run test:e2e
 The commands are the same everywhere; what differs is where they run. `.github/workflows/ci.yml` runs the matrix on pull requests: the Rust set on Ubuntu,
 macOS, and Windows, the web set on Linux, and the CLI scenario on all three. An
 Android check runs on every pull request that changes code - `cargo check -p fluxy
---target aarch64-linux-android`, with the NDK the runner ships - because only that
-target compiles the `cfg(target_os = "android")` code the desktop matrix never
-sees. A merge
+--target aarch64-linux-android`, with NDK 27, the one the APK job packages against -
+because only that target compiles the `cfg(target_os = "android")` code the
+desktop matrix never sees. A merge
 to main does not repeat it - the tree is the one the pull request just tested - so
 `.github/workflows/warm-cache.yml` runs after a dependency change instead and
 refills the caches the next pull request restores. A `v*` tag runs
