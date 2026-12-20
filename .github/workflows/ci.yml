@@ -284,6 +284,53 @@ jobs:
             "$readelf" -lW "$so" | awk '$1 == "LOAD" && $NF != "0x4000" { exit 1 }'
           done
 
+  # Only the Android target compiles everything under cfg(target_os = "android"),
+  # and the desktop matrix never sees it: two refactors in a row broke that build
+  # with errors every pull-request job reported green. This is a check, not an
+  # APK - target plus NDK, no Gradle - so it can afford to run for every pull
+  # request. The APK job above still exists for the packaging path.
+  android-check:
+    name: Android check
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-check
+          save-if: ${{ github.event_name != 'pull_request' }}
+      # tauri-build embeds the frontend before any cargo command, so the bundle
+      # has to exist here too.
+      - uses: ./.github/actions/bun-install
+      - run: bun run build:vite
+      - name: Find or install the NDK
+        run: |
+          set -e
+          ndk="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          if [ -z "$ndk" ] || [ ! -d "$ndk" ]; then
+            sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+            sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            yes | "$sdkmanager" --licenses >/dev/null
+            "$sdkmanager" --install "ndk;27.0.12077973"
+            ndk="$sdk/ndk/27.0.12077973"
+          fi
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+      - name: Check the Android target
+        run: |
+          set -e
+          bin="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          clang="$bin/aarch64-linux-android24-clang"
+          [ -x "$clang" ] || clang="$bin/aarch64-linux-android21-clang"
+          export CC_aarch64_linux_android="$clang"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$clang"
+          cargo check -p fluxy --target aarch64-linux-android --target-dir target/check-android
+
   # Dependency and advisory policy is a release gate, so it also runs for pull
   # requests: a local run cannot see whether a crate was yanked, because this
   # machine reads the index through rsproxy, and a dependency the release would
