@@ -125,14 +125,17 @@ crates/fluxy-net/src/transfer.rs
   read_transfer_frame / TransferFrame             控制帧与块帧的统一读取
 crates/fluxy-core/src/transfer/chunk.rs
   ChunkHeader::decode_fixed                       只有定长头、不含负载的解析
-src-tauri/src/transfer.rs
+src-tauri/src/transfer/batch.rs
   BatchBarrier / BatchArrival                     整批算完再一起 offer
-  GroupTag（记录的 group 字段）                    一次手势的批次身份
+src-tauri/src/transfer/mod.rs
+  记录的 group 字段                              一次手势的批次身份
   start_transfers / start_folder                  先解析、再按批登记
+  answered / remember_answer                      迟到文件沿用同一答复
+src-tauri/src/transfer/queue.rs
   pump_queue / claim_next_queued_in               整批领取发送任务
   pump_receives / claim_next_queued_receive       按上限开始拉取
-  accept / respond / reject                       确认即入队，等槽位再拉
-  answered / remember_answer                      迟到文件沿用同一答复
+src-tauri/src/transfer/receiver.rs
+  respond / accept / reject                       确认即入队，等槽位再拉
   receive_inner                                   dedup 改写控制会话消息
 ~~~
 

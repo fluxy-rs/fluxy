@@ -579,7 +579,9 @@ sender-side pre-hash, not this pass.
 
 ## Transfer center and negotiation (M2-07)
 
-The application transfer runtime lives in `src-tauri/src/transfer.rs`, the
+The application transfer runtime lives in `src-tauri/src/transfer/` - the
+record model, control and file commands in `mod.rs`, the two tasks in
+`sender.rs`/`receiver.rs`, scheduling and recovery in `queue.rs`/`resume.rs` - the
 transfer negotiation frames in `crates/fluxy-net/src/session.rs`, and the
 transfer center in `src/pages/TransfersPage.tsx`. Focused commands:
 
@@ -615,7 +617,7 @@ with synthetic instants.
 ## Drag and drop, batches, and the transfer cap (M2-08)
 
 The window drop handler lives in `src-tauri/src/lib.rs`, the queue and batch
-runtime in `src-tauri/src/transfer.rs`, and the transfer center in
+runtime in `src-tauri/src/transfer/queue.rs` and `batch.rs`, and the transfer center in
 `src/pages/TransfersPage.tsx`. Focused commands:
 
 ~~~text
