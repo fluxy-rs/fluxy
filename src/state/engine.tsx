@@ -9,6 +9,7 @@ import {
 
 export type { TransferDrop } from "./engine/transfers";
 import { type ChatBuffer, mergeChatBuffers, pruneChatBuffers } from "./chat-buffers";
+import { type ChatStore, applyChatEvent, upsertMessage } from "./engine/chat";
 import {
   createContext,
   createEffect,
@@ -116,7 +117,6 @@ export type PairingNotice =
   | { kind: "failed"; code: string; message: string };
 
 type PairingEventData = Extract<AppEventEnvelope["event"], { category: "pairing" }>["data"];
-type ChatEventData = Extract<AppEventEnvelope["event"], { category: "chat" }>["data"];
 type ClipboardEventData = Extract<AppEventEnvelope["event"], { category: "clipboard" }>["data"];
 /** A navigation request raised by native chrome such as the tray. */
 export type ShellRequest = Extract<AppEventEnvelope["event"], { category: "shell" }>["data"];
@@ -268,6 +268,7 @@ export function EngineProvider(props: ParentProps) {
   const incomingOffers = createMemo(() => pendingOffers(transfers()));
   const incomingOffer = createMemo(() => incomingOffers()[0] ?? null);
   const chatBuffers: ChatBuffer = new Map();
+  const chatStore: ChatStore = { setSnapshot, buffers: chatBuffers };
   let pairingTimer: number | undefined;
 
   let expectedSeq = 0;
@@ -419,118 +420,6 @@ export function EngineProvider(props: ParentProps) {
     }
   }
 
-  function updateConversation(deviceId: string, patch: Partial<ChatConversationView>) {
-    setSnapshot((previous) => {
-      if (!previous) return previous;
-      const conversations = previous.chat.conversations.map((item) =>
-        item.device_id === deviceId ? { ...item, ...patch } : item,
-      );
-      return {
-        ...previous,
-        chat: { ...previous.chat, conversations },
-      };
-    });
-  }
-
-  function upsertMessage(initial: ChatMessageView) {
-    const message = { ...initial, ...chatBuffers.get(initial.message_id) };
-    setSnapshot((previous) => {
-      if (!previous) return previous;
-      chatBuffers.delete(message.message_id);
-      const messages = [...previous.chat.messages];
-      const index = messages.findIndex((item) => item.message_id === message.message_id);
-      if (index >= 0) {
-        const existing = messages[index];
-        const merged = { ...existing, ...message };
-        // A command response can race the delivery event. Never roll a
-        // message that already reached the peer back to "sending".
-        if (
-          message.state === "sending" &&
-          (existing.state === "delivered" || existing.state === "received")
-        ) {
-          merged.state = existing.state;
-          merged.error_code = existing.error_code;
-          merged.error_message = existing.error_message;
-          merged.retryable = existing.retryable;
-        }
-        messages[index] = merged;
-      } else {
-        messages.push(message);
-      }
-      const conversations = previous.chat.conversations.map((item) =>
-        item.device_id === message.device_id
-          ? {
-              ...item,
-              last_message: message.text.slice(0, 96),
-              last_at_ms: Math.max(item.last_at_ms, message.created_at_ms),
-              online: true,
-              session_state: message.direction === "received" ? "connected" : item.session_state,
-            }
-          : item,
-      );
-      return { ...previous, chat: { ...previous.chat, messages, conversations } };
-    });
-  }
-
-  function patchMessage(messageId: string, patch: Partial<ChatMessageView>) {
-    let found = false;
-    setSnapshot((previous) => {
-      if (!previous) return previous;
-      const messages = previous.chat.messages.map((item) => {
-        if (item.message_id !== messageId) return item;
-        found = true;
-        return { ...item, ...patch };
-      });
-      return found ? { ...previous, chat: { ...previous.chat, messages } } : previous;
-    });
-    if (!found) {
-      chatBuffers.set(messageId, { ...chatBuffers.get(messageId), ...patch });
-    }
-  }
-
-  function applyChatEvent(data: ChatEventData) {
-    switch (data.type) {
-      case "connecting":
-        updateConversation(data.device_id, { session_state: "connecting" });
-        break;
-      case "connected":
-        updateConversation(data.device_id, {
-          session_state: "connected",
-          online: true,
-        });
-        break;
-      case "disconnected":
-        updateConversation(data.device_id, { session_state: "idle" });
-        break;
-      case "received":
-        upsertMessage({
-          message_id: data.message_id,
-          device_id: data.device_id,
-          direction: "received",
-          text: data.text,
-          state: "received",
-          created_at_ms: data.received_at_ms,
-          sequence: 0,
-          copy_hint: data.copy_hint,
-          error_code: null,
-          error_message: null,
-          retryable: false,
-        });
-        break;
-      case "delivered":
-        patchMessage(data.message_id, { state: "delivered" });
-        break;
-      case "failed":
-        patchMessage(data.message_id, {
-          state: "failed",
-          error_code: data.code,
-          error_message: data.message,
-          retryable: data.retryable,
-        });
-        break;
-    }
-  }
-
   function upsertClipboardShare(initial: ClipboardShareView) {
     setSnapshot((previous) => {
       if (!previous) return previous;
@@ -659,7 +548,7 @@ export function EngineProvider(props: ParentProps) {
     }
 
     if (envelope.event.category === "chat") {
-      applyChatEvent(envelope.event.data);
+      applyChatEvent(chatStore, envelope.event.data);
       // Chat events carry the complete delta for the transcript. Applying
       // them directly avoids a snapshot round trip for every message and,
       // importantly, avoids an older in-flight snapshot overwriting a newer
@@ -784,13 +673,13 @@ export function EngineProvider(props: ParentProps) {
 
   async function sendChat(deviceId: string, text: string): Promise<ChatMessageView> {
     const message = await sendChatCommand(deviceId, text);
-    upsertMessage(message);
+    upsertMessage(chatStore, message);
     return message;
   }
 
   async function retryChat(deviceId: string, messageId: string): Promise<ChatMessageView> {
     const message = await retryChatCommand(deviceId, messageId);
-    upsertMessage(message);
+    upsertMessage(chatStore, message);
     return message;
   }
 
