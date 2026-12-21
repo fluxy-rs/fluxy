@@ -11,6 +11,8 @@ export type { TransferDrop } from "./engine/transfers";
 import { type ChatBuffer, mergeChatBuffers, pruneChatBuffers } from "./chat-buffers";
 import { type ClipboardStore, applyClipboardEvent, upsertClipboardShare } from "./engine/clipboard";
 import { type ChatStore, applyChatEvent, upsertMessage } from "./engine/chat";
+import { type PairingStore, applyPairingEvent } from "./engine/pairing";
+import type { EngineFailure, PairingChallenge, PairingNotice, ShellRequest } from "./engine/types";
 import {
   createContext,
   createEffect,
@@ -96,30 +98,12 @@ import {
 import { useI18n } from "../i18n";
 import { shellLabels } from "./shell-labels";
 
-export type EngineFailure = {
-  code: string;
-  message: string;
-  detail?: string;
-  retryable?: boolean;
-};
-
-export type PairingChallenge = {
-  challenge_id: string;
-  peer_device_id: string;
-  peer_name: string;
-  peer_platform: string;
-  direction: string;
-  sas: string;
-  expires_at_ms: number;
-};
-
-export type PairingNotice =
-  | { kind: "succeeded"; device_name: string }
-  | { kind: "failed"; code: string; message: string };
-
-type PairingEventData = Extract<AppEventEnvelope["event"], { category: "pairing" }>["data"];
-/** A navigation request raised by native chrome such as the tray. */
-export type ShellRequest = Extract<AppEventEnvelope["event"], { category: "shell" }>["data"];
+export type {
+  EngineFailure,
+  PairingChallenge,
+  PairingNotice,
+  ShellRequest,
+} from "./engine/types";
 
 // Exported so the Vitest mock engine can provide the same contract without
 // starting Tauri. Production components consume it through useEngine().
@@ -275,6 +259,19 @@ export function EngineProvider(props: ParentProps) {
     refresh: () => void refreshInternal(false),
   };
   let pairingTimer: number | undefined;
+  const pairingStore: PairingStore = {
+    pairing,
+    setPairing,
+    setPairingBusy,
+    setPairingError,
+    setPairingNotice,
+    clearTimer: clearPairingTimer,
+    armTimer: (delay, fire) => {
+      pairingTimer = window.setTimeout(fire, delay);
+    },
+    refresh: () => void refreshInternal(false),
+    cancel: (challengeId) => void cancelPairingCommand(challengeId).catch(() => undefined),
+  };
 
   let expectedSeq = 0;
   let currentSnapshotVersion = 0;
@@ -374,57 +371,6 @@ export function EngineProvider(props: ParentProps) {
     }
   }
 
-  function applyPairingEvent(data: PairingEventData) {
-    switch (data.type) {
-      case "sas_ready": {
-        clearPairingTimer();
-        setPairing({
-          challenge_id: data.challenge_id,
-          peer_device_id: data.peer_device_id,
-          peer_name: data.peer_name,
-          peer_platform: data.peer_platform,
-          direction: data.direction,
-          sas: data.sas,
-          expires_at_ms: data.expires_at_ms,
-        });
-        setPairingBusy(false);
-        setPairingError(null);
-        const delay = Math.max(0, data.expires_at_ms - Date.now()) + 100;
-        pairingTimer = window.setTimeout(() => {
-          const current = pairing();
-          if (current?.challenge_id === data.challenge_id) {
-            void cancelPairingCommand(data.challenge_id).catch(() => undefined);
-            setPairing(null);
-            setPairingNotice({ kind: "failed", code: "pairing_expired", message: "" });
-          }
-        }, delay);
-        break;
-      }
-      case "succeeded": {
-        clearPairingTimer();
-        setPairing(null);
-        setPairingBusy(false);
-        setPairingNotice({ kind: "succeeded", device_name: data.device_name });
-        void refreshInternal(false);
-        break;
-      }
-      case "failed": {
-        clearPairingTimer();
-        setPairing(null);
-        setPairingBusy(false);
-        setPairingNotice({ kind: "failed", code: data.code, message: data.message });
-        void refreshInternal(false);
-        break;
-      }
-      case "cancelled": {
-        clearPairingTimer();
-        setPairing(null);
-        setPairingBusy(false);
-        break;
-      }
-    }
-  }
-
   function handleEvent(envelope: AppEventEnvelope) {
     if (disposed || envelope.seq <= expectedSeq) {
       return;
@@ -478,7 +424,7 @@ export function EngineProvider(props: ParentProps) {
     }
 
     if (envelope.event.category === "pairing") {
-      applyPairingEvent(envelope.event.data);
+      applyPairingEvent(pairingStore, envelope.event.data);
     } else if (
       envelope.event.category === "peer" ||
       envelope.event.category === "trust" ||
