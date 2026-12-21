@@ -9,6 +9,7 @@ import {
 
 export type { TransferDrop } from "./engine/transfers";
 import { type ChatBuffer, mergeChatBuffers, pruneChatBuffers } from "./chat-buffers";
+import { type ClipboardStore, applyClipboardEvent, upsertClipboardShare } from "./engine/clipboard";
 import { type ChatStore, applyChatEvent, upsertMessage } from "./engine/chat";
 import {
   createContext,
@@ -117,7 +118,6 @@ export type PairingNotice =
   | { kind: "failed"; code: string; message: string };
 
 type PairingEventData = Extract<AppEventEnvelope["event"], { category: "pairing" }>["data"];
-type ClipboardEventData = Extract<AppEventEnvelope["event"], { category: "clipboard" }>["data"];
 /** A navigation request raised by native chrome such as the tray. */
 export type ShellRequest = Extract<AppEventEnvelope["event"], { category: "shell" }>["data"];
 
@@ -269,6 +269,11 @@ export function EngineProvider(props: ParentProps) {
   const incomingOffer = createMemo(() => incomingOffers()[0] ?? null);
   const chatBuffers: ChatBuffer = new Map();
   const chatStore: ChatStore = { setSnapshot, buffers: chatBuffers };
+  const clipboardStore: ClipboardStore = {
+    setSnapshot,
+    snapshot,
+    refresh: () => void refreshInternal(false),
+  };
   let pairingTimer: number | undefined;
 
   let expectedSeq = 0;
@@ -420,107 +425,6 @@ export function EngineProvider(props: ParentProps) {
     }
   }
 
-  function upsertClipboardShare(initial: ClipboardShareView) {
-    setSnapshot((previous) => {
-      if (!previous) return previous;
-      const shares = [...previous.clipboard.shares];
-      const index = shares.findIndex((item) => item.offer_id === initial.offer_id);
-      if (index >= 0) {
-        const existing = shares[index];
-        const terminal = (state: string) =>
-          state === "applied" || state === "failed" || state === "rejected" || state === "expired";
-        const stale =
-          (terminal(existing.state) && !terminal(initial.state)) ||
-          (initial.state === "offered" && existing.state !== "offered") ||
-          (initial.state === "accepted" &&
-            (existing.state === "sending" || terminal(existing.state)));
-        // Command responses can race the session event that already moved
-        // this share forward. Never roll a newer state backwards.
-        shares[index] = stale
-          ? { ...existing, preview: initial.preview, size_bytes: initial.size_bytes }
-          : { ...existing, ...initial };
-      } else {
-        shares.push(initial);
-      }
-      return { ...previous, clipboard: { ...previous.clipboard, shares } };
-    });
-  }
-
-  function patchClipboardShare(offerId: string, patch: Partial<ClipboardShareView>): boolean {
-    let found = false;
-    setSnapshot((previous) => {
-      if (!previous) return previous;
-      const shares = previous.clipboard.shares.map((item) => {
-        if (item.offer_id !== offerId) return item;
-        found = true;
-        return { ...item, ...patch };
-      });
-      return found ? { ...previous, clipboard: { ...previous.clipboard, shares } } : previous;
-    });
-    return found;
-  }
-
-  function applyClipboardEvent(data: ClipboardEventData) {
-    switch (data.type) {
-      case "offered":
-        upsertClipboardShare({
-          offer_id: data.offer_id,
-          device_id: data.device_id,
-          direction: "sent",
-          state: "offered",
-          preview: data.preview,
-          size_bytes: data.size_bytes,
-          created_at_ms: Date.now(),
-          expires_at_ms: data.expires_at_ms,
-          error_code: null,
-          error_message: null,
-        });
-        break;
-      case "offer_received":
-        upsertClipboardShare({
-          offer_id: data.offer_id,
-          device_id: data.device_id,
-          direction: "received",
-          state: "offered",
-          preview: data.text_preview,
-          size_bytes: data.size_bytes,
-          created_at_ms: Date.now(),
-          expires_at_ms: data.expires_at_ms,
-          error_code: null,
-          error_message: null,
-        });
-        break;
-      case "accepted": {
-        const current = snapshot()?.clipboard.shares.find(
-          (item) => item.offer_id === data.offer_id,
-        );
-        patchClipboardShare(data.offer_id, {
-          state: current?.direction === "sent" ? "sending" : "accepted",
-        });
-        break;
-      }
-      case "applied":
-        if (!patchClipboardShare(data.offer_id, { state: "applied" })) {
-          void refreshInternal(false);
-        }
-        break;
-      case "apply_failed":
-        if (
-          !patchClipboardShare(data.offer_id, {
-            state: "failed",
-            error_code: data.code,
-            error_message: data.message,
-          })
-        ) {
-          void refreshInternal(false);
-        }
-        break;
-      case "rejected":
-        patchClipboardShare(data.offer_id, { state: "rejected" });
-        break;
-    }
-  }
-
   function handleEvent(envelope: AppEventEnvelope) {
     if (disposed || envelope.seq <= expectedSeq) {
       return;
@@ -538,7 +442,7 @@ export function EngineProvider(props: ParentProps) {
     }
 
     if (envelope.event.category === "clipboard") {
-      applyClipboardEvent(envelope.event.data);
+      applyClipboardEvent(clipboardStore, envelope.event.data);
       if (envelope.seq > expectedSeq + 1) {
         void refreshInternal(false);
       }
@@ -685,7 +589,7 @@ export function EngineProvider(props: ParentProps) {
 
   async function shareClipboard(deviceId: string): Promise<ClipboardShareView> {
     const share = await shareClipboardCommand(deviceId);
-    upsertClipboardShare(share);
+    upsertClipboardShare(clipboardStore, share);
     return share;
   }
 
@@ -704,13 +608,13 @@ export function EngineProvider(props: ParentProps) {
 
   async function acceptClipboard(deviceId: string, offerId: string): Promise<ClipboardShareView> {
     const share = await acceptClipboardCommand(deviceId, offerId);
-    upsertClipboardShare(share);
+    upsertClipboardShare(clipboardStore, share);
     return share;
   }
 
   async function rejectClipboard(deviceId: string, offerId: string): Promise<ClipboardShareView> {
     const share = await rejectClipboardCommand(deviceId, offerId);
-    upsertClipboardShare(share);
+    upsertClipboardShare(clipboardStore, share);
     return share;
   }
 
