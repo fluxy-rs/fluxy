@@ -128,7 +128,7 @@ crates/fluxy-core/src/transfer/chunk.rs
 src-tauri/src/transfer/batch.rs
   BatchBarrier / BatchArrival                     整批算完再一起 offer
 src-tauri/src/transfer/mod.rs
-  GroupTag（记录的 group 字段）                    一次手势的批次身份
+  记录的 group 字段                              一次手势的批次身份
   start_transfers / start_folder                  先解析、再按批登记
   answered / remember_answer                      迟到文件沿用同一答复
 src-tauri/src/transfer/queue.rs
