@@ -1,5 +1,13 @@
 import { pendingOffers } from "../lib/offers";
-import { mergeTransferBatch } from "../lib/transfers";
+import {
+  type TransferDrop,
+  type TransferStore,
+  applyTransferEvent,
+  upsertTransfer,
+  upsertTransfers,
+} from "./engine/transfers";
+
+export type { TransferDrop } from "./engine/transfers";
 import { type ChatBuffer, mergeChatBuffers, pruneChatBuffers } from "./chat-buffers";
 import {
   createContext,
@@ -110,18 +118,8 @@ export type PairingNotice =
 type PairingEventData = Extract<AppEventEnvelope["event"], { category: "pairing" }>["data"];
 type ChatEventData = Extract<AppEventEnvelope["event"], { category: "chat" }>["data"];
 type ClipboardEventData = Extract<AppEventEnvelope["event"], { category: "clipboard" }>["data"];
-type TransferEventData = Extract<AppEventEnvelope["event"], { category: "transfer" }>["data"];
 /** A navigation request raised by native chrome such as the tray. */
 export type ShellRequest = Extract<AppEventEnvelope["event"], { category: "shell" }>["data"];
-
-/** A batch of files and folders the OS dropped on the window. */
-export interface TransferDrop {
-  files: RegisteredFileView[];
-  /** Dropped folders, already scanned; each becomes a batch. */
-  folders: RegisteredFolderView[];
-  rejected: string[];
-  skipped: number;
-}
 
 // Exported so the Vitest mock engine can provide the same contract without
 // starting Tauri. Production components consume it through useEngine().
@@ -266,6 +264,7 @@ export function EngineProvider(props: ParentProps) {
   const chatMessages = createMemo(() => snapshot()?.chat.messages ?? []);
   const clipboardShares = createMemo(() => snapshot()?.clipboard.shares ?? []);
   const transfers = createMemo(() => snapshot()?.transfers ?? []);
+  const transferStore: TransferStore = { setSnapshot, transfers, setDragActive, setDrop };
   const incomingOffers = createMemo(() => pendingOffers(transfers()));
   const incomingOffer = createMemo(() => incomingOffers()[0] ?? null);
   const chatBuffers: ChatBuffer = new Map();
@@ -633,181 +632,6 @@ export function EngineProvider(props: ParentProps) {
     }
   }
 
-  function upsertTransfer(next: TransferSummary) {
-    setSnapshot((previous) => {
-      if (!previous) return previous;
-      const transfers = [...previous.transfers];
-      const index = transfers.findIndex((item) => item.transfer_id === next.transfer_id);
-      if (index >= 0) {
-        if (next.updated_at_ms < transfers[index].updated_at_ms) return previous;
-        transfers[index] = { ...transfers[index], ...next };
-      } else {
-        transfers.unshift(next);
-      }
-      return { ...previous, transfers };
-    });
-  }
-
-  /** Apply a command's whole batch with one snapshot replacement. */
-  function upsertTransfers(next: TransferSummary[]) {
-    if (next.length === 0) return;
-    setSnapshot((previous) =>
-      previous
-        ? { ...previous, transfers: mergeTransferBatch(previous.transfers, next) }
-        : previous,
-    );
-  }
-
-  function patchTransfer(transferId: string, patch: Partial<TransferSummary>) {
-    setSnapshot((previous) => {
-      if (!previous) return previous;
-      let found = false;
-      const transfers = previous.transfers.map((item) => {
-        if (item.transfer_id !== transferId) return item;
-        found = true;
-        return { ...item, ...patch };
-      });
-      return found ? { ...previous, transfers } : previous;
-    });
-  }
-
-  function applyTransferEvent(data: TransferEventData) {
-    switch (data.type) {
-      case "offered":
-        upsertTransfer({
-          transfer_id: data.transfer_id,
-          device_id: data.device_id,
-          device_name: data.device_name,
-          direction: "receive",
-          state: "offered",
-          file_name: data.file_name,
-          bytes_total: data.file_size,
-          bytes_done: 0,
-          bytes_per_second: 0,
-          total_files: data.total_files,
-          batch_id: null,
-          batch_root: null,
-          relative_path: null,
-          error_code: null,
-          error_code_number: null,
-          error_message: null,
-          retryable: false,
-          created_at_ms: Date.now(),
-          updated_at_ms: Date.now(),
-        });
-        break;
-      case "queued":
-        upsertTransfer({
-          transfer_id: data.transfer_id,
-          device_id: data.device_id,
-          device_name: data.device_name,
-          direction: data.direction,
-          state: "queued",
-          file_name: data.file_name,
-          bytes_total: data.total_bytes,
-          bytes_done: 0,
-          bytes_per_second: 0,
-          total_files: data.total_files,
-          batch_id: null,
-          batch_root: null,
-          relative_path: null,
-          error_code: null,
-          error_code_number: null,
-          error_message: null,
-          retryable: false,
-          created_at_ms: Date.now(),
-          updated_at_ms: Date.now(),
-        });
-        break;
-      case "drag_hover":
-        setDragActive(data.active);
-        break;
-      case "files_dropped":
-        setDrop({
-          files: data.files,
-          folders: data.folders,
-          rejected: data.rejected,
-          skipped: data.skipped,
-        });
-        break;
-      case "prepared":
-        upsertTransfer({
-          transfer_id: data.transfer_id,
-          device_id: data.device_id,
-          device_name: data.device_name,
-          direction: data.direction,
-          state: "preparing",
-          file_name: data.file_name,
-          bytes_total: data.total_bytes,
-          bytes_done: 0,
-          bytes_per_second: 0,
-          total_files: data.total_files,
-          batch_id: null,
-          batch_root: null,
-          relative_path: null,
-          error_code: null,
-          error_code_number: null,
-          error_message: null,
-          retryable: false,
-          created_at_ms: Date.now(),
-          updated_at_ms: Date.now(),
-        });
-        break;
-      case "progress":
-        patchTransfer(data.transfer_id, {
-          state: "transferring",
-          bytes_done: data.bytes_done,
-          bytes_total: data.bytes_total,
-          bytes_per_second: data.bytes_per_second,
-          updated_at_ms: Date.now(),
-        });
-        break;
-      case "paused":
-        patchTransfer(data.transfer_id, {
-          state: "paused",
-          bytes_per_second: 0,
-          updated_at_ms: Date.now(),
-        });
-        break;
-      case "resumed":
-        patchTransfer(data.transfer_id, {
-          state: "transferring",
-          updated_at_ms: Date.now(),
-        });
-        break;
-      case "completed": {
-        const current = transfers().find((item) => item.transfer_id === data.transfer_id);
-        patchTransfer(data.transfer_id, {
-          state: "completed",
-          bytes_done: current?.bytes_total ?? current?.bytes_done ?? 0,
-          bytes_per_second: 0,
-          updated_at_ms: Date.now(),
-        });
-        break;
-      }
-      case "cancelled":
-        patchTransfer(data.transfer_id, {
-          state: "cancelled",
-          bytes_per_second: 0,
-          updated_at_ms: Date.now(),
-        });
-        break;
-      case "failed":
-        patchTransfer(data.transfer_id, {
-          state: "failed",
-          bytes_per_second: 0,
-          error_code: data.code,
-          error_message: data.message,
-          retryable: data.retryable,
-          updated_at_ms: Date.now(),
-        });
-        break;
-      case "file_access_required":
-        // File access recovery arrives with the file policy milestone (M2-10).
-        break;
-    }
-  }
-
   function handleEvent(envelope: AppEventEnvelope) {
     if (disposed || envelope.seq <= expectedSeq) {
       return;
@@ -849,7 +673,7 @@ export function EngineProvider(props: ParentProps) {
     }
 
     if (envelope.event.category === "transfer") {
-      applyTransferEvent(envelope.event.data);
+      applyTransferEvent(transferStore, envelope.event.data);
       // A transfer event carries the complete delta for one record. Applying
       // it directly avoids a snapshot round trip per throttled progress tick.
       if (envelope.seq > expectedSeq + 1) {
@@ -1013,7 +837,7 @@ export function EngineProvider(props: ParentProps) {
     setTransferError(null);
     try {
       const summary = await startTransferCommand(deviceId, fileId);
-      upsertTransfer(summary);
+      upsertTransfer(transferStore, summary);
       return summary;
     } catch (cause) {
       setTransferError(toFailure(cause));
@@ -1033,7 +857,7 @@ export function EngineProvider(props: ParentProps) {
     setTransferError(null);
     try {
       const summaries = await startFolderCommand(deviceId, folderId);
-      upsertTransfers(summaries);
+      upsertTransfers(transferStore, summaries);
       return summaries;
     } catch (cause) {
       setTransferError(toFailure(cause));
@@ -1045,7 +869,7 @@ export function EngineProvider(props: ParentProps) {
     setTransferError(null);
     try {
       const summaries = await startTransfersCommand(deviceId, fileIds);
-      upsertTransfers(summaries);
+      upsertTransfers(transferStore, summaries);
       return summaries;
     } catch (cause) {
       setTransferError(toFailure(cause));
@@ -1179,7 +1003,7 @@ export function EngineProvider(props: ParentProps) {
     setTransferBusy(transferId);
     try {
       const summary = await respondTransferCommand(transferId, accepted);
-      upsertTransfer(summary);
+      upsertTransfer(transferStore, summary);
       return summary;
     } finally {
       setTransferBusy(null);
@@ -1193,7 +1017,7 @@ export function EngineProvider(props: ParentProps) {
     setTransferBusy(transferId);
     try {
       const summary = await controlTransferCommand(transferId, action);
-      upsertTransfer(summary);
+      upsertTransfer(transferStore, summary);
       return summary;
     } finally {
       setTransferBusy(null);
@@ -1210,7 +1034,7 @@ export function EngineProvider(props: ParentProps) {
 
   async function forwardTransfer(transferId: string, deviceId: string): Promise<TransferSummary[]> {
     const started = await forwardTransferCommand(transferId, deviceId);
-    upsertTransfers(started);
+    upsertTransfers(transferStore, started);
     return started;
   }
 
