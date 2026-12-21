@@ -1,0 +1,47 @@
+import type { ClipboardReceivePolicy, ClipboardShareView } from "../../../bindings";
+import {
+  acceptClipboard as acceptClipboardCommand,
+  rejectClipboard as rejectClipboardCommand,
+  setClipboardPolicy as setClipboardPolicyCommand,
+  shareClipboard as shareClipboardCommand,
+} from "../../../api/engine";
+import { type ClipboardStore, upsertClipboardShare } from "../clipboard";
+
+export interface ClipboardCommandsDeps {
+  store: ClipboardStore;
+  refresh: () => Promise<void>;
+}
+
+export interface ClipboardCommands {
+  shareClipboard: (deviceId: string) => Promise<ClipboardShareView>;
+  acceptClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
+  rejectClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
+  setClipboardPolicy: (deviceId: string, policy: ClipboardReceivePolicy) => Promise<void>;
+}
+
+export function createClipboardCommands({
+  store,
+  refresh,
+}: ClipboardCommandsDeps): ClipboardCommands {
+  return {
+    async shareClipboard(deviceId) {
+      const share = await shareClipboardCommand(deviceId);
+      upsertClipboardShare(store, share);
+      return share;
+    },
+    async acceptClipboard(deviceId, offerId) {
+      const share = await acceptClipboardCommand(deviceId, offerId);
+      upsertClipboardShare(store, share);
+      return share;
+    },
+    async rejectClipboard(deviceId, offerId) {
+      const share = await rejectClipboardCommand(deviceId, offerId);
+      upsertClipboardShare(store, share);
+      return share;
+    },
+    async setClipboardPolicy(deviceId, policy) {
+      await setClipboardPolicyCommand(deviceId, policy);
+      await refresh();
+    },
+  };
+}
