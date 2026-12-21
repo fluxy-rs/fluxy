@@ -1,17 +1,16 @@
 import { pendingOffers } from "../lib/offers";
-import {
-  type TransferDrop,
-  type TransferStore,
-  applyTransferEvent,
-  upsertTransfer,
-  upsertTransfers,
-} from "./engine/transfers";
+import { type TransferDrop, type TransferStore, applyTransferEvent } from "./engine/transfers";
 
 export type { TransferDrop } from "./engine/transfers";
 import { type ChatBuffer, mergeChatBuffers, pruneChatBuffers } from "./chat-buffers";
-import { type ClipboardStore, applyClipboardEvent, upsertClipboardShare } from "./engine/clipboard";
-import { type ChatStore, applyChatEvent, upsertMessage } from "./engine/chat";
+import { type ClipboardStore, applyClipboardEvent } from "./engine/clipboard";
+import { type ChatStore, applyChatEvent } from "./engine/chat";
+import { toFailure } from "./engine/failure";
 import { type PairingStore, applyPairingEvent } from "./engine/pairing";
+import { createChatCommands } from "./engine/commands/chat";
+import { createClipboardCommands } from "./engine/commands/clipboard";
+import { createPairingCommands } from "./engine/commands/pairing";
+import { createTransferCommands } from "./engine/commands/transfers";
 import type { EngineFailure, PairingChallenge, PairingNotice, ShellRequest } from "./engine/types";
 import {
   createContext,
@@ -43,29 +42,15 @@ import type {
   TransferSummary,
 } from "../bindings";
 import {
-  EngineApiError,
-  acceptClipboard as acceptClipboardCommand,
   cancelPairing as cancelPairingCommand,
-  confirmPairing as confirmPairingCommand,
-  controlTransfer as controlTransferCommand,
-  deleteTransferFile as deleteTransferFileCommand,
-  forwardTransfer as forwardTransferCommand,
-  revealTransfer as revealTransferCommand,
   getStateSnapshot,
   isDesktopRuntime,
-  openChat as openChatCommand,
   pickFile as pickFileCommand,
   pickFiles as pickFilesCommand,
   pickFolder as pickFolderCommand,
-  startFolder as startFolderCommand,
   registerFile as registerFileCommand,
-  rejectClipboard as rejectClipboardCommand,
   removeTrust as removeTrustCommand,
-  openReceived as openReceivedCommand,
-  respondTransfer as respondTransferCommand,
   setDeviceName as setDeviceNameCommand,
-  pairManual as pairManualCommand,
-  nearbyPeers as nearbyPeersCommand,
   pickSourceFile as pickSourceFileCommand,
   exportFile as exportFileCommand,
   storageAvailable as storageAvailableCommand,
@@ -80,19 +65,11 @@ import {
   setAutoAccept as setAutoAcceptCommand,
   setAutoClipboard as setAutoClipboardCommand,
   setAutostart as setAutostartCommand,
-  setTransferConcurrency as setTransferConcurrencyCommand,
-  retryChatMessage as retryChatCommand,
   rotateIdentity,
-  sendChatMessage as sendChatCommand,
-  setClipboardPolicy as setClipboardPolicyCommand,
   setDeviceAutoAccept as setDeviceAutoAcceptCommand,
   setShellLabels as setShellLabelsCommand,
-  shareClipboard as shareClipboardCommand,
-  startPairing as startPairingCommand,
-  startTransfer as startTransferCommand,
   appLogTail as appLogTailCommand,
   localNetworkGranted as localNetworkGrantedCommand,
-  startTransfers as startTransfersCommand,
   subscribeEvents,
 } from "../api/engine";
 import { useI18n } from "../i18n";
@@ -211,20 +188,6 @@ export type EngineContextValue = {
 
 export const EngineContext = createContext<EngineContextValue>();
 
-function toFailure(cause: unknown): EngineFailure {
-  if (cause instanceof EngineApiError) {
-    return {
-      code: cause.code,
-      message: cause.message,
-      retryable: cause.retryable,
-    };
-  }
-  if (cause instanceof Error) {
-    return { code: "unknown", message: cause.message };
-  }
-  return { code: "unknown", message: String(cause) };
-}
-
 export function EngineProvider(props: ParentProps) {
   const [snapshot, setSnapshot] = createSignal<AppSnapshot | null>(null);
   const [lastEvent, setLastEvent] = createSignal<AppEventEnvelope | null>(null);
@@ -249,6 +212,11 @@ export function EngineProvider(props: ParentProps) {
   const clipboardShares = createMemo(() => snapshot()?.clipboard.shares ?? []);
   const transfers = createMemo(() => snapshot()?.transfers ?? []);
   const transferStore: TransferStore = { setSnapshot, transfers, setDragActive, setDrop };
+  const transferCommands = createTransferCommands({
+    store: transferStore,
+    setTransferBusy,
+    setTransferError,
+  });
   const incomingOffers = createMemo(() => pendingOffers(transfers()));
   const incomingOffer = createMemo(() => incomingOffers()[0] ?? null);
   const chatBuffers: ChatBuffer = new Map();
@@ -258,6 +226,11 @@ export function EngineProvider(props: ParentProps) {
     snapshot,
     refresh: () => void refreshInternal(false),
   };
+  const chatCommands = createChatCommands(chatStore);
+  const clipboardCommands = createClipboardCommands({
+    store: clipboardStore,
+    refresh: () => refreshInternal(false),
+  });
   let pairingTimer: number | undefined;
   const pairingStore: PairingStore = {
     pairing,
@@ -272,6 +245,7 @@ export function EngineProvider(props: ParentProps) {
     refresh: () => void refreshInternal(false),
     cancel: (challengeId) => void cancelPairingCommand(challengeId).catch(() => undefined),
   };
+  const pairingCommands = createPairingCommands(pairingStore);
 
   let expectedSeq = 0;
   let currentSnapshotVersion = 0;
@@ -469,99 +443,14 @@ export function EngineProvider(props: ParentProps) {
     return status;
   }
 
-  async function pairStart(deviceId: string): Promise<void> {
-    setPairingError(null);
-    setPairingNotice(null);
-    setPairingBusy(true);
-    try {
-      await startPairingCommand(deviceId);
-    } catch (cause) {
-      setPairingError(toFailure(cause));
-    } finally {
-      // The SAS arrives as an event. Until it does, both buttons used to stay
-      // disabled, so a peer that went quiet left a dialog nothing could close.
-      setPairingBusy(false);
-    }
-  }
-
-  async function pairConfirm(): Promise<void> {
-    const current = pairing();
-    if (!current) return;
-    setPairingBusy(true);
-    setPairingError(null);
-    try {
-      await confirmPairingCommand(current.challenge_id, true);
-    } catch (cause) {
-      setPairingError(toFailure(cause));
-    } finally {
-      setPairingBusy(false);
-    }
-  }
-
-  async function pairCancel(): Promise<void> {
-    const current = pairing();
-    clearPairingTimer();
-    setPairing(null);
-    setPairingBusy(false);
-    setPairingError(null);
-    if (!current) return;
-    try {
-      await cancelPairingCommand(current.challenge_id);
-    } catch (cause) {
-      setPairingError(toFailure(cause));
-    }
-  }
-
   async function removeTrust(deviceId: string): Promise<void> {
     await removeTrustCommand(deviceId);
-    await refreshInternal(false);
-  }
-
-  async function openChat(deviceId: string): Promise<void> {
-    await openChatCommand(deviceId);
-  }
-
-  async function sendChat(deviceId: string, text: string): Promise<ChatMessageView> {
-    const message = await sendChatCommand(deviceId, text);
-    upsertMessage(chatStore, message);
-    return message;
-  }
-
-  async function retryChat(deviceId: string, messageId: string): Promise<ChatMessageView> {
-    const message = await retryChatCommand(deviceId, messageId);
-    upsertMessage(chatStore, message);
-    return message;
-  }
-
-  async function shareClipboard(deviceId: string): Promise<ClipboardShareView> {
-    const share = await shareClipboardCommand(deviceId);
-    upsertClipboardShare(clipboardStore, share);
-    return share;
-  }
-
-  async function setClipboardPolicy(
-    deviceId: string,
-    policy: ClipboardReceivePolicy,
-  ): Promise<void> {
-    await setClipboardPolicyCommand(deviceId, policy);
     await refreshInternal(false);
   }
 
   async function setDeviceAutoAccept(deviceId: string, policy: DeviceAutoAccept): Promise<void> {
     await setDeviceAutoAcceptCommand(deviceId, policy);
     await refreshInternal(false);
-  }
-
-  async function acceptClipboard(deviceId: string, offerId: string): Promise<ClipboardShareView> {
-    const share = await acceptClipboardCommand(deviceId, offerId);
-    upsertClipboardShare(clipboardStore, share);
-    return share;
-  }
-
-  async function rejectClipboard(deviceId: string, offerId: string): Promise<ClipboardShareView> {
-    const share = await rejectClipboardCommand(deviceId, offerId);
-    upsertClipboardShare(clipboardStore, share);
-    return share;
   }
 
   async function pickFile(title: string | null): Promise<RegisteredFileView | null> {
@@ -572,18 +461,6 @@ export function EngineProvider(props: ParentProps) {
     return registerFileCommand(path);
   }
 
-  async function startTransfer(deviceId: string, fileId: string): Promise<TransferSummary> {
-    setTransferError(null);
-    try {
-      const summary = await startTransferCommand(deviceId, fileId);
-      upsertTransfer(transferStore, summary);
-      return summary;
-    } catch (cause) {
-      setTransferError(toFailure(cause));
-      throw cause;
-    }
-  }
-
   async function pickFiles(title: string | null): Promise<RegisteredFileView[]> {
     return pickFilesCommand(title);
   }
@@ -592,58 +469,10 @@ export function EngineProvider(props: ParentProps) {
     return pickFolderCommand(title);
   }
 
-  async function startFolder(deviceId: string, folderId: string): Promise<TransferSummary[]> {
-    setTransferError(null);
-    try {
-      const summaries = await startFolderCommand(deviceId, folderId);
-      upsertTransfers(transferStore, summaries);
-      return summaries;
-    } catch (cause) {
-      setTransferError(toFailure(cause));
-      throw cause;
-    }
-  }
-
-  async function startTransfers(deviceId: string, fileIds: string[]): Promise<TransferSummary[]> {
-    setTransferError(null);
-    try {
-      const summaries = await startTransfersCommand(deviceId, fileIds);
-      upsertTransfers(transferStore, summaries);
-      return summaries;
-    } catch (cause) {
-      setTransferError(toFailure(cause));
-      throw cause;
-    }
-  }
-
-  async function setTransferConcurrency(limit: number): Promise<SettingsSnapshot> {
-    const settings = await setTransferConcurrencyCommand(limit);
-    setSnapshot((previous) => (previous ? { ...previous, settings } : previous));
-    return settings;
-  }
-
   async function setDeviceName(name: string): Promise<SettingsSnapshot> {
     const settings = await setDeviceNameCommand(name);
     setSnapshot((previous) => (previous ? { ...previous, settings } : previous));
     return settings;
-  }
-
-  async function nearbyPeers(): Promise<NearbyPeerView[]> {
-    return nearbyPeersCommand();
-  }
-
-  async function pairManual(address: string, fingerprint: string): Promise<PairingChallenge> {
-    const view = await pairManualCommand(address, fingerprint);
-    // The typed view carries the challenge; the SAS arrives with the event.
-    return {
-      challenge_id: view.challenge_id,
-      peer_device_id: view.peer_device_id,
-      peer_name: view.peer_name,
-      peer_platform: "",
-      direction: view.direction,
-      sas: "",
-      expires_at_ms: 0,
-    };
   }
 
   async function setChromeColor(color: string): Promise<void> {
@@ -729,58 +558,6 @@ export function EngineProvider(props: ParentProps) {
     return view;
   }
 
-  function clearDrop() {
-    setDrop(null);
-  }
-
-  /// Hand a completed receive to the OS so its default application opens it.
-  async function openReceivedTransfer(transferId: string): Promise<void> {
-    await openReceivedCommand(transferId);
-  }
-
-  async function respondTransfer(transferId: string, accepted: boolean): Promise<TransferSummary> {
-    setTransferBusy(transferId);
-    try {
-      const summary = await respondTransferCommand(transferId, accepted);
-      upsertTransfer(transferStore, summary);
-      return summary;
-    } finally {
-      setTransferBusy(null);
-    }
-  }
-
-  async function controlTransfer(
-    transferId: string,
-    action: TransferAction,
-  ): Promise<TransferSummary> {
-    setTransferBusy(transferId);
-    try {
-      const summary = await controlTransferCommand(transferId, action);
-      upsertTransfer(transferStore, summary);
-      return summary;
-    } finally {
-      setTransferBusy(null);
-    }
-  }
-
-  async function revealTransfer(transferId: string): Promise<void> {
-    await revealTransferCommand(transferId);
-  }
-
-  async function deleteTransferFile(transferId: string): Promise<void> {
-    await deleteTransferFileCommand(transferId);
-  }
-
-  async function forwardTransfer(transferId: string, deviceId: string): Promise<TransferSummary[]> {
-    const started = await forwardTransferCommand(transferId, deviceId);
-    upsertTransfers(transferStore, started);
-    return started;
-  }
-
-  function clearTransferError() {
-    setTransferError(null);
-  }
-
   function clearPairingNotice() {
     setPairingNotice(null);
   }
@@ -830,31 +607,19 @@ export function EngineProvider(props: ParentProps) {
         drop,
         refresh: () => refreshInternal(false),
         rotate,
-        pairStart,
-        pairConfirm,
-        pairCancel,
+        ...pairingCommands,
         removeTrust,
-        openChat,
-        sendChat,
-        retryChat,
-        shareClipboard,
-        setClipboardPolicy,
+        ...chatCommands,
+        ...clipboardCommands,
         setDeviceAutoAccept,
-        acceptClipboard,
-        rejectClipboard,
         pickFile,
         registerFile,
-        startTransfer,
         pickFiles,
         pickFolder,
-        startFolder,
         appLogTail,
         localNetworkGranted,
-        startTransfers,
-        setTransferConcurrency,
         setDeviceName,
-        pairManual,
-        nearbyPeers,
+
         pickSourceFile,
         exportFile,
         storageAvailable,
@@ -869,14 +634,7 @@ export function EngineProvider(props: ParentProps) {
         setAutoClipboard,
         setAutostart,
         setNetworkSelection,
-        clearDrop,
-        openReceivedTransfer,
-        respondTransfer,
-        controlTransfer,
-        revealTransfer,
-        deleteTransferFile,
-        forwardTransfer,
-        clearTransferError,
+        ...transferCommands,
         clearPairingNotice,
       }}
     >
