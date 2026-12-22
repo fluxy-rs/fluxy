@@ -43,7 +43,7 @@ impl TransferRuntime {
             && path.starts_with("/storage/emulated")
             && !path.starts_with("/storage/emulated/0/Android/")
         {
-            tracing::info!(path = %path.display(), "received file landed in the public folder");
+            tracing::debug!(path = %path.display(), "received file landed in the public folder");
             return;
         }
         let Some(app) = self.app.lock().ok().and_then(|slot| slot.clone()) else {
@@ -69,7 +69,7 @@ impl TransferRuntime {
                 .await
             {
                 Ok(uri) => {
-                    tracing::info!(%name, %uri, "received file exported to the public downloads");
+                    tracing::debug!(%name, %uri, "received file exported to the public downloads");
                     runtime.record_export(transfer_id, &name, &uri);
                     if let Err(error) = std::fs::remove_file(&path) {
                         tracing::warn!(%error, %name, "the sandbox copy could not be removed");

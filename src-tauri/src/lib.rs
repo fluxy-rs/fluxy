@@ -400,7 +400,7 @@ fn use_android_receive_dir(app: &tauri::App) {
         let directory = std::path::PathBuf::from(contents.trim());
         if !directory.as_os_str().is_empty() {
             state.transfer.set_receive_root(directory);
-            tracing::info!(path = %contents.trim(), "android receive directory set");
+            tracing::debug!(path = %contents.trim(), "android receive directory set");
         }
     }
     // The destination the user picked, written by the plugin on every launch.

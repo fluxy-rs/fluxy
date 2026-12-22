@@ -505,7 +505,7 @@ pub async fn send_file(
     control: Option<&TransferControl>,
 ) -> Result<u64, TransferError> {
     let path = connection.stats().path;
-    tracing::info!(
+    tracing::debug!(
         rtt_ms = path.rtt.as_millis() as u64,
         cwnd = path.cwnd,
         lost_packets = path.lost_packets,
@@ -783,7 +783,7 @@ pub fn prepare_sink(
             // and fails with NotFound; the checkpoint's own id is the one that
             // owns the bytes already on disk.
             let owner = plan.checkpoint.transfer_id;
-            tracing::info!(
+            tracing::debug!(
                 %transfer_id,
                 owner = %owner,
                 file = %file_name,
@@ -835,7 +835,7 @@ pub async fn receive_file_resumable(
         .unwrap_or_else(|| "received.bin".into());
     let stored = resume.and_then(|resume| resume.checkpoint.clone());
     // The last unknown in the resume chain: what actually arrives here.
-    tracing::info!(
+    tracing::debug!(
         %transfer_id,
         present = stored.is_some(),
         blocks_done = stored.as_ref().map(|checkpoint| checkpoint.blocks_done()),
@@ -847,7 +847,7 @@ pub async fn receive_file_resumable(
     let mut checkpoint = match stored {
         Some(checkpoint) if checkpoint.matches_manifest(&manifest) => {
             // The whole point of a checkpoint: say how much is being kept.
-            tracing::info!(
+            tracing::debug!(
                 %transfer_id,
                 blocks_done = checkpoint.blocks_done(),
                 "resuming from a stored checkpoint"
@@ -868,7 +868,7 @@ pub async fn receive_file_resumable(
             )
         }
         None => {
-            tracing::info!(
+            tracing::debug!(
                 %transfer_id,
                 "no stored checkpoint for this transfer; starting from zero"
             );
@@ -904,7 +904,7 @@ pub async fn receive_file_resumable(
     if let Some(resume) = resume {
         // Which of the two is None decides whether a restart can rebuild this
         // transfer, so record both instead of inferring it afterwards.
-        tracing::info!(
+        tracing::debug!(
             resume_device = ?resume.device_id,
             checkpoint_before = ?checkpoint.device_id,
             "saving a checkpoint"
@@ -912,7 +912,7 @@ pub async fn receive_file_resumable(
         if let Some(device_id) = resume.device_id {
             checkpoint.device_id = Some(device_id);
         }
-        tracing::info!(checkpoint_after = ?checkpoint.device_id, "checkpoint device resolved");
+        tracing::debug!(checkpoint_after = ?checkpoint.device_id, "checkpoint device resolved");
         resume.store.save(&manifest, &checkpoint)?;
     }
 
@@ -1270,7 +1270,7 @@ async fn pull_file(
     }
     .await;
     if let Err(error) = &outcome {
-        tracing::info!(
+        tracing::debug!(
             %transfer_id,
             code = error.code().as_str(),
             "receiver: reporting the failure on the transfer stream"

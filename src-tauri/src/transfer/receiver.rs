@@ -751,7 +751,7 @@ impl TransferRuntime {
                 &receive_manager
             }
         };
-        tracing::info!(
+        tracing::debug!(
             transfer_id = %record.transfer_id,
             plan = plan.is_some(),
             "receiver: preparing the sink"
@@ -763,11 +763,11 @@ impl TransferRuntime {
             &manifest,
             plan.as_ref(),
         )?;
-        tracing::info!(transfer_id = %record.transfer_id, "receiver: sink ready");
+        tracing::debug!(transfer_id = %record.transfer_id, "receiver: sink ready");
         let identity = self
             .identity()
             .map_err(|error| TransferError::Control(error.message))?;
-        tracing::info!(
+        tracing::debug!(
             transfer_id = %record.transfer_id,
             device_id = %record.device_id,
             "receiver resume for device"

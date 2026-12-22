@@ -414,7 +414,8 @@ impl ManifestCache {
                 // behind, and it must behave like a miss. Propagating it made
                 // every later send of that file fail with an internal error,
                 // where re-hashing is both correct and the obvious answer.
-                tracing::warn!(
+                // Routine after a crash, and the path is the user's: debug.
+                tracing::debug!(
                     path = %path.display(),
                     %error,
                     "ignoring an unreadable manifest cache entry"

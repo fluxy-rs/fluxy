@@ -111,7 +111,7 @@ impl TransferRuntime {
                 tracing::warn!(%error, "sending the transfer offer failed");
                 SendFailure::Transfer(TransferError::Control(error.to_string()))
             })?;
-        tracing::info!(file = %record.file_name, "offer sent; waiting for the peer decision");
+        tracing::debug!(file = %record.file_name, "offer sent; waiting for the peer decision");
         if self.wait_for_decision(record).await? {
             tracing::info!(file = %record.file_name, "the receiver already has this content; nothing to send");
             return Ok(());
