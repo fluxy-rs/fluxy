@@ -188,7 +188,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(root) => AppPaths::from_root(root),
         None => AppPaths::resolve()?,
     };
-    fluxy_app::logging::init(&paths.log_dir)?;
+    // The CLI has no settings page; the environment filter is its only switch.
+    fluxy_app::logging::init(&paths.log_dir, false)?;
     match cli.command {
         Command::Id => {
             let engine = Engine::load(paths)?;

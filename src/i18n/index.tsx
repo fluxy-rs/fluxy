@@ -472,6 +472,8 @@ const zh: Messages = {
   "settings.receivingTitle": "接收",
   "settings.receivingBody": "别人发来文件时的行为。",
   "settings.notificationsBody": "消息、剪贴板和传输事件是否弹出系统通知。",
+  "settings.debugLoggingBody":
+    "以 debug 级别写入每个传输步骤与平台决策，供排查问题时使用；开启后日志增长更快。",
   "settings.autostartBody":
     "关闭窗口后 Fluxy 仍在托盘中运行并继续接收；开机启动会在登录时以隐藏窗口方式启动。",
   "settings.autostartToggle": "开机启动",
@@ -517,6 +519,7 @@ const zh: Messages = {
   "help.troubleHotspot": "手机热点下无法发现",
   "help.troubleHotspotBody": "热点常屏蔽组播；Fluxy 会用网关探测兜底，若仍失败请手动填写对方地址。",
   "settings.notificationsToggle": "桌面通知",
+  "settings.debugLoggingToggle": "诊断日志",
   "settings.identityTitle": "本机身份",
   "settings.identityBody": "这组标识用于局域网内的加密握手。",
   "settings.nameLabel": "设备名",
@@ -1100,6 +1103,8 @@ const en: Messages = {
   "settings.receivingBody": "How incoming files are handled.",
   "settings.notificationsBody":
     "Whether chat, clipboard, and transfer events raise a system notification.",
+  "settings.debugLoggingBody":
+    "Write the per-transfer steps and platform decisions at debug level. Useful when reporting a problem; the log grows faster while it is on.",
   "settings.autostartBody":
     "Fluxy keeps running in the tray after the window closes and keeps receiving; starting at login launches it hidden in the tray.",
   "settings.autostartToggle": "Start at login",
@@ -1151,6 +1156,7 @@ const en: Messages = {
   "help.troubleHotspotBody":
     "Hotspots often block multicast; Fluxy falls back to gateway probes, and manual addressing remains available.",
   "settings.notificationsToggle": "Desktop notifications",
+  "settings.debugLoggingToggle": "Debug logging",
   "settings.identityTitle": "Device identity",
   "settings.identityBody": "This identity is used for the encrypted local handshake.",
   "settings.nameLabel": "Device name",

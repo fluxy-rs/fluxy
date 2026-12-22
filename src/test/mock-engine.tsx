@@ -82,6 +82,7 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
       makeSettings({ auto_accept_transfers: enabled }),
     ),
     setNotifications: vi.fn(async (): Promise<SettingsSnapshot> => makeSettings()),
+    setDebugLogging: vi.fn(async (): Promise<SettingsSnapshot> => makeSettings()),
     nearbyPeers: vi.fn(async () => []),
     pairManual: vi.fn(
       async (address: string): Promise<PairingChallenge> => ({

@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::writer::MakeWriterExt;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+use tracing_subscriber::{Registry, reload};
 
 use crate::Error;
 
@@ -27,14 +30,23 @@ static GUARD: std::sync::OnceLock<tracing_appender::non_blocking::WorkerGuard> =
 /// Where the file appender writes; set once at startup.
 static LOG_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-pub fn init(log_dir: &Path) -> Result<(), Error> {
+/// The filter layer's handle, so the settings switch can change the level
+/// without restarting the process.
+static FILTER: std::sync::OnceLock<reload::Handle<EnvFilter, Registry>> =
+    std::sync::OnceLock::new();
+
+pub fn init(log_dir: &Path, debug: bool) -> Result<(), Error> {
     let _ = LOG_DIR.set(log_dir.to_path_buf());
     // FLUXY_LOG first: RUST_LOG is the convention, but a packaged app is
     // started from Explorer or a phone launcher, where neither is set. This
     // gives support a way to ask for debug output without a rebuild.
+    // Without either, the persisted settings switch decides; a reload through
+    // set_debug overrides whatever the environment asked for.
     let filter = EnvFilter::try_from_env("FLUXY_LOG")
         .or_else(|_| EnvFilter::try_from_default_env())
-        .unwrap_or_else(|_| EnvFilter::new("info"));
+        .unwrap_or_else(|_| EnvFilter::new(if debug { "debug" } else { "info" }));
+    let (filter, handle) = reload::Layer::new(filter);
+    let _ = FILTER.set(handle);
 
     // Always mirror to stderr (that is what `tauri dev` and logcat show), and
     // additionally keep a daily file so a release build - where nothing is
@@ -61,13 +73,18 @@ pub fn init(log_dir: &Path) -> Result<(), Error> {
 
     // The same writer feeds stderr and the file, so ANSI colour has to go:
     // escape codes are noise in logcat and unreadable in the settings panel.
-    let builder = tracing_subscriber::fmt()
-        .with_env_filter(filter)
+    let fmt = tracing_subscriber::fmt::layer()
         .with_target(false)
         .with_ansi(false);
     let _ = match file {
-        Some(file) => builder.with_writer(std::io::stderr.and(file)).try_init(),
-        None => builder.with_writer(std::io::stderr).try_init(),
+        Some(file) => tracing_subscriber::registry()
+            .with(filter)
+            .with(fmt.with_writer(std::io::stderr.and(file)))
+            .try_init(),
+        None => tracing_subscriber::registry()
+            .with(filter)
+            .with(fmt.with_writer(std::io::stderr))
+            .try_init(),
     };
 
     tracing::info!(
@@ -76,6 +93,20 @@ pub fn init(log_dir: &Path) -> Result<(), Error> {
         "fluxy starting"
     );
     Ok(())
+}
+
+/// Switch between the info and debug levels at runtime.
+///
+/// The environment filter still decides the *initial* level; this is the
+/// settings toggle taking over afterwards, which is the only way to get debug
+/// output on Android, where no environment variable can be set.
+pub fn set_debug(enabled: bool) -> Result<(), std::io::Error> {
+    let handle = FILTER
+        .get()
+        .ok_or_else(|| std::io::Error::other("the logger is not initialised"))?;
+    handle
+        .reload(EnvFilter::new(if enabled { "debug" } else { "info" }))
+        .map_err(|error| std::io::Error::other(error.to_string()))
 }
 
 /// Newest log file in `log_dir`, if any.

@@ -10,6 +10,7 @@ import { type PairingStore, applyPairingEvent } from "./engine/pairing";
 import { createChatCommands } from "./engine/commands/chat";
 import { createClipboardCommands } from "./engine/commands/clipboard";
 import { createPairingCommands } from "./engine/commands/pairing";
+import { createSettingsCommands } from "./engine/commands/settings";
 import { createTransferCommands } from "./engine/commands/transfers";
 import type { EngineFailure, PairingChallenge, PairingNotice, ShellRequest } from "./engine/types";
 import {
@@ -61,7 +62,6 @@ import {
   setReceiveDir as setReceiveDirCommand,
   pickReceiveDir as pickReceiveDirCommand,
   setNetworkSelection as setNetworkSelectionCommand,
-  setNotifications as setNotificationsCommand,
   setAutoAccept as setAutoAcceptCommand,
   setAutoClipboard as setAutoClipboardCommand,
   setAutostart as setAutostartCommand,
@@ -164,6 +164,7 @@ export type EngineContextValue = {
   setReceiveDir: (directory: string | null) => Promise<SettingsSnapshot>;
   pickReceiveDir: (title: string | null) => Promise<string | null>;
   setNotifications: (enabled: boolean) => Promise<SettingsSnapshot>;
+  setDebugLogging: (enabled: boolean) => Promise<SettingsSnapshot>;
   setAutoAccept: (enabled: boolean) => Promise<SettingsSnapshot>;
   setAutoClipboard: (enabled: boolean) => Promise<SettingsSnapshot>;
   setAutostart: (enabled: boolean) => Promise<SettingsSnapshot>;
@@ -212,6 +213,7 @@ export function EngineProvider(props: ParentProps) {
   const clipboardShares = createMemo(() => snapshot()?.clipboard.shares ?? []);
   const transfers = createMemo(() => snapshot()?.transfers ?? []);
   const transferStore: TransferStore = { setSnapshot, transfers, setDragActive, setDrop };
+  const settingsCommands = createSettingsCommands({ setSnapshot });
   const transferCommands = createTransferCommands({
     store: transferStore,
     setTransferBusy,
@@ -527,12 +529,6 @@ export function EngineProvider(props: ParentProps) {
     return settings;
   }
 
-  async function setNotifications(enabled: boolean): Promise<SettingsSnapshot> {
-    const settings = await setNotificationsCommand(enabled);
-    setSnapshot((previous) => (previous ? { ...previous, settings } : previous));
-    return settings;
-  }
-
   async function setAutoClipboard(enabled: boolean): Promise<SettingsSnapshot> {
     const settings = await setAutoClipboardCommand(enabled);
     setSnapshot((previous) => (previous ? { ...previous, settings } : previous));
@@ -629,7 +625,7 @@ export function EngineProvider(props: ParentProps) {
         setChromeColor,
         setReceiveDir,
         pickReceiveDir,
-        setNotifications,
+        ...settingsCommands,
         setAutoAccept,
         setAutoClipboard,
         setAutostart,

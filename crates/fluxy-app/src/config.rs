@@ -90,6 +90,11 @@ pub struct AppConfig {
     /// Defaulted so a config written by an earlier version still loads.
     #[serde(default = "default_notifications")]
     pub notifications: bool,
+    /// Write debug-level logs: the per-transfer steps and platform decisions
+    /// that support asks for when something misbehaves. Off by default, because
+    /// those lines are written on every transfer and every watcher tick.
+    #[serde(default)]
+    pub debug_logging: bool,
     /// Register the app as a login item. Off by default; the settings page and
     /// the tray both own the switch.
     #[serde(default = "default_autostart")]
@@ -175,6 +180,7 @@ impl Default for AppConfig {
             max_active_transfers: DEFAULT_ACTIVE_TRANSFERS,
             auto_accept_transfers: false,
             notifications: true,
+            debug_logging: false,
             autostart: false,
             network: NetworkPreference::default(),
             receive_dir: None,
@@ -295,6 +301,16 @@ mod tests {
         assert!(!config.dev_allow_loopback);
         assert_eq!(config.max_active_transfers, DEFAULT_ACTIVE_TRANSFERS);
         assert!(config.notifications);
+        assert!(!config.debug_logging);
+    }
+
+    /// A settings file written before the switch existed still loads, off.
+    #[test]
+    fn a_config_without_debug_logging_still_loads() {
+        let mut value = serde_json::to_value(AppConfig::default()).unwrap();
+        value.as_object_mut().unwrap().remove("debug_logging");
+        let loaded: AppConfig = serde_json::from_value(value).unwrap();
+        assert!(!loaded.debug_logging);
     }
 
     #[test]

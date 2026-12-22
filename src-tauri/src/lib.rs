@@ -10,7 +10,7 @@ pub mod update;
 
 use std::time::Duration;
 
-use fluxy_app::{AppPaths, Engine};
+use fluxy_app::{AppConfig, AppPaths, Engine};
 use tauri::Manager;
 #[cfg(desktop)]
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -96,7 +96,10 @@ pub fn run() {
             // the activity. Both are available here, and no command can arrive
             // before this hook finishes.
             let paths = resolve_paths(app).map_err(std::io::Error::other)?;
-            fluxy_app::logging::init(&paths.log_dir)
+            // The level comes from the settings file, so a release build can be
+            // switched to debug without a restart or an environment variable.
+            let config = AppConfig::load_or_default(&paths.config_file).unwrap_or_default();
+            fluxy_app::logging::init(&paths.log_dir, config.debug_logging)
                 .map_err(|error| std::io::Error::other(format!("initialize logging: {error}")))?;
             #[cfg(target_os = "android")]
             let identity_file = paths.identity_file.clone();

@@ -33,11 +33,12 @@ export function GeneralSettings() {
   const [saving, setSaving] = createSignal<string | null>(null);
 
   /** One switch at a time: the engine persists each one separately. */
-  async function toggle(key: "notifications" | "autostart") {
+  async function toggle(key: "notifications" | "autostart" | "debugLogging") {
     if (saving()) return;
     setSaving(key);
     try {
       if (key === "notifications") await engine.setNotifications(!settings().notifications);
+      else if (key === "debugLogging") await engine.setDebugLogging(!settings().debug_logging);
       else await engine.setAutostart(!settings().autostart);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : String(cause));
@@ -98,6 +99,14 @@ export function GeneralSettings() {
             aria-label={t("settings.autostartToggle")}
             disabled={saving() === "autostart"}
             onCheckedChange={() => void toggle("autostart")}
+          />
+        </Row>
+        <Row label={t("settings.debugLoggingToggle")} description={t("settings.debugLoggingBody")}>
+          <Switch
+            checked={settings().debug_logging}
+            aria-label={t("settings.debugLoggingToggle")}
+            disabled={saving() === "debugLogging"}
+            onCheckedChange={() => void toggle("debugLogging")}
           />
         </Row>
       </Section>

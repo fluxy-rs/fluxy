@@ -117,6 +117,8 @@ export const commands = {
 	setAutoAccept: (enabled: boolean) => typedError<SettingsSnapshot, IpcError>(__TAURI_INVOKE("set_auto_accept", { enabled })),
 	/**  Turn desktop notifications on or off and persist the choice. */
 	setNotifications: (enabled: boolean) => typedError<SettingsSnapshot, IpcError>(__TAURI_INVOKE("set_notifications", { enabled })),
+	/**  Write debug-level logs: the per-transfer steps support asks for. */
+	setDebugLogging: (enabled: boolean) => typedError<SettingsSnapshot, IpcError>(__TAURI_INVOKE("set_debug_logging", { enabled })),
 	/**  Choose where received files land. An empty value restores the default. */
 	setReceiveDir: (directory: string | null) => typedError<SettingsSnapshot, IpcError>(__TAURI_INVOKE("set_receive_dir", { directory })),
 	/**
@@ -495,6 +497,12 @@ export type SettingsSnapshot = {
 	auto_clipboard: boolean,
 	max_active_transfers: number,
 	notifications: boolean,
+	/**
+	 *  Whether per-transfer steps are written at debug level. Persisted, and
+	 *  applied by reloading the log filter, so Android (which has no
+	 *  environment variables) can still be asked for debug output.
+	 */
+	debug_logging: boolean,
 	/**
 	 *  Whether an incoming transfer from a trusted peer is accepted without
 	 *  asking. Off by default; the offer path reads it per offer.
