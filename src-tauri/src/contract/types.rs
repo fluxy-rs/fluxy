@@ -90,6 +90,10 @@ pub struct SettingsSnapshot {
     pub auto_clipboard: bool,
     pub max_active_transfers: u32,
     pub notifications: bool,
+    /// Whether per-transfer steps are written at debug level. Persisted, and
+    /// applied by reloading the log filter, so Android (which has no
+    /// environment variables) can still be asked for debug output.
+    pub debug_logging: bool,
     /// Whether an incoming transfer from a trusted peer is accepted without
     /// asking. Off by default; the offer path reads it per offer.
     pub auto_accept_transfers: bool,
@@ -118,6 +122,7 @@ impl From<&AppConfig> for SettingsSnapshot {
             auto_clipboard: value.auto_clipboard,
             max_active_transfers: value.max_active_transfers,
             notifications: value.notifications,
+            debug_logging: value.debug_logging,
             auto_accept_transfers: value.auto_accept_transfers,
             autostart: value.autostart,
             autostart_location: String::new(),

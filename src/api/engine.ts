@@ -38,7 +38,7 @@ export class EngineApiError extends Error {
 
 type CommandResult<T> = { status: "ok"; data: T } | { status: "error"; error: IpcError };
 
-function unwrap<T>(result: CommandResult<T>): T {
+export function unwrap<T>(result: CommandResult<T>): T {
   if (result.status === "ok") {
     return result.data;
   }
@@ -275,10 +275,6 @@ export async function setDeviceName(name: string): Promise<SettingsSnapshot> {
 
 export async function setAutoAccept(enabled: boolean): Promise<SettingsSnapshot> {
   return unwrap(await commands.setAutoAccept(enabled));
-}
-
-export async function setNotifications(enabled: boolean): Promise<SettingsSnapshot> {
-  return unwrap(await commands.setNotifications(enabled));
 }
 
 /**

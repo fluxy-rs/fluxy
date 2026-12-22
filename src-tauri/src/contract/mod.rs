@@ -360,6 +360,21 @@ impl AppState {
         Ok(self.settings_view(&config))
     }
 
+    /// Persist the debug-logging switch and reload the filter.
+    ///
+    /// The config is written first: if saving fails the level stays where the
+    /// user left it, rather than a restart silently reverting it.
+    pub fn set_debug_logging(&self, enabled: bool) -> Result<SettingsSnapshot, IpcError> {
+        let config = {
+            let mut engine = self.lock_engine()?;
+            engine.set_debug_logging(enabled)?
+        };
+        fluxy_app::logging::set_debug(enabled)
+            .map_err(|error| IpcError::internal(error.to_string()))?;
+        self.hub.bump_snapshot();
+        Ok(self.settings_view(&config))
+    }
+
     /// Persist the automatic clipboard-send switch. The watcher reads the
     /// preference on every tick, so flipping it takes effect immediately.
     pub fn set_auto_clipboard(&self, enabled: bool) -> Result<SettingsSnapshot, IpcError> {

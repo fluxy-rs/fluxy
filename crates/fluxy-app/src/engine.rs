@@ -208,6 +208,14 @@ impl Engine {
         Ok(self.config.clone())
     }
 
+    /// Persist the debug-logging switch. The logger itself is reloaded by the
+    /// caller, which owns the filter handle.
+    pub fn set_debug_logging(&mut self, enabled: bool) -> Result<AppConfig, Error> {
+        self.config.debug_logging = enabled;
+        self.config.save(&self.paths.config_file)?;
+        Ok(self.config.clone())
+    }
+
     /// Persist the automatic clipboard-send switch. It is off by default and
     /// Persist whether incoming transfers are accepted without asking. Off by
     /// default, and read per offer rather than at start-up.

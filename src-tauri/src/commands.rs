@@ -726,6 +726,16 @@ pub fn set_notifications(
     state.set_notifications(enabled)
 }
 
+/// Write debug-level logs: the per-transfer steps support asks for.
+#[tauri::command]
+#[specta::specta]
+pub fn set_debug_logging(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<SettingsSnapshot, IpcError> {
+    state.set_debug_logging(enabled)
+}
+
 /// Accept incoming transfers from trusted peers without asking. Off by
 /// default: receiving a file is a decision.
 #[tauri::command]
@@ -924,6 +934,7 @@ pub fn specta_builder() -> Builder<Wry> {
             set_device_name,
             set_auto_accept,
             set_notifications,
+            set_debug_logging,
             set_receive_dir,
             pick_receive_dir,
             pick_source_file,

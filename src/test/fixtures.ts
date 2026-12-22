@@ -39,6 +39,7 @@ export function makeSettings(overrides: Partial<SettingsSnapshot> = {}): Setting
     auto_clipboard: false,
     max_active_transfers: 2,
     notifications: true,
+    debug_logging: false,
     auto_accept_transfers: false,
     autostart: false,
     autostart_location: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Fluxy",
