@@ -1576,6 +1576,17 @@ impl TransferRuntime {
 
     /// Record a failure, publish it, and hand the freed slot to the queue.
     fn fail_with(self: &Arc<Self>, record: &Arc<TransferRecord>, failure: TransferFailure) {
+        // Every failed transfer funnels through here, including the ones that
+        // fail before a task starts (no session, an expired offer) and never
+        // reach run_receiver or run_sender.
+        tracing::warn!(
+            transfer_id = %record.transfer_id,
+            code = %failure.code,
+            code_number = failure.code_number,
+            message = %failure.message,
+            retryable = failure.retryable,
+            "transfer failed"
+        );
         record.set_state(TransferState::Failed);
         *lock(&record.failure) = Some(failure.clone());
         self.emit_transfer(TransferEvent::Failed {

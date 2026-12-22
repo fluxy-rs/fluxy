@@ -12,8 +12,9 @@ pub const LOG_PREFIX: &str = "fluxy";
 /// How many daily files are kept.
 ///
 /// Nothing else prunes this directory, and the app writes every received
-/// message and every transfer step at info: without a cap an install that is
-/// never looked at grows a file a day until the disk decides otherwise.
+/// message and the outcome of every transfer at info, with the per-transfer
+/// steps at debug: without a cap an install that is never looked at grows a
+/// file a day until the disk decides otherwise.
 pub const LOG_RETENTION: usize = 5;
 
 /// Keeps the non-blocking writer's worker alive for the process lifetime.
