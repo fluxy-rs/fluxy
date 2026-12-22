@@ -211,9 +211,22 @@ impl Engine {
     /// Persist the debug-logging switch. The logger itself is reloaded by the
     /// caller, which owns the filter handle.
     pub fn set_debug_logging(&mut self, enabled: bool) -> Result<AppConfig, Error> {
-        self.config.debug_logging = enabled;
-        self.config.save(&self.paths.config_file)?;
+        // Save a copy first: a failed write must leave the in-memory config
+        // where it was, or the next snapshot would show a value that is not on
+        // disk and a restart would silently revert it.
+        let mut next = self.config.clone();
+        next.debug_logging = enabled;
+        next.save(&self.paths.config_file)?;
+        self.config = next;
         Ok(self.config.clone())
+    }
+
+    /// Point the in-memory switch at the level the logger is actually using.
+    ///
+    /// Only for a rollback whose own save failed: leaving memory ahead of the
+    /// filter would make every snapshot report a level nothing is logging at.
+    pub fn override_debug_logging(&mut self, enabled: bool) {
+        self.config.debug_logging = enabled;
     }
 
     /// Persist the automatic clipboard-send switch. It is off by default and
@@ -334,6 +347,22 @@ mod tests {
         );
     }
 
+    /// A failed write must not move the in-memory switch: the next snapshot
+    /// would show a value that is not on disk and a restart would revert it.
+    #[test]
+    fn a_failed_save_leaves_the_logging_switch_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::from_root(dir.path().to_path_buf());
+        let mut engine = Engine::load(paths.clone()).unwrap();
+        assert!(!engine.config().debug_logging);
+
+        // A directory where the config file should be makes the write fail.
+        std::fs::remove_file(&paths.config_file).unwrap();
+        std::fs::create_dir_all(&paths.config_file).unwrap();
+
+        assert!(engine.set_debug_logging(true).is_err());
+        assert!(!engine.config().debug_logging);
+    }
     #[test]
     fn a_device_name_and_the_notification_preference_persist() {
         let dir = tempfile::tempdir().unwrap();
