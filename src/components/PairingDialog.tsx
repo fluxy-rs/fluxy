@@ -6,6 +6,24 @@ import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { Button, Dialog } from "../ui";
 
+/**
+ * One line, not two stacked cards: the pairing code is the thing to compare,
+ * and the two device names only need to say who is talking to whom. Two cards
+ * spent half a phone screen on four short strings.
+ */
+function pairingPeers(self: string | undefined, peer: string, platform: string) {
+  return (
+    <p class="flex items-center gap-2 text-sm">
+      <strong>{self}</strong>
+      <span class="text-muted-foreground" aria-hidden="true">
+        ↔
+      </span>
+      <strong title={peer}>{peer}</strong>
+      <span class="text-xs text-muted-foreground">{platform}</span>
+    </p>
+  );
+}
+
 function clock(ms: number): string {
   const seconds = Math.ceil(ms / 1000);
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
@@ -76,17 +94,11 @@ export function PairingDialog() {
             </>
           }
         >
-          {/* One line, not two stacked cards: the pairing code is the thing to
-              compare, and the two device names only need to say who is talking to
-              whom. Two cards spent half a phone screen on four short strings. */}
-          <p class="flex items-center gap-2 text-sm">
-            <strong>{engine.snapshot()?.status.device_name}</strong>
-            <span class="text-muted-foreground" aria-hidden="true">
-              ↔
-            </span>
-            <strong title={current().peer_name}>{current().peer_name}</strong>
-            <span class="text-xs text-muted-foreground">{current().peer_platform}</span>
-          </p>
+          {pairingPeers(
+            engine.snapshot()?.status.device_name,
+            current().peer_name,
+            current().peer_platform,
+          )}
 
           <div class="flex flex-col items-center gap-1 rounded-lg bg-muted px-4 py-3">
             <span class="text-label text-muted-foreground">{t("pairing.sasLabel")}</span>

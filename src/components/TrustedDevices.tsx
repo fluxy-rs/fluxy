@@ -2,9 +2,50 @@ import { platformLabel } from "../lib/platform";
 import { For, Show, createSignal } from "solid-js";
 import { LoaderCircle, ShieldCheck, Trash as Trash2 } from "../lib/icons";
 import { useEngine } from "../state/engine";
-import { useI18n } from "../i18n";
+import { useI18n, type Locale } from "../i18n";
 import { Button, Dialog, toast } from "../ui";
 import { formatDate, shortId } from "../lib/format";
+import type { PeerSummary } from "../bindings";
+
+type Translator = ReturnType<typeof useI18n>["t"];
+
+/** One trusted peer, with the platform and the date it was paired. */
+function deviceRow(
+  peer: PeerSummary,
+  t: Translator,
+  locale: () => Locale,
+  onRemove: (peer: PeerSummary) => void,
+) {
+  return (
+    <li class="flex items-center gap-3 px-4 py-2.5">
+      <span
+        class={[
+          "size-2 shrink-0 rounded-full",
+          peer.online ? "bg-success" : "bg-muted-foreground/40",
+        ]}
+        aria-hidden="true"
+      />
+      <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+        <strong class="truncate text-body font-semibold">{peer.name}</strong>
+        <span class="flex shrink-0 items-center gap-2 text-label text-muted-foreground">
+          {platformLabel(peer.platform)} ·{" "}
+          {t("trust.pairedAt", { date: formatDate(peer.paired_at_ms, locale()) })}
+        </span>
+        <span class="font-mono text-label text-muted-foreground">
+          {shortId(peer.device_id, 18)}
+        </span>
+      </div>
+      <Button
+        variant="outline"
+        size="xs"
+        onClick={() => onRemove(peer)}
+        icon={<Trash2 size={13} />}
+      >
+        {t("trust.remove")}
+      </Button>
+    </li>
+  );
+}
 
 export function TrustedDevices(props: {
   /**
@@ -68,37 +109,11 @@ export function TrustedDevices(props: {
       >
         <ul class="flex flex-col divide-y divide-border">
           <For each={trusted()}>
-            {(peer) => (
-              <li class="flex items-center gap-3 px-4 py-2.5">
-                <span
-                  class={[
-                    "size-2 shrink-0 rounded-full",
-                    peer.online ? "bg-success" : "bg-muted-foreground/40",
-                  ]}
-                  aria-hidden="true"
-                />
-                <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <strong class="truncate text-body font-semibold">{peer.name}</strong>
-                  <span class="flex shrink-0 items-center gap-2 text-label text-muted-foreground">
-                    {platformLabel(peer.platform)} ·{" "}
-                    {t("trust.pairedAt", {
-                      date: formatDate(peer.paired_at_ms, locale()),
-                    })}
-                  </span>
-                  <span class="font-mono text-label text-muted-foreground">
-                    {shortId(peer.device_id, 18)}
-                  </span>
-                </div>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  onClick={() => setTarget({ device_id: peer.device_id, name: peer.name })}
-                  icon={<Trash2 size={13} />}
-                >
-                  {t("trust.remove")}
-                </Button>
-              </li>
-            )}
+            {(peer) =>
+              deviceRow(peer, t, locale, (target) =>
+                setTarget({ device_id: target.device_id, name: target.name }),
+              )
+            }
           </For>
         </ul>
       </Show>
