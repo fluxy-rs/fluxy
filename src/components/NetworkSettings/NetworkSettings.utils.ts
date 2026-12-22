@@ -1,6 +1,6 @@
-import type { NetworkStatusView } from "../bindings";
-import { formatTime } from "../lib/format";
-import type { useI18n } from "../i18n";
+import type { NetworkStatusView } from "../../bindings";
+import { formatTime } from "../../lib/format";
+import type { useI18n } from "../../i18n";
 
 type Translator = ReturnType<typeof useI18n>["t"];
 type Locale = ReturnType<typeof useI18n>["locale"] extends () => infer L ? L : never;
