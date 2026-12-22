@@ -14,11 +14,6 @@
     "body": 184,
     "jsx": 7
   },
-  "src/components/NetworkSettings.tsx": {
-    "lines": 459,
-    "body": 422,
-    "jsx": 10
-  },
   "src/components/PairingDialog.tsx": {
     "lines": 135,
     "body": 123,
@@ -30,7 +25,7 @@
     "jsx": 7
   },
   "src/state/engine.tsx": {
-    "lines": 655,
+    "lines": 652,
     "body": 454,
     "jsx": 1
   }
