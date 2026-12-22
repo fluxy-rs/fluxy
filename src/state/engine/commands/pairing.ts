@@ -16,6 +16,7 @@ export interface PairingCommands {
   pairCancel: () => Promise<void>;
   pairManual: (address: string, fingerprint: string) => Promise<PairingChallenge>;
   nearbyPeers: () => Promise<NearbyPeerView[]>;
+  clearPairingNotice: () => void;
 }
 
 export function createPairingCommands(store: PairingStore): PairingCommands {
@@ -74,5 +75,6 @@ export function createPairingCommands(store: PairingStore): PairingCommands {
       };
     },
     nearbyPeers: () => nearbyPeersCommand(),
+    clearPairingNotice: () => store.setPairingNotice(null),
   };
 }
