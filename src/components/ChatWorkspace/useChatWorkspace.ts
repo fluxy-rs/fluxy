@@ -46,9 +46,12 @@ export function useChatWorkspace(props: { peer: PeerSummary | undefined }) {
 
   // Reused across rebuilds so an unchanged message keeps its row object.
   const timelineCache = new Map<string, TimelineEntry>();
+  let previousTimeline: TimelineEntry[] = [];
   const timeline = createMemo(() => {
     const id = deviceId();
-    return id ? buildTimeline(messages(), transfers(), id, timelineCache) : [];
+    if (!id) return [];
+    previousTimeline = buildTimeline(messages(), transfers(), id, timelineCache, previousTimeline);
+    return previousTimeline;
   });
 
   const readings = useChatSelectors({ engine, t, conversations, transfers, peers });

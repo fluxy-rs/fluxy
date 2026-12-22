@@ -24,6 +24,7 @@ export function buildTimeline(
   transfers: TransferSummary[],
   deviceId: string,
   cache: TimelineCache = new Map(),
+  previous: TimelineEntry[] = [],
 ): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
   const seen = new Set<string>();
@@ -60,7 +61,17 @@ export function buildTimeline(
   for (const key of cache.keys()) {
     if (!seen.has(key)) cache.delete(key);
   }
-  return entries.sort((a, b) => a.at - b.at);
+  const sorted = entries.sort((a, b) => a.at - b.at);
+  // Returning the previous array when every entry is the same object keeps the
+  // keyed <For> from re-diffing a list that a progress tick for another device
+  // (or an unrelated snapshot bump) did not change.
+  if (
+    sorted.length === previous.length &&
+    sorted.every((entry, index) => entry === previous[index])
+  ) {
+    return previous;
+  }
+  return sorted;
 }
 
 /**
