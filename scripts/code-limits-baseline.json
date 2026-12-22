@@ -9,11 +9,6 @@
     "body": 123,
     "jsx": 6
   },
-  "src/components/NetworkDiagnostics.tsx": {
-    "lines": 191,
-    "body": 184,
-    "jsx": 7
-  },
   "src/components/PairingDialog.tsx": {
     "lines": 135,
     "body": 123,
