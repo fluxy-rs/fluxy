@@ -5,6 +5,19 @@ import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { Button, Dialog, toast } from "../ui";
 import { formatBytes } from "../lib/format";
+import type { TransferSummary } from "../bindings";
+
+/** One file in the batch list; its numbers never change while the prompt is up. */
+function offerRow(offer: TransferSummary) {
+  return (
+    <li class="flex items-center justify-between gap-3 rounded-md bg-muted/50 px-2.5 py-1.5">
+      <span class="min-w-0 flex-1 truncate text-body">{offer.file_name}</span>
+      <span class="shrink-0 font-mono text-label text-muted-foreground">
+        {formatBytes(offer.bytes_total)}
+      </span>
+    </li>
+  );
+}
 
 /**
  * The accept/reject prompt for incoming files.
@@ -144,16 +157,7 @@ export function IncomingOfferDialog() {
     >
       <Show when={many()}>
         <ul class="flex max-h-56 flex-col gap-1 overflow-y-auto">
-          <For each={incoming()}>
-            {(offer) => (
-              <li class="flex items-center justify-between gap-3 rounded-md bg-muted/50 px-2.5 py-1.5">
-                <span class="min-w-0 flex-1 truncate text-body">{offer.file_name}</span>
-                <span class="shrink-0 font-mono text-label text-muted-foreground">
-                  {formatBytes(offer.bytes_total)}
-                </span>
-              </li>
-            )}
-          </For>
+          <For each={incoming()}>{(offer) => offerRow(offer)}</For>
         </ul>
       </Show>
       <p class="text-label text-muted-foreground">{t("transfers.offerNote")}</p>

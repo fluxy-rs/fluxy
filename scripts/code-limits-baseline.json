@@ -4,21 +4,6 @@
     "body": 10,
     "jsx": 0
   },
-  "src/components/IncomingOfferDialog.tsx": {
-    "lines": 162,
-    "body": 123,
-    "jsx": 6
-  },
-  "src/components/PairingDialog.tsx": {
-    "lines": 135,
-    "body": 123,
-    "jsx": 5
-  },
-  "src/components/TrustedDevices.tsx": {
-    "lines": 137,
-    "body": 123,
-    "jsx": 7
-  },
   "src/state/engine.tsx": {
     "lines": 648,
     "body": 449,
