@@ -286,11 +286,21 @@ impl ChatRuntime {
             return watcher.poll_known(digest, text, now, &recent);
         }
         let text = self.clipboard.read_local_text().ok()?;
+        // Without a platform counter the text is read every tick anyway;
+        // comparing it to the last read skips the hash, not the read.
+        if token.is_none()
+            && let Some(digest) = cache.digest_if_unchanged(&text)
+        {
+            return watcher.poll_known(digest, &text, now, &recent);
+        }
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
-        // Nothing can reuse the value without a counter, and recording it
-        // would copy up to a megabyte every tick for no reader.
-        if token.is_some() {
+        if text.len() <= fluxy_net::MAX_CLIPBOARD_BYTES {
             cache.record(token, digest, &text);
+        } else if token.is_some() {
+            // Too large to send, but the token still says "unchanged": keep
+            // it so the next tick skips the read, with an empty body the
+            // watcher rejects without hashing.
+            cache.record(token, digest, "");
         }
         watcher.poll_known(digest, &text, now, &recent)
     }

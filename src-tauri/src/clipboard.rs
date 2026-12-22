@@ -946,11 +946,11 @@ pub const CLIPBOARD_DEBOUNCE: Duration = Duration::from_millis(300);
 
 /// A platform counter that changes when the clipboard's content changes.
 ///
-/// Windows publishes a sequence number that increments on every write, so a
-/// tick that sees the same number can skip the clipboard read and the hash;
-/// reading a megabyte and hashing it every 300 ms was most of the watcher's
-/// cost. A zero is "unknown" (the clipboard is not open yet), which falls back
-/// to reading. Other platforms have no equivalent here, so they keep reading.
+/// Windows publishes a sequence number and macOS a pasteboard change count,
+/// both incremented on every write, so a tick that sees the same value can skip
+/// the read and the hash; reading a megabyte and hashing it every 300 ms was
+/// most of the watcher's cost. Zero is "unknown" (the pasteboard is not open
+/// yet), which falls back to reading.
 #[cfg(windows)]
 pub fn clipboard_change_token() -> Option<u64> {
     // The call has no preconditions and only reports a counter.
@@ -959,7 +959,16 @@ pub fn clipboard_change_token() -> Option<u64> {
     (sequence != 0).then_some(u64::from(sequence))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn clipboard_change_token() -> Option<u64> {
+    let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
+    let count = pasteboard.changeCount();
+    (count > 0).then_some(count as u64)
+}
+
+/// No portable counter exists here: X11 would need a live selection owner and
+/// Wayland a compositor protocol, so the watcher reads and compares instead.
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn clipboard_change_token() -> Option<u64> {
     None
 }
@@ -990,6 +999,17 @@ impl ClipboardWatchCache {
     pub(crate) fn record(&mut self, token: Option<u64>, digest: [u8; 32], text: &str) {
         self.token = token;
         self.seen = Some((digest, text.to_string()));
+    }
+
+    /// The digest of the last read, when the text has not changed.
+    ///
+    /// Platforms without a counter still read every tick; comparing the text
+    /// costs a memcmp, while hashing a megabyte costs orders of magnitude more.
+    pub(crate) fn digest_if_unchanged(&self, text: &str) -> Option<[u8; 32]> {
+        match &self.seen {
+            Some((digest, cached)) if cached == text => Some(*digest),
+            _ => None,
+        }
     }
 
     pub fn reset(&mut self) {
@@ -1305,6 +1325,16 @@ mod tests {
                 .poll("fresh", start + CLIPBOARD_DEBOUNCE * 2, &none)
                 .is_some()
         );
+    }
+
+    #[test]
+    fn a_counterless_tick_reuses_the_digest_of_unchanged_text() {
+        let mut cache = ClipboardWatchCache::default();
+        // No counter: the text comparison is what avoids the hash.
+        assert!(cache.digest_if_unchanged("hello").is_none());
+        cache.record(None, [1; 32], "hello");
+        assert_eq!(cache.digest_if_unchanged("hello"), Some([1; 32]));
+        assert!(cache.digest_if_unchanged("world").is_none());
     }
 
     #[test]
