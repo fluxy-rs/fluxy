@@ -1,9 +1,4 @@
 {
-  "src/api/engine.ts": {
-    "lines": 352,
-    "body": 10,
-    "jsx": 0
-  },
   "src/state/engine.tsx": {
     "lines": 346,
     "body": 170,
