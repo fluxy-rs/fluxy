@@ -1,12 +1,12 @@
 import { pendingOffers } from "../lib/offers";
-import { type TransferDrop, type TransferStore, applyTransferEvent } from "./engine/transfers";
+import { type TransferDrop, type TransferStore } from "./engine/transfers";
+import type { ChatBuffer } from "./chat-buffers";
+import type { ClipboardStore } from "./engine/clipboard";
+import type { ChatStore } from "./engine/chat";
+import type { PairingStore } from "./engine/pairing";
 
 export type { TransferDrop } from "./engine/transfers";
-import { type ChatBuffer, mergeChatBuffers, pruneChatBuffers } from "./chat-buffers";
-import { type ClipboardStore, applyClipboardEvent } from "./engine/clipboard";
-import { type ChatStore, applyChatEvent } from "./engine/chat";
-import { toFailure } from "./engine/failure";
-import { type PairingStore, applyPairingEvent } from "./engine/pairing";
+import { createEventPipeline } from "./engine/pipeline";
 import { createChatCommands } from "./engine/commands/chat";
 import { createClipboardCommands } from "./engine/commands/clipboard";
 import { createPairingCommands } from "./engine/commands/pairing";
@@ -46,10 +46,8 @@ import type {
 } from "../bindings";
 import {
   cancelPairing as cancelPairingCommand,
-  getStateSnapshot,
   isDesktopRuntime,
   setShellLabels as setShellLabelsCommand,
-  subscribeEvents,
 } from "../api/engine";
 import { useI18n } from "../i18n";
 import { shellLabels } from "./shell-labels";
@@ -183,6 +181,9 @@ export function EngineProvider(props: ParentProps) {
   const [transferError, setTransferError] = createSignal<EngineFailure | null>(null);
   const [dragActive, setDragActive] = createSignal(false);
   const [drop, setDrop] = createSignal<TransferDrop | null>(null);
+  // Filled once the pipeline exists; every store below calls it lazily so the
+  // construction order stays readable.
+  let refreshInternal: (initial: boolean) => Promise<void> = async () => {};
   // Memoised, not plain accessors: the snapshot object is replaced up to ten
   // times a second per moving transfer, and every reader below used to re-run
   // its filter and its JSX on each of those ticks even when its own slice had
@@ -233,13 +234,22 @@ export function EngineProvider(props: ParentProps) {
   };
   const pairingCommands = createPairingCommands(pairingStore);
 
-  let expectedSeq = 0;
-  let currentSnapshotVersion = 0;
-  let refreshing: Promise<void> | null = null;
-  let refreshPending = false;
-  let disposed = false;
-
   const desktop = isDesktopRuntime();
+  const pipeline = createEventPipeline({
+    desktop,
+    setSnapshot,
+    setError,
+    setLoading,
+    setLastEvent,
+    setEventCount,
+    setShellRequest,
+    chatBuffers,
+    transferStore,
+    chatStore,
+    clipboardStore,
+    pairingStore,
+  });
+  refreshInternal = pipeline.refresh;
   // The platform separates the phone from the desktop shell; `desktop` cannot,
   // because the Android build exposes the same Tauri bridge. Before the first
   // snapshot arrives there is nothing to read, so the WebView's user agent is
@@ -262,68 +272,6 @@ export function EngineProvider(props: ParentProps) {
     },
   );
 
-  async function refreshInternal(initial: boolean): Promise<void> {
-    if (!desktop) {
-      setError({
-        code: "desktop_runtime",
-        message: "The local engine is only available in the desktop shell.",
-        detail: "Run bun run tauri:dev to start the Tauri shell.",
-      });
-      setLoading(false);
-      return;
-    }
-
-    if (refreshing) {
-      // Coalesce concurrent callers, but do not let an older in-flight
-      // snapshot satisfy a newer event. Run once more after it settles.
-      refreshPending = true;
-      return refreshing;
-    }
-
-    if (initial) {
-      setLoading(true);
-    }
-
-    const task = (async () => {
-      try {
-        const next = mergeChatBuffers(chatBuffers, await getStateSnapshot());
-        if (disposed) {
-          return;
-        }
-        if (next.snapshot_version < currentSnapshotVersion) {
-          // A response captured before the latest chat event must not roll
-          // delivered/failed messages back to sending.
-          return;
-        }
-        setSnapshot(next);
-        pruneChatBuffers(chatBuffers, next);
-        expectedSeq = Math.max(expectedSeq, next.seq);
-        currentSnapshotVersion = Math.max(currentSnapshotVersion, next.snapshot_version);
-        setError(null);
-      } catch (cause) {
-        if (!disposed) {
-          setError(toFailure(cause));
-        }
-      } finally {
-        if (!disposed) {
-          setLoading(false);
-        }
-      }
-    })();
-    refreshing = task;
-
-    try {
-      await task;
-    } finally {
-      refreshing = null;
-    }
-
-    if (refreshPending && !disposed) {
-      refreshPending = false;
-      void refreshInternal(false);
-    }
-  }
-
   function clearPairingTimer() {
     if (pairingTimer !== undefined) {
       window.clearTimeout(pairingTimer);
@@ -331,112 +279,20 @@ export function EngineProvider(props: ParentProps) {
     }
   }
 
-  function handleEvent(envelope: AppEventEnvelope) {
-    if (disposed || envelope.seq <= expectedSeq) {
-      return;
-    }
-
-    setLastEvent(envelope);
-    setEventCount((count) => count + 1);
-
-    if (envelope.event.category === "shell") {
-      // Native chrome cannot navigate the WebView, so it asks the UI to.
-      setShellRequest(envelope.event.data);
-      expectedSeq = Math.max(expectedSeq, envelope.seq);
-      currentSnapshotVersion = Math.max(currentSnapshotVersion, envelope.snapshot_version);
-      return;
-    }
-
-    if (envelope.event.category === "clipboard") {
-      applyClipboardEvent(clipboardStore, envelope.event.data);
-      if (envelope.seq > expectedSeq + 1) {
-        void refreshInternal(false);
-      }
-      expectedSeq = Math.max(expectedSeq, envelope.seq);
-      currentSnapshotVersion = Math.max(currentSnapshotVersion, envelope.snapshot_version);
-      return;
-    }
-
-    if (envelope.event.category === "chat") {
-      applyChatEvent(chatStore, envelope.event.data);
-      // Chat events carry the complete delta for the transcript. Applying
-      // them directly avoids a snapshot round trip for every message and,
-      // importantly, avoids an older in-flight snapshot overwriting a newer
-      // delivered/failed state. A real gap still reconciles non-chat state.
-      if (envelope.seq > expectedSeq + 1) {
-        void refreshInternal(false);
-      }
-      expectedSeq = Math.max(expectedSeq, envelope.seq);
-      currentSnapshotVersion = Math.max(currentSnapshotVersion, envelope.snapshot_version);
-      return;
-    }
-
-    if (envelope.event.category === "transfer") {
-      applyTransferEvent(transferStore, envelope.event.data);
-      // A transfer event carries the complete delta for one record. Applying
-      // it directly avoids a snapshot round trip per throttled progress tick.
-      if (envelope.seq > expectedSeq + 1) {
-        void refreshInternal(false);
-      }
-      expectedSeq = Math.max(expectedSeq, envelope.seq);
-      currentSnapshotVersion = Math.max(currentSnapshotVersion, envelope.snapshot_version);
-      return;
-    }
-
-    if (envelope.event.category === "pairing") {
-      applyPairingEvent(pairingStore, envelope.event.data);
-    } else if (
-      envelope.event.category === "peer" ||
-      envelope.event.category === "trust" ||
-      (envelope.event.category === "engine" && envelope.event.data.type === "network_changed")
-    ) {
-      void refreshInternal(false);
-    }
-
-    if (
-      currentSnapshotVersion === 0 ||
-      envelope.snapshot_version !== currentSnapshotVersion ||
-      envelope.seq !== expectedSeq + 1
-    ) {
-      // A gap or version change means incremental state is no longer trusted.
-      // Rebuild from state_snapshot before accepting more events.
-      void refreshInternal(false);
-      return;
-    }
-
-    expectedSeq = envelope.seq;
-  }
-
-  async function subscribe() {
-    try {
-      const info = await subscribeEvents(handleEvent);
-      if (disposed) {
-        return;
-      }
-      if (info.seq > expectedSeq || info.snapshot_version !== currentSnapshotVersion) {
-        await refreshInternal(false);
-      }
-    } catch (cause) {
-      if (!disposed) {
-        setError(toFailure(cause));
-      }
-    }
-  }
-
   onSettled(() => {
     void (async () => {
       await refreshInternal(true);
-      if (disposed || !desktop) {
+      if (!desktop) {
         return;
       }
       if (snapshot()) {
-        await subscribe();
+        await pipeline.subscribe();
       }
     })();
   });
 
   onCleanup(() => {
-    disposed = true;
+    pipeline.dispose();
     clearPairingTimer();
   });
 
