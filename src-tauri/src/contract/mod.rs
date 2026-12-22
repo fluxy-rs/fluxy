@@ -1041,7 +1041,7 @@ fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fluxy_app::AppPaths;
+    use fluxy_app::{AppConfig, AppPaths};
     use fluxy_core::{TrustEntry, TrustStore};
     use uuid::Uuid;
 
@@ -1123,13 +1123,21 @@ mod tests {
     /// agreeing. No subscriber exists under test, so the reload always fails.
     #[test]
     fn a_failed_reload_keeps_the_switch_off() {
-        let (_dir, state) = state_with_startup(Arc::new(FakeStartup::default()));
+        let (dir, state) = state_with_startup(Arc::new(FakeStartup::default()));
+        let config_file = AppPaths::from_root(dir.path().to_path_buf()).config_file;
         assert!(!state.snapshot().unwrap().settings.debug_logging);
 
         assert!(state.set_debug_logging(true).is_err());
 
+        // Snapshot, memory and disk must all still say off: a rollback that
+        // only fixed the first two would leave a restart switching debug on.
         assert!(!state.snapshot().unwrap().settings.debug_logging);
         assert!(!state.lock_engine().unwrap().config().debug_logging);
+        assert!(
+            !AppConfig::load_or_default(&config_file)
+                .unwrap()
+                .debug_logging
+        );
     }
     #[test]
     fn the_login_item_follows_the_switch_and_is_persisted() {
