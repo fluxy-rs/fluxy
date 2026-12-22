@@ -1,29 +1,14 @@
-import { Show } from "solid-js";
 import type { TransferAction, TransferSummary } from "../../bindings";
 import { useI18n } from "../../i18n";
-import { formatBytes, formatClock, formatSpeed } from "../../lib/format";
-import { fileKind } from "../../lib/file-kind";
-import { failureReason } from "../../lib/transfer-errors";
+import { formatClock } from "../../lib/format";
 import { createLongPress } from "../../lib/long-press";
-import {
-  Attachment,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentMedia,
-  AttachmentTitle,
-} from "@neut/ui/components/attachment";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuPortal,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@neut/ui/components/context-menu";
+import { Attachment } from "@neut/ui/components/attachment";
+import { ContextMenu, ContextMenuTrigger } from "@neut/ui/components/context-menu";
 import { Message, MessageContent } from "@neut/ui/components/message";
 import { TransferActions } from "../TransferActions";
-import { attachmentState, transferLabel } from "./ChatWorkspace.utils";
-import { ariaBoolean } from "../../lib/aria";
+import { AttachmentSummary } from "./AttachmentSummary";
+import { FileCardMenu } from "./FileCardMenu";
+import { attachmentState } from "./ChatWorkspace.utils";
 
 /**
  * A file in the conversation.
@@ -45,7 +30,7 @@ export function FileCard(props: {
   onLongPress: (event: PointerEvent) => void;
   onControl: (action: TransferAction) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { locale } = useI18n();
   const press = createLongPress((event) => props.onLongPress(event));
   const sent = () => props.transfer.direction === "send";
 
@@ -90,23 +75,13 @@ export function FileCard(props: {
               <AttachmentSummary transfer={props.transfer} />
             </Attachment>
           </ContextMenuTrigger>
-          <ContextMenuPortal>
-            <ContextMenuContent>
-              <ContextMenuItem onClick={() => props.onReveal()}>
-                {t("transfers.menuReveal")}
-              </ContextMenuItem>
-              <ContextMenuItem variant="destructive" onClick={() => props.onDelete()}>
-                {t("transfers.menuDelete")}
-              </ContextMenuItem>
-              <ContextMenuSeparator />
-              <ContextMenuItem onClick={() => props.onDetails()}>
-                {t("transfers.menuDetails")}
-              </ContextMenuItem>
-              <ContextMenuItem disabled={!props.canForward} onClick={() => props.onForward()}>
-                {t("transfers.menuForward")}
-              </ContextMenuItem>
-            </ContextMenuContent>
-          </ContextMenuPortal>
+          <FileCardMenu
+            canForward={props.canForward}
+            onReveal={() => props.onReveal()}
+            onDelete={() => props.onDelete()}
+            onDetails={() => props.onDetails()}
+            onForward={() => props.onForward()}
+          />
         </ContextMenu>
         <div
           class={[
@@ -132,63 +107,4 @@ export function FileCard(props: {
 // already theirs, and a file still moving cannot be handed to another app.
 function openable(transfer: TransferSummary) {
   return transfer.direction === "receive" && transfer.state === "completed";
-}
-
-/** The card's ink: name, size, state, and the progress a transfer shows. */
-function AttachmentSummary(props: { transfer: TransferSummary }) {
-  const { t, locale } = useI18n();
-  // A batch walks through its files one at a time, so each new file re-enters
-  // `preparing` while the cumulative byte counters keep climbing. Both states
-  // are "moving".
-  const moving = () =>
-    props.transfer.state === "transferring" || props.transfer.state === "preparing";
-  const percent = () =>
-    props.transfer.bytes_total > 0
-      ? Math.round((props.transfer.bytes_done / props.transfer.bytes_total) * 100)
-      : 0;
-
-  return (
-    <>
-      <AttachmentMedia>
-        {(() => {
-          const Kind = fileKind(props.transfer.file_name).icon;
-          return <Kind size={18} aria-hidden="true" />;
-        })()}
-      </AttachmentMedia>
-      <AttachmentContent>
-        <AttachmentTitle>{props.transfer.file_name}</AttachmentTitle>
-        <AttachmentDescription>
-          {formatBytes(props.transfer.bytes_total)} · {transferLabel(props.transfer, t)}
-          <span class={{ invisible: !moving() }}>
-            {" · "}
-            {percent()}%
-            <Show when={props.transfer.bytes_per_second > 0}>
-              {" · "}
-              {formatSpeed(props.transfer.bytes_per_second)}
-            </Show>
-          </span>
-        </AttachmentDescription>
-        {/* The track stays mounted and only its ink hides: unmounting it
-            mid-batch collapses the card and makes the scrollbar jump. */}
-        <span
-          class={[
-            "mt-1 block h-1 w-full overflow-hidden rounded-full bg-muted",
-            { invisible: !moving() },
-          ]}
-          aria-hidden={ariaBoolean(!moving())}
-        >
-          <span class="block h-full rounded-full bg-primary" style={{ width: `${percent()}%` }} />
-        </span>
-        <Show when={props.transfer.state === "failed"}>
-          <span class="text-label text-destructive">
-            {failureReason(
-              props.transfer.error_code,
-              locale(),
-              props.transfer.error_message ?? t("chat.errorGeneric"),
-            )}
-          </span>
-        </Show>
-      </AttachmentContent>
-    </>
-  );
 }
