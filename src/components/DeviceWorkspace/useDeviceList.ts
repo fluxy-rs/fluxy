@@ -1,0 +1,41 @@
+import { createMemo, createSignal } from "solid-js";
+
+import type { PeerSummary } from "../../bindings";
+import { buildPreviews } from "../../lib/device-preview";
+import { orderDevices } from "../../lib/device-order";
+import { useEngine } from "../../state/engine";
+import { useI18n } from "../../i18n";
+
+/** The list's readings: who is here, in which group, and what the filter keeps. */
+export function useDeviceList() {
+  const engine = useEngine();
+  const { t, locale } = useI18n();
+  const [filter, setFilter] = createSignal("");
+
+  const peers = createMemo<PeerSummary[]>(() => engine.snapshot()?.peers ?? []);
+
+  // One pass for every row, not a filter and a sort per row.
+  const previews = createMemo(() =>
+    buildPreviews(engine.chatConversations(), engine.transfers(), (name) =>
+      t("chat.lastFile", { name }),
+    ),
+  );
+
+  const ordered = createMemo(() =>
+    orderDevices(peers(), (id) => previews().get(id)?.textAt ?? 0, locale()).filter((peer) => {
+      const needle = filter().trim().toLowerCase();
+      if (!needle) return true;
+      return (
+        peer.name.toLowerCase().includes(needle) ||
+        peer.platform.toLowerCase().includes(needle) ||
+        (peer.model ?? "").toLowerCase().includes(needle)
+      );
+    }),
+  );
+
+  const trusted = () => ordered().filter((peer) => peer.trusted);
+  const nearby = () => ordered().filter((peer) => !peer.trusted);
+  const online = () => trusted().filter((peer) => peer.online).length;
+
+  return { filter, setFilter, previews, ordered, trusted, nearby, online };
+}

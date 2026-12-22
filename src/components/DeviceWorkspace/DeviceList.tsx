@@ -1,14 +1,10 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
-import { useHref } from "@solidjs/router";
-import type { PeerSummary } from "../../bindings";
-import { buildPreviews } from "../../lib/device-preview";
-import { useEngine } from "../../state/engine";
+import { For, Show } from "solid-js";
+
 import { useI18n } from "../../i18n";
-import { orderDevices } from "../../lib/device-order";
-import { platformLabel } from "../../lib/platform";
-import { PeerAvatar } from "../PeerAvatar";
-import { PaneHeader } from "../Workspace";
 import { Plus, Search, ShieldCheck, Wifi } from "../../lib/icons";
+import { PaneHeader } from "../Workspace";
+import { EMPTY_PREVIEW, PeerRow } from "./PeerRow";
+import { useDeviceList } from "./useDeviceList";
 
 /**
  * Who is here.
@@ -24,49 +20,26 @@ export function DeviceList(props: {
   onSelect: (deviceId: string) => void;
   onAdd: () => void;
 }) {
-  const engine = useEngine();
-  const { t, locale } = useI18n();
-  const [filter, setFilter] = createSignal("");
-
-  const peers = createMemo<PeerSummary[]>(() => engine.snapshot()?.peers ?? []);
-
-  // One pass for every row, not a filter and a sort per row.
-  const previews = createMemo(() =>
-    buildPreviews(engine.chatConversations(), engine.transfers(), (name) =>
-      t("chat.lastFile", { name }),
-    ),
-  );
-
-  const ordered = createMemo(() =>
-    orderDevices(peers(), (id) => previews().get(id)?.textAt ?? 0, locale()).filter((peer) => {
-      const needle = filter().trim().toLowerCase();
-      if (!needle) return true;
-      return (
-        peer.name.toLowerCase().includes(needle) ||
-        peer.platform.toLowerCase().includes(needle) ||
-        (peer.model ?? "").toLowerCase().includes(needle)
-      );
-    }),
-  );
-
-  const trusted = () => ordered().filter((peer) => peer.trusted);
-  const nearby = () => ordered().filter((peer) => !peer.trusted);
-  const online = () => trusted().filter((peer) => peer.online).length;
+  const { t } = useI18n();
+  const list = useDeviceList();
 
   return (
     <>
       <PaneHeader
         title={t("nav.devices")}
-        count={trusted().length}
-        subtitle={t("devices.paneSubtitle", { online: online(), total: trusted().length })}
+        count={list.trusted().length}
+        subtitle={t("devices.paneSubtitle", {
+          online: list.online(),
+          total: list.trusted().length,
+        })}
         aside={
           <>
-            <Show when={nearby().length > 0}>
+            <Show when={list.nearby().length > 0}>
               <span
                 class="rounded-full bg-accent px-1.5 py-0.5 text-micro font-medium text-accent-foreground"
                 title={t("devices.nearbyHint")}
               >
-                +{nearby().length}
+                +{list.nearby().length}
               </span>
             </Show>
             <button
@@ -86,16 +59,16 @@ export function DeviceList(props: {
         <Search size={14} class="shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
           class="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-muted-foreground/70"
-          value={filter()}
+          value={list.filter()}
           placeholder={t("devices.filterPlaceholder")}
           aria-label={t("devices.filterPlaceholder")}
-          onInput={(event) => setFilter(event.currentTarget.value)}
+          onInput={(event) => list.setFilter(event.currentTarget.value)}
         />
       </div>
 
       <div class="min-h-0 flex-1 overflow-y-auto">
         <Show
-          when={trusted().length > 0}
+          when={list.trusted().length > 0}
           fallback={
             <div class="flex flex-col items-center gap-1 px-3 py-6 text-center">
               <ShieldCheck size={20} class="text-muted-foreground" aria-hidden="true" />
@@ -104,11 +77,11 @@ export function DeviceList(props: {
             </div>
           }
         >
-          <For each={trusted()}>
+          <For each={list.trusted()}>
             {(peer) => (
               <PeerRow
                 peer={peer}
-                preview={previews().get(peer.device_id) ?? EMPTY_PREVIEW}
+                preview={list.previews().get(peer.device_id) ?? EMPTY_PREVIEW}
                 selected={peer.device_id === props.selectedId}
                 onSelect={props.onSelect}
               />
@@ -116,16 +89,16 @@ export function DeviceList(props: {
           </For>
         </Show>
 
-        <Show when={nearby().length > 0}>
+        <Show when={list.nearby().length > 0}>
           <div class="sticky top-0 z-10 flex items-center gap-1.5 bg-card/95 px-3 py-1.5 text-micro font-medium tracking-wide text-muted-foreground uppercase backdrop-blur">
             <Wifi size={12} aria-hidden="true" />
             {t("devices.nearbyHeading")}
           </div>
-          <For each={nearby()}>
+          <For each={list.nearby()}>
             {(peer) => (
               <PeerRow
                 peer={peer}
-                preview={previews().get(peer.device_id) ?? EMPTY_PREVIEW}
+                preview={list.previews().get(peer.device_id) ?? EMPTY_PREVIEW}
                 selected={peer.device_id === props.selectedId}
                 onSelect={props.onSelect}
               />
@@ -133,113 +106,12 @@ export function DeviceList(props: {
           </For>
         </Show>
 
-        <Show when={filter().trim() && ordered().length === 0}>
+        <Show when={list.filter().trim() && list.ordered().length === 0}>
           <p class="px-3 py-6 text-center text-body-sm text-muted-foreground">
-            {t("devices.filterEmpty", { query: filter().trim() })}
+            {t("devices.filterEmpty", { query: list.filter().trim() })}
           </p>
         </Show>
       </div>
     </>
-  );
-}
-
-/** A device row with no history yet. */
-const EMPTY_PREVIEW = { label: null, at: 0, file: false, textAt: 0 };
-
-/** One device. The second line is whichever of a message or a file came last. */
-function PeerRow(props: {
-  peer: PeerSummary;
-  preview: { label: string | null; at: number; file: boolean };
-  selected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const engine = useEngine();
-  const { t, locale } = useI18n();
-  const href = useHref(() => `/devices/${encodeURIComponent(props.peer.device_id)}`);
-
-  const detail = () =>
-    props.peer.trusted
-      ? props.peer.model || platformLabel(props.peer.platform)
-      : t("devices.discoveredOn", { platform: platformLabel(props.peer.platform) });
-
-  return (
-    // The row is not one big link any more. The pair button used to be a span
-    // with role="button" nested inside the anchor - focusable content inside
-    // interactive content, which is invalid and left the pairing action
-    // unreachable by keyboard. Now the link is the left side and the action is
-    // its sibling, both real elements.
-    <div
-      class={[
-        "relative flex w-full items-center gap-2.5 px-3 py-2.5 transition-colors",
-        props.selected ? "bg-accent/60" : "hover:bg-muted/60",
-      ]}
-    >
-      <Show when={props.selected}>
-        <span class="absolute inset-y-1 left-0 w-0.75 rounded-full flow-rule" aria-hidden="true" />
-      </Show>
-      <a
-        href={href()}
-        class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-        aria-current={props.selected ? "page" : undefined}
-        onClick={(event) => {
-          // A modified or middle click still opens a real link; a plain click is
-          // the selection, so the detail pane keeps its state.
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-          event.preventDefault();
-          props.onSelect(props.peer.device_id);
-        }}
-      >
-        <PeerAvatar
-          name={props.peer.name}
-          platform={props.peer.platform}
-          online={props.peer.trusted && props.peer.online}
-        />
-        <span class="flex min-w-0 flex-1 flex-col">
-          <span class="flex min-w-0 items-center gap-1.5">
-            <span class="truncate text-body font-medium">{props.peer.name}</span>
-            <Show when={!props.peer.trusted}>
-              <span class="shrink-0 rounded bg-muted px-1 py-px text-micro text-muted-foreground">
-                {t("devices.unpaired")}
-              </span>
-            </Show>
-          </span>
-          <span
-            class={[
-              "truncate text-label text-muted-foreground",
-              { "font-mono text-meta": props.preview.file },
-            ]}
-          >
-            {props.preview.label ?? detail()}
-          </span>
-        </span>
-      </a>
-      <span class="flex shrink-0 flex-col items-end gap-1">
-        <Show when={props.preview.at > 0}>
-          <time class="font-mono text-micro text-muted-foreground">
-            {new Date(props.preview.at).toLocaleDateString(locale(), {
-              month: "short",
-              day: "numeric",
-            })}
-          </time>
-        </Show>
-        <Show when={!props.peer.trusted}>
-          <button
-            type="button"
-            class="rounded text-micro font-medium text-primary transition-colors hover:underline"
-            aria-label={t("pairing.pairWith", { name: props.peer.name })}
-            onClick={() => void engine.pairStart(props.peer.device_id)}
-          >
-            {t("devices.pairAction")}
-          </button>
-        </Show>
-        <Show when={props.peer.trusted && props.peer.online}>
-          <span
-            class="size-1.5 rounded-full bg-(--flow-a)"
-            role="img"
-            aria-label={t("devices.online")}
-          />
-        </Show>
-      </span>
-    </div>
   );
 }
