@@ -10,6 +10,8 @@ import { type PairingStore, applyPairingEvent } from "./engine/pairing";
 import { createChatCommands } from "./engine/commands/chat";
 import { createClipboardCommands } from "./engine/commands/clipboard";
 import { createPairingCommands } from "./engine/commands/pairing";
+import { createDeviceCommands } from "./engine/commands/devices";
+import { createFileCommands } from "./engine/commands/files";
 import { createSettingsCommands } from "./engine/commands/settings";
 import { createTransferCommands } from "./engine/commands/transfers";
 import type { EngineFailure, PairingChallenge, PairingNotice, ShellRequest } from "./engine/types";
@@ -46,30 +48,7 @@ import {
   cancelPairing as cancelPairingCommand,
   getStateSnapshot,
   isDesktopRuntime,
-  pickFile as pickFileCommand,
-  pickFiles as pickFilesCommand,
-  pickFolder as pickFolderCommand,
-  registerFile as registerFileCommand,
-  removeTrust as removeTrustCommand,
-  setDeviceName as setDeviceNameCommand,
-  pickSourceFile as pickSourceFileCommand,
-  exportFile as exportFileCommand,
-  storageAvailable as storageAvailableCommand,
-  sharedFiles as sharedFilesCommand,
-  openSourceFile as openSourceFileCommand,
-  systemInsets as systemInsetsCommand,
-  setChromeColor as setChromeColorCommand,
-  setReceiveDir as setReceiveDirCommand,
-  pickReceiveDir as pickReceiveDirCommand,
-  setNetworkSelection as setNetworkSelectionCommand,
-  setAutoAccept as setAutoAcceptCommand,
-  setAutoClipboard as setAutoClipboardCommand,
-  setAutostart as setAutostartCommand,
-  rotateIdentity,
-  setDeviceAutoAccept as setDeviceAutoAcceptCommand,
   setShellLabels as setShellLabelsCommand,
-  appLogTail as appLogTailCommand,
-  localNetworkGranted as localNetworkGrantedCommand,
   subscribeEvents,
 } from "../api/engine";
 import { useI18n } from "../i18n";
@@ -213,6 +192,11 @@ export function EngineProvider(props: ParentProps) {
   const clipboardShares = createMemo(() => snapshot()?.clipboard.shares ?? []);
   const transfers = createMemo(() => snapshot()?.transfers ?? []);
   const transferStore: TransferStore = { setSnapshot, transfers, setDragActive, setDrop };
+  const fileCommands = createFileCommands();
+  const deviceCommands = createDeviceCommands({
+    setSnapshot,
+    refresh: () => refreshInternal(false),
+  });
   const settingsCommands = createSettingsCommands({ setSnapshot });
   const transferCommands = createTransferCommands({
     store: transferStore,
@@ -439,125 +423,6 @@ export function EngineProvider(props: ParentProps) {
     }
   }
 
-  async function rotate(): Promise<EngineStatusView> {
-    const status = await rotateIdentity();
-    await refreshInternal(false);
-    return status;
-  }
-
-  async function removeTrust(deviceId: string): Promise<void> {
-    await removeTrustCommand(deviceId);
-    await refreshInternal(false);
-  }
-
-  async function setDeviceAutoAccept(deviceId: string, policy: DeviceAutoAccept): Promise<void> {
-    await setDeviceAutoAcceptCommand(deviceId, policy);
-    await refreshInternal(false);
-  }
-
-  async function pickFile(title: string | null): Promise<RegisteredFileView | null> {
-    return pickFileCommand(title);
-  }
-
-  async function registerFile(path: string): Promise<RegisteredFileView> {
-    return registerFileCommand(path);
-  }
-
-  async function pickFiles(title: string | null): Promise<RegisteredFileView[]> {
-    return pickFilesCommand(title);
-  }
-
-  async function pickFolder(title: string | null): Promise<RegisteredFolderView | null> {
-    return pickFolderCommand(title);
-  }
-
-  async function setDeviceName(name: string): Promise<SettingsSnapshot> {
-    const settings = await setDeviceNameCommand(name);
-    setSnapshot((previous) => (previous ? { ...previous, settings } : previous));
-    return settings;
-  }
-
-  async function setChromeColor(color: string): Promise<void> {
-    return setChromeColorCommand(color);
-  }
-
-  async function systemInsets(): Promise<SystemInsets> {
-    return systemInsetsCommand();
-  }
-
-  async function pickSourceFile(): Promise<RegisteredFileView | null> {
-    return pickSourceFileCommand();
-  }
-
-  async function exportFile(path: string, name: string, mime: string): Promise<string> {
-    return exportFileCommand(path, name, mime);
-  }
-
-  async function storageAvailable(): Promise<number> {
-    return storageAvailableCommand();
-  }
-
-  async function localNetworkGranted(): Promise<boolean> {
-    return localNetworkGrantedCommand();
-  }
-
-  async function appLogTail(limit?: number): Promise<string[]> {
-    return appLogTailCommand(limit);
-  }
-
-  async function sharedFiles(): Promise<{ uris: string[]; device: string | null }> {
-    return sharedFilesCommand();
-  }
-
-  async function openSourceFile(uri: string): Promise<RegisteredFileView | null> {
-    return openSourceFileCommand(uri);
-  }
-
-  async function setReceiveDir(directory: string | null): Promise<SettingsSnapshot> {
-    const settings = await setReceiveDirCommand(directory);
-    setSnapshot((previous) => (previous ? { ...previous, settings } : previous));
-    return settings;
-  }
-
-  async function pickReceiveDir(title: string | null): Promise<string | null> {
-    return pickReceiveDirCommand(title);
-  }
-
-  async function setAutoAccept(enabled: boolean): Promise<SettingsSnapshot> {
-    const settings = await setAutoAcceptCommand(enabled);
-    setSnapshot((previous) => (previous ? { ...previous, settings } : previous));
-    return settings;
-  }
-
-  async function setAutoClipboard(enabled: boolean): Promise<SettingsSnapshot> {
-    const settings = await setAutoClipboardCommand(enabled);
-    setSnapshot((previous) => (previous ? { ...previous, settings } : previous));
-    return settings;
-  }
-
-  async function setAutostart(enabled: boolean): Promise<SettingsSnapshot> {
-    const settings = await setAutostartCommand(enabled);
-    setSnapshot((previous) => (previous ? { ...previous, settings } : previous));
-    return settings;
-  }
-
-  async function setNetworkSelection(
-    mode: "auto" | "manual",
-    interfaceId: string | null,
-    address: string | null,
-  ): Promise<NetworkStatusView> {
-    const view = await setNetworkSelectionCommand(mode, interfaceId, address);
-    // Show the new selection immediately; the rebind that follows publishes its
-    // own state through the snapshot.
-    setSnapshot((previous) => (previous ? { ...previous, network: view } : previous));
-    await refreshInternal(false);
-    return view;
-  }
-
-  function clearPairingNotice() {
-    setPairingNotice(null);
-  }
-
   onSettled(() => {
     void (async () => {
       await refreshInternal(true);
@@ -602,36 +467,13 @@ export function EngineProvider(props: ParentProps) {
         dragActive,
         drop,
         refresh: () => refreshInternal(false),
-        rotate,
         ...pairingCommands,
-        removeTrust,
         ...chatCommands,
         ...clipboardCommands,
-        setDeviceAutoAccept,
-        pickFile,
-        registerFile,
-        pickFiles,
-        pickFolder,
-        appLogTail,
-        localNetworkGranted,
-        setDeviceName,
-
-        pickSourceFile,
-        exportFile,
-        storageAvailable,
-        sharedFiles,
-        openSourceFile,
-        systemInsets,
-        setChromeColor,
-        setReceiveDir,
-        pickReceiveDir,
+        ...fileCommands,
+        ...deviceCommands,
         ...settingsCommands,
-        setAutoAccept,
-        setAutoClipboard,
-        setAutostart,
-        setNetworkSelection,
         ...transferCommands,
-        clearPairingNotice,
       }}
     >
       {props.children}
