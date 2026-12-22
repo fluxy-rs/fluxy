@@ -365,12 +365,31 @@ impl AppState {
     /// The config is written first: if saving fails the level stays where the
     /// user left it, rather than a restart silently reverting it.
     pub fn set_debug_logging(&self, enabled: bool) -> Result<SettingsSnapshot, IpcError> {
+        let previous = self.lock_engine()?.config().debug_logging;
         let config = {
             let mut engine = self.lock_engine()?;
             engine.set_debug_logging(enabled)?
         };
-        fluxy_app::logging::set_debug(enabled)
-            .map_err(|error| IpcError::internal(error.to_string()))?;
+        if let Err(error) = fluxy_app::logging::set_debug(enabled) {
+            // The file already says `enabled` but the filter did not move. Put
+            // the old value back so the panel, the file and the logger agree;
+            // the caller sees the failure and the switch stays where it was.
+            let mut rollback_error = None;
+            if let Ok(mut engine) = self.lock_engine()
+                && let Err(cause) = engine.set_debug_logging(previous)
+            {
+                // The file could not be restored either; memory follows the
+                // filter so no snapshot reports a level it is not using.
+                engine.override_debug_logging(previous);
+                rollback_error = Some(cause.to_string());
+            }
+            self.hub.bump_snapshot();
+            let message = match rollback_error {
+                Some(cause) => format!("{error}; the switch could not be restored: {cause}"),
+                None => error.to_string(),
+            };
+            return Err(IpcError::internal(message));
+        }
         self.hub.bump_snapshot();
         Ok(self.settings_view(&config))
     }
@@ -1100,6 +1119,18 @@ mod tests {
         (dir, AppState::new(engine))
     }
 
+    /// A reload that fails must leave the switch, the file and the logger
+    /// agreeing. No subscriber exists under test, so the reload always fails.
+    #[test]
+    fn a_failed_reload_keeps_the_switch_off() {
+        let (_dir, state) = state_with_startup(Arc::new(FakeStartup::default()));
+        assert!(!state.snapshot().unwrap().settings.debug_logging);
+
+        assert!(state.set_debug_logging(true).is_err());
+
+        assert!(!state.snapshot().unwrap().settings.debug_logging);
+        assert!(!state.lock_engine().unwrap().config().debug_logging);
+    }
     #[test]
     fn the_login_item_follows_the_switch_and_is_persisted() {
         let startup = Arc::new(FakeStartup::default());
