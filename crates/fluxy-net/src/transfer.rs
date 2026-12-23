@@ -959,6 +959,13 @@ pub async fn receive_file_resumable(
             }
             Ok(computed) => {
                 let _ = state.fail();
+                // Corruption, not a race: the bytes arrived and did not match.
+                tracing::error!(
+                    %transfer_id,
+                    expected = ?manifest.root_hash,
+                    actual = ?computed,
+                    "the received file does not match the root hash"
+                );
                 result = Err(TransferError::HashMismatch {
                     expected: manifest.root_hash,
                     actual: computed,
@@ -988,7 +995,12 @@ pub async fn receive_file_resumable(
     let corrupt = matches!(&result, Err(TransferError::HashMismatch { .. })) || unverifiable;
     checkpoint.set_state(state.state());
     if let Some(resume) = resume {
-        let _ = resume.store.save_progress(&checkpoint);
+        if let Err(error) = resume.store.save_progress(&checkpoint) {
+            tracing::error!(
+                %error,
+                "the checkpoint could not be saved; a crash would restart this transfer from zero"
+            );
+        }
         // A cancelled or corrupt transfer is not resumable: drop the checkpoint
         // unless the caller explicitly keeps it on cancel.
         //
@@ -1232,10 +1244,20 @@ async fn pull_file(
                                 // Same ordering as the periodic save: only a
                                 // successful sync may be followed by a
                                 // checkpoint that claims the bytes arrived.
-                                if let Some(resume) = resume
-                                    && sink.sync().is_ok()
-                                {
-                                    let _ = resume.store.save_progress(checkpoint);
+                                if let Some(resume) = resume {
+                                    if let Err(error) = sink.sync() {
+                                        // The checkpoint must not claim bytes the
+                                        // file system has not accepted yet.
+                                        tracing::warn!(
+                                            %error,
+                                            "the pause checkpoint was not saved: the file could not be synced"
+                                        );
+                                    } else if let Err(error) = resume.store.save_progress(checkpoint) {
+                                        tracing::error!(
+                                            %error,
+                                            "the checkpoint could not be saved; a crash would restart this transfer from zero"
+                                        );
+                                    }
                                 }
                             }
                             continue;
@@ -1244,8 +1266,13 @@ async fn pull_file(
                             paused = false;
                             state.resume()?;
                             checkpoint.set_state(state.state());
-                            if let Some(resume) = resume {
-                                let _ = resume.store.save_progress(checkpoint);
+                            if let Some(resume) = resume
+                                && let Err(error) = resume.store.save_progress(checkpoint)
+                            {
+                                tracing::error!(
+                                    %error,
+                                    "the checkpoint could not be saved; a crash would restart this transfer from zero"
+                                );
                             }
                         }
                     }

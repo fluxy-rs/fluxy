@@ -451,7 +451,9 @@ fn seal_identity(app: tauri::AppHandle, identity_file: std::path::PathBuf) {
                 Ok(()) => {
                     tracing::info!(%device_id, "identity sealed in the platform keystore")
                 }
-                Err(error) => tracing::warn!(%error, "identity sealed but the plain file stayed"),
+                Err(error) => {
+                    tracing::error!(%error, "identity sealed but the plain file stayed")
+                }
             },
             Err(error) => tracing::warn!(%error, "could not seal the identity"),
         }
