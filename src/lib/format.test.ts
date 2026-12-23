@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { etaSeconds, formatBytes, formatEta, formatPercent, formatSpeed } from "./format";
+import {
+  errorDetails,
+  etaSeconds,
+  formatBytes,
+  formatEta,
+  formatPercent,
+  formatSpeed,
+  redactLogLine,
+  redactLogs,
+} from "./format";
 
 describe("formatBytes", () => {
   it("scales to binary multiples", () => {
@@ -52,5 +61,49 @@ describe("etaSeconds and formatEta", () => {
     expect(formatEta(59.2)).toBe("60s");
     expect(formatEta(65)).toBe("1m 5s");
     expect(formatEta(3700)).toBe("1h 1m");
+  });
+});
+
+describe("errorDetails", () => {
+  it("adds the log tail when one is available", () => {
+    const payload = JSON.parse(errorDetails({ version: "1.0.0" }, ["line one", "line two"]));
+    expect(payload.version).toBe("1.0.0");
+    expect(payload.log_tail).toEqual(["line one", "line two"]);
+  });
+
+  it("leaves the payload alone without logs", () => {
+    const payload = JSON.parse(errorDetails({ version: "1.0.0" }));
+    expect(payload.log_tail).toBeUndefined();
+  });
+
+  it("keeps a non-object payload readable", () => {
+    expect(errorDetails("plain text", ["line"])).toContain("plain text");
+  });
+});
+
+describe("redactLogs", () => {
+  it("drops debug lines", () => {
+    const lines = [
+      "2026-12-23T10:00:00Z  INFO fluxy: started",
+      "2026-12-23T10:00:01Z DEBUG fluxy: step",
+    ];
+    expect(redactLogs(lines)).toEqual(["2026-12-23T10:00:00Z  INFO fluxy: started"]);
+  });
+
+  it("replaces a path from its start to the end of the line", () => {
+    expect(redactLogLine("saved to C:\\Users\\me\\Documents\\report.bin")).toBe("saved to <path>");
+    // A profile name with a space must not leave its tail behind.
+    expect(redactLogLine("log_dir=C:\\Users\\John Doe\\AppData\\fluxy started")).toBe(
+      "log_dir=<path>",
+    );
+    expect(redactLogLine("saved to /home/me/Documents/report.bin")).toBe("saved to <path>");
+    expect(redactLogLine("mounted /Volumes/Backup/disk")).toBe("mounted <path>");
+    expect(redactLogLine("share \\\\nas\\media\\film.mkv")).toBe("share <path>");
+  });
+
+  it("leaves an ordinary line alone", () => {
+    expect(redactLogLine("2026 INFO fluxy: transfer finished")).toBe(
+      "2026 INFO fluxy: transfer finished",
+    );
   });
 });

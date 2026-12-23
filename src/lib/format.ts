@@ -115,10 +115,45 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function errorDetails(details: unknown): string {
+/// Where a path starts: a drive, a UNC share, or any rooted directory.
+const PATH_START = /(?:[A-Za-z]:\\|\\\\|\/(?:[A-Za-z0-9._-]+)\/)/;
+
+/**
+ * One log line, safe to paste.
+ *
+ * The path is replaced from its start to the end of the line rather than to
+ * the first space: a Windows profile name can contain one, and a redaction that
+ * leaves `Doe\\AppData\\...` behind is worse than losing the rest of the message.
+ * The debug level is where most paths live, and the settings page recommends
+ * turning it on when reporting a problem, so the tail cannot be copied as-is
+ * while the panel promises full paths are redacted.
+ */
+export function redactLogLine(line: string): string {
+  const start = line.search(PATH_START);
+  return start === -1 ? line : `${line.slice(0, start)}<path>`;
+}
+
+export function redactLogs(lines: string[]): string[] {
+  return lines.filter((line) => !/\b(TRACE|DEBUG)\b/.test(line)).map(redactLogLine);
+}
+
+/**
+ * The bug-report payload: the caller's readings, plus the recent log tail.
+ *
+ * The tail is optional because a caller may not be able to read it (the engine
+ * is what serves it, and the error screen can be showing because the engine is
+ * unreachable), but when present it is the part a maintainer reads first. It
+ * is redacted here, not by the caller, so no caller can forget.
+ */
+export function errorDetails(details: unknown, logs: string[] = []): string {
+  const safe = redactLogs(logs);
+  const payload =
+    safe.length > 0 && typeof details === "object" && details !== null
+      ? { ...(details as Record<string, unknown>), log_tail: safe }
+      : details;
   try {
-    return JSON.stringify(details, null, 2);
+    return JSON.stringify(payload, null, 2);
   } catch {
-    return String(details);
+    return String(payload);
   }
 }

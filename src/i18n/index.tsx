@@ -79,7 +79,7 @@ const zh: Messages = {
   "settings.concurrencyLabel": "同时进行的传输",
   "settings.concurrencyBody": "最多 {count} 个传输同时占用带宽，其余排队。",
   "settings.logTitle": "运行日志",
-  "settings.logBody": "最近的日志行；正文和完整路径已脱敏。",
+  "settings.logBody": "最近的日志行：复制前会丢弃调试级日志并替换完整路径。",
   "drop.noDevice": "没有在线的受信设备。先让对端打开 Fluxy，或等它重新上线。",
   "drop.sendTo": "发送到这里",
   "help.showRules": "显示防火墙命令",
@@ -673,7 +673,8 @@ const en: Messages = {
   "settings.concurrencyLabel": "Transfers at once",
   "settings.concurrencyBody": "At most {count} transfers share the link; the rest wait their turn.",
   "settings.logTitle": "Runtime log",
-  "settings.logBody": "The most recent lines, with message bodies and full paths redacted.",
+  "settings.logBody":
+    "The most recent lines: debug-level lines are dropped and full paths are replaced before anything is copied.",
   "drop.noDevice":
     "No trusted device is online. Open Fluxy on the other machine, or wait for it to come back.",
   "drop.sendTo": "Send here",
