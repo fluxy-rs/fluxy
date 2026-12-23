@@ -35,30 +35,36 @@ export function DiagnosticsSettings() {
     })();
   });
 
-  const diagnostics = () =>
-    errorDetails({
-      version: snapshot().status.version,
-      device_id: snapshot().status.device_id,
-      protocol_version: snapshot().status.protocol_version,
-      platform: snapshot().status.platform,
-      listen_port: snapshot().status.listen_port,
-      data_dir: snapshot().status.data_dir,
-      network: snapshot().network,
-      autostart: snapshot().settings.autostart,
-      snapshot_version: snapshot().snapshot_version,
-      seq: snapshot().seq,
-      events_received: engine.eventCount(),
-      latest_event: engine.lastEvent()
-        ? {
-            name: eventName(engine.lastEvent()!),
-            seq: engine.lastEvent()!.seq,
-            emitted_at_ms: engine.lastEvent()!.emitted_at_ms,
-          }
-        : null,
-    });
+  const diagnostics = (logs: string[]) =>
+    errorDetails(
+      {
+        version: snapshot().status.version,
+        device_id: snapshot().status.device_id,
+        protocol_version: snapshot().status.protocol_version,
+        platform: snapshot().status.platform,
+        listen_port: snapshot().status.listen_port,
+        data_dir: snapshot().status.data_dir,
+        network: snapshot().network,
+        autostart: snapshot().settings.autostart,
+        snapshot_version: snapshot().snapshot_version,
+        seq: snapshot().seq,
+        events_received: engine.eventCount(),
+        latest_event: engine.lastEvent()
+          ? {
+              name: eventName(engine.lastEvent()!),
+              seq: engine.lastEvent()!.seq,
+              emitted_at_ms: engine.lastEvent()!.emitted_at_ms,
+            }
+          : null,
+      },
+      logs,
+    );
 
   async function copyDiagnostics() {
-    if (await copyText(diagnostics())) {
+    // The log is the part a maintainer reads first; a failure to read it must
+    // not stop the rest of the report from being copied.
+    const logs = await engine.appLogTail(60).catch(() => []);
+    if (await copyText(diagnostics(logs))) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
       toast.success(t("common.copied"));

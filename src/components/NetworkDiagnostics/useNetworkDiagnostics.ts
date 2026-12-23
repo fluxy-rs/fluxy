@@ -44,15 +44,21 @@ export function useNetworkDiagnostics(): NetworkDiagnosticsState {
 
   async function copyDiagnostics() {
     const status = engine.snapshot()!.status;
-    const details = errorDetails({
-      device_id: status.device_id,
-      version: status.version,
-      protocol_version: status.protocol_version,
-      data_dir: status.data_dir,
-      network: network(),
-      snapshot_version: engine.snapshot()!.snapshot_version,
-      seq: engine.snapshot()!.seq,
-    });
+    // The log tail is the part a maintainer reads first; a failure to read it
+    // must not stop the rest of the report from being copied.
+    const logs = await engine.appLogTail(60).catch(() => []);
+    const details = errorDetails(
+      {
+        device_id: status.device_id,
+        version: status.version,
+        protocol_version: status.protocol_version,
+        data_dir: status.data_dir,
+        network: network(),
+        snapshot_version: engine.snapshot()!.snapshot_version,
+        seq: engine.snapshot()!.seq,
+      },
+      logs,
+    );
     if (await copyText(details)) {
       toast.success(t("common.copied"));
     } else {
