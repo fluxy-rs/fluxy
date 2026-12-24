@@ -2,6 +2,7 @@ import { Show } from "solid-js";
 import type { PeerSummary, TransferSummary } from "../../bindings";
 import { useI18n } from "../../i18n";
 import { MessageActions } from "../MessageActions";
+import { NetworkSwitcher } from "../NetworkSwitcher";
 import { ChatComposer } from "./ChatComposer";
 import { ChatWorkspaceDialogs } from "./ChatWorkspaceDialogs";
 import { ChatTimeline } from "./ChatTimeline";
@@ -96,6 +97,12 @@ export function ConversationPane(props: {
       />
 
       <ChatWorkspaceDialogs workspace={workspace} />
+
+      {/* On a compact screen the device list (and its footer) is off-screen, so
+          the conversation carries the same trigger at its bottom. */}
+      <div class="shrink-0 lg:hidden" data-slot="conversation-network">
+        <NetworkSwitcher />
+      </div>
     </div>
   );
 }

@@ -105,13 +105,24 @@ describe("device section", () => {
     expect(screen.getByRole("link", { name: /Peer Two/ })).toBeInTheDocument();
   });
 
-  it("shows the local network at the top of the device page, ready to switch", async () => {
+  it("shows the local network at the bottom of the device list and in a compact conversation", async () => {
     renderAt({ snapshot: snapshotWithMessages }, "/devices/peer-1");
 
-    const switcher = await screen.findByRole("button", {
+    const triggers = await screen.findAllByRole("button", {
       name: "切换网络接口：Ethernet · 192.168.1.20",
     });
-    fireEvent.click(switcher);
+    expect(triggers).toHaveLength(2);
+
+    // Below the lg breakpoint the device list is hidden, so the conversation
+    // carries the same trigger; jsdom cannot evaluate the CSS, so look for it
+    // by the slot it was rendered into.
+    const compact = document.querySelector('[data-slot="conversation-network"]');
+    expect(compact).not.toBeNull();
+    fireEvent.click(
+      within(compact as HTMLElement).getByRole("button", {
+        name: "切换网络接口：Ethernet · 192.168.1.20",
+      }),
+    );
     expect(await screen.findByRole("dialog")).toHaveTextContent("网络接口");
   });
 });

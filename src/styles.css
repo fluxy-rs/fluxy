@@ -798,18 +798,26 @@ html:lang(he) {
 }
 
 /*
- * The network chooser: a fixed sheet whose only scrolling part is the address
- * list. The generic dialog max-width is a utility from this app, so it beat
- * the library's viewport cap by source order and overflowed narrow windows;
- * this unlayered rule clamps the width and height instead.
+ * The network chooser: a sheet that grows with its content up to a ceiling,
+ * where only the address list scrolls. The generic dialog max-width is a
+ * utility from this app, so it beat the library's viewport cap by source order
+ * and overflowed narrow windows; this unlayered rule clamps it instead. The
+ * header and footer must not shrink - the list is the only flexible row.
  */
 .fx-network-dialog {
   display: flex;
   flex-direction: column;
   width: min(32rem, calc(100vw - 2rem));
   max-width: none;
-  height: min(34rem, calc(100dvh - 2rem));
+  max-height: min(40rem, calc(100dvh - 2rem));
+  gap: 0.75rem;
+  padding: 1rem;
   overflow: hidden;
+}
+
+.fx-network-dialog > [data-slot="dialog-header"],
+.fx-network-dialog > [data-slot="dialog-footer"] {
+  flex-shrink: 0;
 }
 
 /*

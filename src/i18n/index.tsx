@@ -243,7 +243,7 @@ const zh: Messages = {
   "network.note":
     "mDNS 优先；mDNS 被热点隔离时可使用 UDP 网关探测与有限广播回退。两者都只提供线索，不创建信任；所有配对仍经过 TLS 与六位 SAS 核对。",
   "network.selectionTitle": "网络接口",
-  "network.selectionBody": "选择监听与广播使用的网卡和地址；同一时间只使用一个地址。",
+  "network.selectionBody": "选择监听与广播使用的网卡和地址。",
   "network.showVirtualLabel": "显示虚拟与 VPN 网卡",
   "network.showVirtualBody":
     "默认隐藏：它们通常只通向 VPN 或虚拟交换机，不能用于局域网传输。需要时再打开。",
@@ -254,10 +254,8 @@ const zh: Messages = {
   "network.modeLabel": "选择方式",
   "network.modeAuto": "自动",
   "network.modeManual": "手动",
-  "network.modeAutoHint": "优先默认路由接口，避开 VPN 与虚拟网卡；网络变化时自动重选。",
-  "network.modeManualHint": "固定使用所选网卡与地址；地址消失时报错并等待恢复，不会静默切换。",
+  "network.modeAutoHint": "优先默认路由接口，网络变化时自动重选。",
   "network.interfaceList": "本机网卡",
-  "network.interfaceListHint": "该列表只在本机显示与记录，不进入协议。",
   "network.interfaceRecommended": "推荐",
   "network.interfaceDefaultRoute": "默认路由",
   "network.interfaceVirtual": "虚拟/VPN",
@@ -278,7 +276,6 @@ const zh: Messages = {
   "network.sourceLoopback": "回环",
   "network.sourceManual": "手动",
   "network.revert": "还原",
-  "network.pendingChange": "有未应用的更改",
   "network.confirmTitle": "切换网络接口？",
   "network.confirmBody": "切换会断开当前连接；进行中的传输会先暂停，重绑后从检查点继续。",
   "network.confirmWarning": "对端需要重新发现本机，使用旧地址的连接会超时。",
@@ -287,11 +284,9 @@ const zh: Messages = {
   "network.switchFailed": "切换失败：{message}",
   "network.copyInterfaces": "复制接口与地址",
   "network.copiedInterfaces": "已复制接口与地址。",
-  "network.guidanceTitle": "如何恢复",
   "network.guidanceManualLost":
     "所选地址已不存在。请重新选择网卡与地址，或把网络接回后等待自动恢复。",
   "network.guidanceUnavailable": "监听未就绪。请选择另一块网卡，或确认网线、Wi-Fi 已连接。",
-  "network.guidancePick": "在“本机网卡”中选择另一个地址，然后点“切换并重绑”。",
   "network.guidanceError": "最近一次错误：{message}",
   "network.pinnedNote": "已把套接字绑定到该网卡。",
   "network.unpinnedNote": "当前平台未固定套接字到网卡，流量仍可能经 VPN 或其他路由发出。",
@@ -847,8 +842,7 @@ const en: Messages = {
   "network.note":
     "mDNS is preferred; UDP gateway probe and limited broadcast are a fallback when a hotspot filters mDNS. Both are only hints and never create trust; every pairing still uses TLS and the six-digit SAS check.",
   "network.selectionTitle": "Network interface",
-  "network.selectionBody":
-    "Pick the adapter and address used for listening and advertising. One address is active at a time.",
+  "network.selectionBody": "Pick the adapter and address used for listening and advertising.",
   "network.showVirtualLabel": "Show virtual and VPN adapters",
   "network.showVirtualBody":
     "Hidden by default: they usually lead to a VPN or a virtual switch and cannot carry LAN transfers. Turn on if you need one.",
@@ -860,11 +854,8 @@ const en: Messages = {
   "network.modeAuto": "Automatic",
   "network.modeManual": "Manual",
   "network.modeAutoHint":
-    "Prefers the default-route interface and avoids VPN and virtual adapters; re-selects when the network changes.",
-  "network.modeManualHint":
-    "Keeps the chosen adapter and address; if the address disappears Fluxy reports it and waits instead of switching silently.",
+    "Prefers the default-route interface and re-selects when the network changes.",
   "network.interfaceList": "Local adapters",
-  "network.interfaceListHint": "This list stays on this device and never enters the protocol.",
   "network.interfaceRecommended": "Recommended",
   "network.interfaceDefaultRoute": "Default route",
   "network.interfaceVirtual": "Virtual/VPN",
@@ -885,7 +876,6 @@ const en: Messages = {
   "network.sourceLoopback": "loopback",
   "network.sourceManual": "manual",
   "network.revert": "Revert",
-  "network.pendingChange": "Unapplied change",
   "network.confirmTitle": "Switch network interface?",
   "network.confirmBody":
     "Switching drops current connections; transfers in flight pause first and resume from their checkpoint after the rebind.",
@@ -896,12 +886,10 @@ const en: Messages = {
   "network.switchFailed": "Switch failed: {message}",
   "network.copyInterfaces": "Copy interfaces and addresses",
   "network.copiedInterfaces": "Interfaces and addresses copied.",
-  "network.guidanceTitle": "How to recover",
   "network.guidanceManualLost":
     "The chosen address is gone. Pick another adapter and address, or plug the network back in and wait for it to return.",
   "network.guidanceUnavailable":
     "The listener is not ready. Pick another adapter, or check that the cable or Wi-Fi is connected.",
-  "network.guidancePick": "Choose another address under Local adapters, then switch and rebind.",
   "network.guidanceError": "Most recent error: {message}",
   "network.pinnedNote": "The socket is pinned to this adapter.",
   "network.unpinnedNote":

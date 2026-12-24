@@ -1,7 +1,6 @@
 import { createEffect, createMemo, createSignal } from "solid-js";
 import type { InterfaceOptionView, NetworkStatusView } from "../../bindings";
 import { useI18n } from "../../i18n";
-import { copyText } from "../../lib/format";
 import { useEngine } from "../../state/engine";
 import { showVirtualAdapters } from "../../state/network-filter";
 import { toast } from "../../ui";
@@ -9,7 +8,6 @@ import {
   addressChoices,
   choiceForAddress,
   currentChoice,
-  interfaceReport,
   isCurrentChoice,
   isNetworkDown,
   sameChoice,
@@ -31,7 +29,6 @@ export type NetworkSwitchState = {
   chooseAddress: (option: InterfaceOptionView, address: string) => void;
   reset: () => void;
   apply: () => Promise<boolean>;
-  copyInterfaces: () => Promise<void>;
 };
 
 /**
@@ -68,11 +65,17 @@ export function useNetworkSwitch(open: () => boolean): NetworkSwitchState {
   );
 
   const pending = createMemo<NetworkChoice | null>(() => picked() ?? currentChoice(network()));
-  const choices = createMemo(() =>
-    addressChoices(network()).filter(
-      (choice) => showVirtualAdapters() || !choice.option.virtual_adapter,
-    ),
-  );
+  // The filter hides other virtual adapters, but never the address this device
+  // is using right now: without its row the chooser would highlight nothing.
+  const choices = createMemo(() => {
+    const current = currentChoice(network());
+    return addressChoices(network()).filter(
+      (choice) =>
+        showVirtualAdapters() ||
+        !choice.option.virtual_adapter ||
+        sameChoice(current, choiceForAddress(choice.option, choice.address)),
+    );
+  });
   const dirty = createMemo(() => {
     const choice = pending();
     return choice !== null && !isCurrentChoice(network(), choice);
@@ -119,14 +122,6 @@ export function useNetworkSwitch(open: () => boolean): NetworkSwitchState {
     }
   }
 
-  async function copyInterfaces() {
-    if (await copyText(interfaceReport(network()))) {
-      toast.success(t("network.copiedInterfaces"));
-    } else {
-      toast.error(t("common.copyFailed"));
-    }
-  }
-
   return {
     network,
     choices,
@@ -141,6 +136,5 @@ export function useNetworkSwitch(open: () => boolean): NetworkSwitchState {
     chooseAddress,
     reset,
     apply,
-    copyInterfaces,
   };
 }

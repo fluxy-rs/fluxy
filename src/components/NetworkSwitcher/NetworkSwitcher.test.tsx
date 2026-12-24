@@ -21,7 +21,7 @@ function renderSwitcher(
 }
 
 function openChooser() {
-  fireEvent.click(screen.getByRole("button", { name: "切换网络接口：Ethernet · 192.168.1.20" }));
+  fireEvent.click(screen.getByRole("button", { name: /^切换网络接口：/ }));
   return screen.getByRole("dialog");
 }
 
@@ -150,6 +150,47 @@ describe("NetworkSwitcher", () => {
     expect(within(dialog).getByText("172.20.16.1")).toBeInTheDocument();
   });
 
+  it("keeps the virtual adapter in use visible even while the filter is off", () => {
+    renderSwitcher({
+      interface: "vEthernet (Default Switch)",
+      local_address: "172.20.16.1",
+      interface_index: 22,
+      selection_mode: "manual",
+      selection_source: "manual",
+      interface_options: [
+        {
+          name: "vEthernet (Default Switch)",
+          label: "vEthernet (Default Switch)",
+          kind: "ethernet",
+          index: 22,
+          up: true,
+          virtual_adapter: true,
+          default_route: false,
+          addresses: ["172.20.16.1"],
+          recommended: false,
+        },
+        {
+          name: "Ethernet",
+          label: "Ethernet",
+          kind: "ethernet",
+          index: 7,
+          up: true,
+          virtual_adapter: false,
+          default_route: true,
+          addresses: ["192.168.1.20"],
+          recommended: true,
+        },
+      ],
+    });
+    const dialog = openChooser();
+    const current = within(dialog).getByRole("button", {
+      name: /vEthernet.*172\.20\.16\.1/,
+    });
+
+    expect(current).toHaveAttribute("aria-pressed", "true");
+    expect(current).toHaveTextContent("使用中");
+  });
+
   it("keeps the failed proposal and says how to recover", async () => {
     renderSwitcher(
       {},
@@ -164,7 +205,9 @@ describe("NetworkSwitcher", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /Wi-Fi.*10\.0\.0\.5/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "切换并重绑" }));
 
-    await waitFor(() => expect(within(dialog).getByText(/如何恢复/)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(within(dialog).getByText(/监听未就绪。请选择另一块网卡/)).toBeInTheDocument(),
+    );
     expect(within(dialog).getByText(/最近一次错误：network_unavailable/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeEnabled();
   });

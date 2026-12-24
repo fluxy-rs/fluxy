@@ -6,7 +6,7 @@ import { useEngine } from "../../state/engine";
 import { setShowVirtualAdapters, showVirtualAdapters } from "../../state/network-filter";
 import { Button, toast } from "../../ui";
 import { Row, Section } from "../Section";
-import { interfaceReport, rebindReport, sourceKey } from "../NetworkSwitcher/NetworkSwitcher.utils";
+import { interfaceReport, rebindReport, sourceKey } from "../../lib/network-report";
 
 /**
  * The adapter filter and the read-only facts about the current listener.

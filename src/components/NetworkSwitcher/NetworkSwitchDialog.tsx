@@ -27,7 +27,7 @@ export function NetworkSwitchDialog(props: {
       width="md"
       dismissible={!state.applying()}
       contentClass="fx-network-dialog"
-      bodyClass="min-h-0 flex-1 overflow-hidden"
+      bodyClass="min-h-0 flex-auto overflow-hidden"
       footer={
         <>
           <Button
@@ -56,25 +56,21 @@ export function NetworkSwitchDialog(props: {
       <NetworkSwitchGuidance state={state} />
       <NetworkChoiceList state={state} />
       <Show when={state.dirty()}>
-        <div class="flex flex-col gap-1.5 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="rounded-full bg-warning/15 px-2 py-0.5 text-label text-warning">
-              {t("network.pendingChange")}
-            </span>
-            <strong class="text-xs text-warning">{t("network.confirmTitle")}</strong>
-            <Button
-              class="ml-auto"
-              variant="ghost"
-              size="xs"
-              icon={<RotateCcw size={12} />}
-              disabled={state.applying()}
-              onClick={() => state.reset()}
-            >
-              {t("network.revert")}
-            </Button>
+        <div class="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
+          <div class="flex min-w-0 flex-1 flex-col gap-0.5 text-xs">
+            <strong class="text-warning">{t("network.confirmTitle")}</strong>
+            <p class="text-label">{t("network.confirmBody")}</p>
+            <p class="text-label text-destructive">{t("network.confirmWarning")}</p>
           </div>
-          <p class="text-body-sm">{t("network.confirmBody")}</p>
-          <p class="text-body-sm text-destructive">{t("network.confirmWarning")}</p>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon={<RotateCcw size={12} />}
+            disabled={state.applying()}
+            onClick={() => state.reset()}
+          >
+            {t("network.revert")}
+          </Button>
         </div>
       </Show>
     </Dialog>
