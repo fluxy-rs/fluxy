@@ -1027,9 +1027,11 @@ keeps the address and the desktop shell reports 2003 until it comes back.
 
 ## Network interface selection and diagnostics (M3-06)
 
-The interface chooser lives on the device page, above the device list and the
-conversation, because an address is chosen while sending something. Its tests
-are component tests plus the contract they rely on:
+The interface chooser opens from a compact **Local network** footer at the bottom
+of the device list (the settings list carries the same trigger), because an
+address is chosen while sending something. **Settings → Connection** holds the
+virtual-adapter filter and the facts about the current listener. Its tests are
+component tests plus the contract they rely on:
 
 ~~~text
 bun run test:frontend
@@ -1037,30 +1039,33 @@ cargo test -p fluxy --lib contract::tests::a_bad_network_selection
 cargo test -p fluxy --lib network::tests
 ~~~
 
-- `src/components/NetworkSwitcher/NetworkSwitcher.test.tsx` renders the strip
+- `src/components/NetworkSwitcher/NetworkSwitcher.test.tsx` renders the trigger
   against a fixture with an Ethernet adapter (recommended, default route, active)
-  and a Wi-Fi adapter. It asserts the strip names the adapter and address, that
+  and a Wi-Fi adapter. It asserts the trigger names the adapter and address, that
   opening it lists the automatic choice plus one option per adapter address, that
   the current and pending marks differ once another option is picked, and that
   the confirm button stays disabled until the choice differs from the runtime's.
 - Picking **Wi-Fi** and confirming sends `("manual", "Wi-Fi", "10.0.0.5")`; the
   automatic choice sends `("auto", null, null)`. The dialog names the
-  consequences first: current sessions drop, transfers pause and resume from
-  their checkpoint.
+  consequences when a change is pending: current sessions drop, transfers pause
+  and resume from their checkpoint.
 - A rejected switch keeps the proposed selection and shows the recovery block with
   the error, so the same choice can be retried. A runtime state of `unavailable`
   with a manual selection shows the lost-address wording and leaves the apply
   button disabled until another option is picked.
-- Edge cases: virtual and disconnected adapters get their own chips and a down
-  adapter cannot be chosen; the copy action writes the interface report (mode,
-  source, interface, address, listen address, pinned, rebind count) and one line
-  per adapter; automatic mode is marked **in use** and cannot be re-applied.
+- Virtual/VPN adapters are hidden by default: a fixture with a virtual adapter
+  does not show its address until the filter switch is on, while a down adapter is
+  still listed and cannot be chosen. `src/components/Settings/ConnectionSettings.test.tsx`
+  toggles the filter switch, reads the listener facts (current usage, pinned note,
+  rebind state) and copies the interface report (mode, source, interface, address,
+  listen address, pinned, rebind count, one line per adapter). Automatic mode is
+  marked **in use** and cannot be re-applied.
 - A snapshot tick that leaves the network alone (a transfer progress update) must
   not rebuild the option rows: the focused option keeps focus. While a switch is
-  in flight the dialog cannot be dismissed and its options and confirm are
+  in flight the dialog cannot be dismissed and its options, confirm and revert are
   disabled, so a reopen cannot start a second switch; the transient `stopped`
   state a rebind passes through is not worded as a lost address.
-- `src/test/device-section.test.tsx` pins the strip to the device page and opens
+- `src/test/device-section.test.tsx` pins the trigger to the device page and opens
   the chooser from there.
 - `a_bad_network_selection_is_rejected_with_2003` pins the command's own contract,
   which the chooser's guidance depends on: an unknown mode, an unparsable address,
@@ -1068,12 +1073,15 @@ cargo test -p fluxy --lib network::tests
   return 2003 with a message that names what is missing.
 
 Manual check: open **Devices** on a machine with more than one adapter. The
-**Local network** strip must name the adapter Fluxy is using and its address.
+**Local network** footer must name the adapter Fluxy is using and its address.
 Open it, pick the other adapter's address, and confirm: the tray keeps working,
 the peers list repopulates through discovery within a few seconds, and an
-in-flight transfer shows **paused** and then resumes. Then pick an adapter whose
-address does not exist (a manual config edit is the cheapest way) and confirm the
-strip and the chooser show the recovery block instead of a generic error.
+in-flight transfer shows **paused** and then resumes. Turn on **Show virtual and
+VPN adapters** under **Settings → Connection** and check the VPN adapter appears in
+the chooser; the same section shows whether the socket is pinned and rebind count.
+Then pick an adapter whose address does not exist (a manual config edit is the
+cheapest way) and confirm the footer and the chooser show the recovery block
+instead of a generic error.
 
 ## Folder batches (M3-07)
 

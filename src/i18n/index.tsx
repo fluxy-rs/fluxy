@@ -244,7 +244,9 @@ const zh: Messages = {
     "mDNS 优先；mDNS 被热点隔离时可使用 UDP 网关探测与有限广播回退。两者都只提供线索，不创建信任；所有配对仍经过 TLS 与六位 SAS 核对。",
   "network.selectionTitle": "网络接口",
   "network.selectionBody": "选择监听与广播使用的网卡和地址；同一时间只使用一个地址。",
-  "network.movedToDevices": "在设备页顶部的“本机网络”里切换网卡和地址。",
+  "network.showVirtualLabel": "显示虚拟与 VPN 网卡",
+  "network.showVirtualBody":
+    "默认隐藏：它们通常只通向 VPN 或虚拟交换机，不能用于局域网传输。需要时再打开。",
   "network.localNetwork": "本机网络",
   "network.switchAction": "切换",
   "network.switchAria": "切换网络接口：{interface} · {address}",
@@ -847,8 +849,9 @@ const en: Messages = {
   "network.selectionTitle": "Network interface",
   "network.selectionBody":
     "Pick the adapter and address used for listening and advertising. One address is active at a time.",
-  "network.movedToDevices":
-    "Switch the adapter and address from the Local network strip at the top of Devices.",
+  "network.showVirtualLabel": "Show virtual and VPN adapters",
+  "network.showVirtualBody":
+    "Hidden by default: they usually lead to a VPN or a virtual switch and cannot carry LAN transfers. Turn on if you need one.",
   "network.localNetwork": "Local network",
   "network.switchAction": "Switch",
   "network.switchAria": "Switch network interface: {interface} · {address}",

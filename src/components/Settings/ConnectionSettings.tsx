@@ -3,14 +3,16 @@ import { useEngine } from "../../state/engine";
 import { useI18n } from "../../i18n";
 import { Section } from "../Section";
 import { NetworkDiagnostics } from "../NetworkDiagnostics";
+import { NetworkAdapterSettings } from "./NetworkAdapterSettings";
 import { TrustedDevices } from "../TrustedDevices";
 
 /**
  * How this machine is reachable, and who is allowed to reach it.
  *
- * The interface picker lives at the top of the device page, where an address
- * is chosen while sending something. What stays here is the reference: the
- * discovery diagnostics and who is allowed to reach this machine.
+ * The interface chooser opens from the footer at the bottom of the device list,
+ * where an address is chosen while sending something. What stays here is the
+ * reference: the virtual-adapter filter, the listener facts, the discovery
+ * diagnostics and who is allowed to reach this machine.
  */
 export function ConnectionSettings() {
   const engine = useEngine();
@@ -24,7 +26,7 @@ export function ConnectionSettings() {
           {t("network.blocked")}
         </p>
       </Show>
-      <p class="text-label text-muted-foreground">{t("network.movedToDevices")}</p>
+      <NetworkAdapterSettings />
       <NetworkDiagnostics />
       <Section
         id="connection-trust"

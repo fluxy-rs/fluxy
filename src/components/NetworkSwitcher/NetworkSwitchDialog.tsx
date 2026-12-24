@@ -3,19 +3,16 @@ import { useI18n } from "../../i18n";
 import { Check, LoaderCircle, RotateCcw } from "../../lib/icons";
 import { Button, Dialog } from "../../ui";
 import { NetworkChoiceList } from "./NetworkChoiceList";
-import { NetworkSwitchDetails } from "./NetworkSwitchDetails";
 import { NetworkSwitchGuidance } from "./NetworkSwitchGuidance";
-import { sourceKey } from "./NetworkSwitcher.utils";
 import { useNetworkSwitch } from "./useNetworkSwitch";
 
-/** The chooser the device-page summary opens. */
+/** The chooser the list-footer trigger opens. */
 export function NetworkSwitchDialog(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useI18n();
   const state = useNetworkSwitch(() => props.open);
-  const network = () => state.network();
 
   async function confirm() {
     if (await state.apply()) props.onOpenChange(false);
@@ -29,6 +26,8 @@ export function NetworkSwitchDialog(props: {
       description={t("network.selectionBody")}
       width="md"
       dismissible={!state.applying()}
+      contentClass="fx-network-dialog"
+      bodyClass="min-h-0 flex-1 overflow-hidden"
       footer={
         <>
           <Button
@@ -55,17 +54,6 @@ export function NetworkSwitchDialog(props: {
       }
     >
       <NetworkSwitchGuidance state={state} />
-      <p class="flex flex-wrap items-center gap-x-2 text-body-sm">
-        <span>
-          {t("network.currentUsage", {
-            interface: network().interface ?? t("network.none"),
-            address: network().local_address ?? t("network.none"),
-          })}
-        </span>
-        <span class="text-label text-muted-foreground">
-          · {t(sourceKey(network().selection_source))}
-        </span>
-      </p>
       <NetworkChoiceList state={state} />
       <Show when={state.dirty()}>
         <div class="flex flex-col gap-1.5 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
@@ -89,7 +77,6 @@ export function NetworkSwitchDialog(props: {
           <p class="text-body-sm text-destructive">{t("network.confirmWarning")}</p>
         </div>
       </Show>
-      <NetworkSwitchDetails state={state} />
     </Dialog>
   );
 }

@@ -7,13 +7,13 @@ import { NetworkSwitchDialog } from "./NetworkSwitchDialog";
 import { isNetworkDown } from "./NetworkSwitcher.utils";
 
 /**
- * The local network, where it is needed: at the top of the device page.
+ * The local network, at the bottom of a list rather than across the page.
  *
  * The interface selection used to sit in Settings -> Connection. On a LAN the
  * address walks with the network, so choosing it belongs to the moment of
- * sending a message rather than to a one-time preference: this strip always
- * shows the adapter and address the listener is on, and opens the picker that
- * switches them without a trip through Settings.
+ * sending a message; a full-width strip above the device page still took too
+ * much room, so this is a small footer showing the adapter and address the
+ * listener is on. Clicking it opens the chooser.
  */
 export function NetworkSwitcher() {
   const engine = useEngine();
@@ -27,52 +27,49 @@ export function NetworkSwitcher() {
     network().selection_mode === "manual" ? t("network.modeManual") : t("network.modeAuto");
 
   return (
-    <section class="shrink-0 px-3 pt-3" aria-label={t("network.localNetwork")}>
+    <section class="shrink-0 border-t border-border" aria-label={t("network.localNetwork")}>
       <button
         type="button"
-        class={[
-          "flex w-full items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5 text-left transition-colors hover:bg-muted",
-          down() ? "border-warning/50" : "border-border",
-        ]}
+        class="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/60"
         aria-haspopup="dialog"
         aria-expanded={ariaBoolean(open())}
         aria-label={t("network.switchAria", {
           interface: interfaceLabel(),
           address: addressLabel(),
         })}
+        title={t("network.switchAction")}
         onClick={() => setOpen(true)}
       >
         <span
           class={[
-            "grid size-8 shrink-0 place-items-center rounded-lg",
+            "grid size-6 shrink-0 place-items-center rounded-md",
             down() ? "bg-warning/15 text-warning" : "bg-muted text-muted-foreground",
           ]}
         >
-          <Show when={down()} fallback={<Network size={16} aria-hidden="true" />}>
-            <ShieldAlert size={16} aria-hidden="true" />
+          <Show when={down()} fallback={<Network size={14} aria-hidden="true" />}>
+            <ShieldAlert size={14} aria-hidden="true" />
           </Show>
         </span>
-        <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span class="flex flex-wrap items-center gap-1.5 text-label text-muted-foreground">
+        <span class="flex min-w-0 flex-1 flex-col leading-tight">
+          <span class="flex items-center gap-1.5 text-label text-muted-foreground">
             {t("network.localNetwork")}
             <span class="rounded-full border border-border px-1.5 text-micro">{modeLabel()}</span>
             <Show when={down()}>
               <span class="text-warning">{t("network.stateUnavailable")}</span>
             </Show>
           </span>
-          <span class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-            <strong class="truncate text-body font-medium">{interfaceLabel()}</strong>
-            <span class="font-mono text-body-sm text-muted-foreground">{addressLabel()}</span>
+          <span class="flex min-w-0 items-baseline gap-1.5">
+            <strong class="truncate text-body-sm font-medium">{interfaceLabel()}</strong>
+            <span class="truncate font-mono text-label text-muted-foreground">
+              {addressLabel()}
+            </span>
           </span>
         </span>
-        <span class="flex shrink-0 items-center gap-1 text-label text-muted-foreground">
-          {t("network.switchAction")}
-          <ChevronDown size={14} aria-hidden="true" />
-        </span>
+        <ChevronDown size={14} class="shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
 
       <Show when={down()}>
-        <p class="mt-1.5 flex items-start gap-1.5 px-1 text-label text-warning" role="alert">
+        <p class="flex items-start gap-1.5 px-3 pb-2 text-label text-warning" role="alert">
           <ShieldAlert size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
           <span>
             {network().selection_mode === "manual"

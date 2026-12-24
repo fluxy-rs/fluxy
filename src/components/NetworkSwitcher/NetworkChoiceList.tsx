@@ -96,7 +96,11 @@ export function NetworkChoiceList(props: { state: NetworkSwitchState }) {
   const auto: NetworkChoice = { mode: "auto" };
 
   return (
-    <div class="flex flex-col gap-2" role="group" aria-label={t("network.modeLabel")}>
+    <div
+      class="flex min-h-0 flex-1 flex-col gap-2"
+      role="group"
+      aria-label={t("network.modeLabel")}
+    >
       <ChoiceButton
         pressed={props.state.isPending(auto)}
         disabled={props.state.applying()}
@@ -118,7 +122,7 @@ export function NetworkChoiceList(props: { state: NetworkSwitchState }) {
         <span class="text-sm font-medium">{t("network.interfaceList")}</span>
         <span class="text-label text-muted-foreground">{t("network.modeManualHint")}</span>
       </div>
-      <ul class="flex max-h-72 flex-col gap-1.5 overflow-y-auto">
+      <ul class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
         <For each={props.state.choices()} keyed={false}>
           {(choice) => (
             <li>

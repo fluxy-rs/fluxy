@@ -798,6 +798,21 @@ html:lang(he) {
 }
 
 /*
+ * The network chooser: a fixed sheet whose only scrolling part is the address
+ * list. The generic dialog max-width is a utility from this app, so it beat
+ * the library's viewport cap by source order and overflowed narrow windows;
+ * this unlayered rule clamps the width and height instead.
+ */
+.fx-network-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(32rem, calc(100vw - 2rem));
+  max-width: none;
+  height: min(34rem, calc(100dvh - 2rem));
+  overflow: hidden;
+}
+
+/*
  * The chosen item of a policy group.
  *
  * neut's toggle group marks the selected item with `bg-muted`, which is the

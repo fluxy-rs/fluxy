@@ -34,6 +34,10 @@ export type AppDialogProps = {
    * answer unlocks something has to stay answerable.
    */
   dismissible?: boolean;
+  /** Extra classes for the content surface, e.g. a chooser that fixes its own height. */
+  contentClass?: string;
+  /** Extra classes for the body wrapper around `children`. */
+  bodyClass?: string;
 } & Omit<DialogProps, "open" | "onOpenChange" | "children">;
 
 export function Dialog(props: AppDialogProps) {
@@ -50,6 +54,8 @@ export function Dialog(props: AppDialogProps) {
     "width",
     "returnFocus",
     "dismissible",
+    "contentClass",
+    "bodyClass",
     "class",
   );
 
@@ -87,7 +93,11 @@ export function Dialog(props: AppDialogProps) {
         // white-background utility into a later layer, which outranks that
         // dark variant and left every dialog white-on-white in the dark theme.
         // A named rule with the tokens keeps the surface correct in both.
-        class={["fx-dialog max-w-lg gap-4 p-5", props.width === "sm" ? "max-w-sm" : ""]}
+        class={[
+          "fx-dialog max-w-lg gap-4 p-5",
+          props.width === "sm" ? "max-w-sm" : "",
+          props.contentClass ?? "",
+        ]}
         dismissOnOverlayClick={props.dismissible !== false}
         showCloseButton={false}
       >
@@ -98,7 +108,7 @@ export function Dialog(props: AppDialogProps) {
           </Show>
         </DialogHeader>
         <Show when={props.children}>
-          <div class="flex flex-col gap-3 text-sm">{props.children}</div>
+          <div class={["flex flex-col gap-3 text-sm", props.bodyClass ?? ""]}>{props.children}</div>
         </Show>
         <Show when={props.footer}>
           <DialogFooter>{props.footer}</DialogFooter>

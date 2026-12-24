@@ -3,6 +3,7 @@ import type { InterfaceOptionView, NetworkStatusView } from "../../bindings";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/format";
 import { useEngine } from "../../state/engine";
+import { showVirtualAdapters } from "../../state/network-filter";
 import { toast } from "../../ui";
 import {
   addressChoices,
@@ -67,7 +68,11 @@ export function useNetworkSwitch(open: () => boolean): NetworkSwitchState {
   );
 
   const pending = createMemo<NetworkChoice | null>(() => picked() ?? currentChoice(network()));
-  const choices = createMemo(() => addressChoices(network()));
+  const choices = createMemo(() =>
+    addressChoices(network()).filter(
+      (choice) => showVirtualAdapters() || !choice.option.virtual_adapter,
+    ),
+  );
   const dirty = createMemo(() => {
     const choice = pending();
     return choice !== null && !isCurrentChoice(network(), choice);

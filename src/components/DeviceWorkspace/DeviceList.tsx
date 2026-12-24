@@ -3,6 +3,7 @@ import { For, Show } from "solid-js";
 import { useI18n } from "../../i18n";
 import { Plus, Search, ShieldCheck, Wifi } from "../../lib/icons";
 import { PaneHeader } from "../Workspace";
+import { NetworkSwitcher } from "../NetworkSwitcher";
 import { EMPTY_PREVIEW, PeerRow } from "./PeerRow";
 import { useDeviceList } from "./useDeviceList";
 
@@ -112,6 +113,8 @@ export function DeviceList(props: {
           </p>
         </Show>
       </div>
+
+      <NetworkSwitcher />
     </>
   );
 }

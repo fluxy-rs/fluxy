@@ -4,7 +4,6 @@ import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { toast } from "../ui";
 import { Workspace } from "../components/Workspace";
-import { NetworkSwitcher } from "../components/NetworkSwitcher";
 import { DeviceList } from "../components/DeviceWorkspace/DeviceList";
 import { DeviceWorkspace } from "../components/DeviceWorkspace/DeviceWorkspace";
 import { AddDeviceDialog } from "../components/AddDeviceDialog";
@@ -80,7 +79,6 @@ export function DevicesPage() {
 
   return (
     <>
-      <NetworkSwitcher />
       <Workspace
         label={t("devices.listAria")}
         detailOpen={Boolean(openId()) && compact()}

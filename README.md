@@ -187,18 +187,21 @@ cargo run -p fluxy-cli -- serve --address 192.168.1.20 --data-dir ./.fluxy-a
 ```
 
 In the desktop app the same choice is a persisted preference (`network` in
-`config.json`) and the **Local network** strip at the top of **Devices** drives it
-through `set_network_selection`. The strip always shows the adapter and address
-the listener is on; clicking it opens a chooser for the automatic pick or any
-adapter address. The chooser shows why the current address was chosen, whether
-the socket is pinned, how often a network change has rebound the listener, every
-adapter's kind, index, addresses and recommended/default-route/virtual marks, and
-a copy button that writes the interface list as text for support. Choosing a
-different option shows the warning before applying, because a switch drops
-current sessions and pauses transfers in flight (they resume from their
-checkpoint). A manual pick that disappears is reported as error 2003 with the
-recovery steps - choose another address, or plug the network back in - and the
-app never downgrades to a different address on its own.
+`config.json`) and the **Local network** footer at the bottom of the **Devices**
+list (the settings list carries the same trigger) drives it through
+`set_network_selection`. The trigger always shows the adapter and address the
+listener is on; clicking it opens a chooser for the automatic pick or any
+adapter address, with its kind, index, address marks and the recommended/
+default-route badges. Virtual and VPN adapters are hidden by default because
+they cannot carry a LAN transfer; **Settings → Connection** has the switch that
+shows them, plus why the current address was chosen, whether the socket is
+pinned, how often a network change has rebound the listener, and a copy button
+for the interface list. Choosing a different option shows the warning before
+applying, because a switch drops current sessions and pauses transfers in flight
+(they resume from their checkpoint). A manual pick that disappears is reported
+as error 2003 with the recovery steps - choose another address, or plug the
+network back in - and the app never downgrades to a different address on its
+own.
 
 Loopback is never advertised. A listener on a loopback address prints
 `discovery=disabled-loopback`; direct loopback pairing remains available only

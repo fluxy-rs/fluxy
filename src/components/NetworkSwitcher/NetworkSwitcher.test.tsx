@@ -5,6 +5,7 @@ import type { NetworkStatusView } from "../../bindings";
 import { makeNetwork, makeSnapshot } from "../../test/fixtures";
 import { createMockEngine } from "../../test/mock-engine";
 import { renderWithEngine, settle } from "../../test/render";
+import { setShowVirtualAdapters } from "../../state/network-filter";
 import { NetworkSwitcher } from "./NetworkSwitcher";
 
 function renderSwitcher(
@@ -107,7 +108,7 @@ describe("NetworkSwitcher", () => {
     expect(within(dialog).getByRole("button", { name: /^自动/ })).toHaveTextContent("使用中");
   });
 
-  it("marks virtual and disconnected adapters and will not pick a down one", () => {
+  it("hides virtual/VPN adapters by default and shows them once enabled", async () => {
     renderSwitcher({
       interface_options: [
         {
@@ -136,11 +137,17 @@ describe("NetworkSwitcher", () => {
     });
     const dialog = openChooser();
 
-    expect(within(dialog).getByText("虚拟/VPN")).toBeInTheDocument();
+    expect(within(dialog).queryByText("虚拟/VPN")).toBeNull();
+    expect(within(dialog).queryByText("172.20.16.1")).toBeNull();
     expect(within(dialog).getByText("未连接")).toBeInTheDocument();
     expect(
       within(dialog).getByRole("button", { name: /Ethernet.*169\.254\.210\.249/ }),
     ).toBeDisabled();
+
+    setShowVirtualAdapters(true);
+    await settle();
+    expect(within(dialog).getByText("虚拟/VPN")).toBeInTheDocument();
+    expect(within(dialog).getByText("172.20.16.1")).toBeInTheDocument();
   });
 
   it("keeps the failed proposal and says how to recover", async () => {
@@ -182,25 +189,6 @@ describe("NetworkSwitcher", () => {
     expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: /Wi-Fi.*10\.0\.0\.5/ }));
     expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeEnabled();
-  });
-
-  it("copies the interface list and addresses for support", async () => {
-    const writeText = vi.fn(async (_text: string) => {});
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
-    renderSwitcher();
-    const dialog = openChooser();
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "复制接口与地址" }));
-
-    await waitFor(() => expect(writeText).toHaveBeenCalled());
-    const text = String(writeText.mock.calls[0][0]);
-    expect(text).toContain("mode=auto");
-    expect(text).toContain("pinned=true");
-    expect(text).toContain("Wi-Fi");
-    expect(text).toContain("192.168.1.20");
   });
 
   it("keeps a focused option through an unrelated snapshot refresh", async () => {
@@ -254,12 +242,11 @@ describe("NetworkSwitcher", () => {
     expect(screen.queryByText(/所选地址已不存在/)).toBeNull();
   });
 
-  it("shows the recommended mark and the unpinned note", () => {
-    renderSwitcher({ interface_pinned: false });
+  it("marks the recommended adapter and the default route", () => {
+    renderSwitcher();
     const dialog = openChooser();
 
     expect(within(dialog).getByText("推荐")).toBeInTheDocument();
     expect(within(dialog).getByText("默认路由")).toBeInTheDocument();
-    expect(within(dialog).getByText(/当前平台未固定套接字到网卡/)).toBeInTheDocument();
   });
 });
