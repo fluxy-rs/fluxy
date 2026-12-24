@@ -27,7 +27,7 @@ export function NetworkSwitchDialog(props: {
       width="md"
       dismissible={!state.applying()}
       contentClass="fx-network-dialog"
-      bodyClass="min-h-0 flex-auto overflow-hidden"
+      bodyClass="min-h-0 flex-auto overflow-y-auto"
       footer={
         <>
           <Button

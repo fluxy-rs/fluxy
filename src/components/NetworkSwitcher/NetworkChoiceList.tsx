@@ -96,11 +96,7 @@ export function NetworkChoiceList(props: { state: NetworkSwitchState }) {
   const auto: NetworkChoice = { mode: "auto" };
 
   return (
-    <div
-      class="flex min-h-0 flex-auto flex-col gap-2"
-      role="group"
-      aria-label={t("network.modeLabel")}
-    >
+    <div class="contents" role="group" aria-label={t("network.modeLabel")}>
       <ChoiceButton
         pressed={props.state.isPending(auto)}
         disabled={props.state.applying()}

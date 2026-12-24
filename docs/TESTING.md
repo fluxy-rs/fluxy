@@ -1065,6 +1065,10 @@ cargo test -p fluxy --lib network::tests
   in flight the dialog cannot be dismissed and its options, confirm and revert are
   disabled, so a reopen cannot start a second switch; the transient `stopped`
   state a rebind passes through is not worded as a lost address.
+- In the rendered dialog only the address list scrolls at normal window sizes. The
+  list keeps a floor, so at a short viewport - checked at 390x780, 390x600,
+  844x390 and 1024x600 with guidance and the pending warning both shown - the
+  dialog body scrolls as a fallback instead of the list painting over the warning.
 - `src/test/device-section.test.tsx` pins the trigger to the device page and opens
   the chooser from there.
 - `a_bad_network_selection_is_rejected_with_2003` pins the command's own contract,
