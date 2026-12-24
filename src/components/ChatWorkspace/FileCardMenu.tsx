@@ -2,7 +2,6 @@ import { useI18n } from "../../i18n";
 import {
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuPortal,
   ContextMenuSeparator,
 } from "@neut/ui/components/context-menu";
 
@@ -16,23 +15,25 @@ export function FileCardMenu(props: {
 }) {
   const { t } = useI18n();
 
+  // ContextMenuContent already renders its own Portal. Wrapping it in
+  // ContextMenuPortal nests two portals; the inner content then inherits a
+  // delegated-event host of document.body, so Solid cannot find the trigger's
+  // owner and every item's onClick is silently dropped.
   return (
-    <ContextMenuPortal>
-      <ContextMenuContent>
-        <ContextMenuItem onClick={() => props.onReveal()}>
-          {t("transfers.menuReveal")}
-        </ContextMenuItem>
-        <ContextMenuItem variant="destructive" onClick={() => props.onDelete()}>
-          {t("transfers.menuDelete")}
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem onClick={() => props.onDetails()}>
-          {t("transfers.menuDetails")}
-        </ContextMenuItem>
-        <ContextMenuItem disabled={!props.canForward} onClick={() => props.onForward()}>
-          {t("transfers.menuForward")}
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenuPortal>
+    <ContextMenuContent>
+      <ContextMenuItem onClick={() => props.onReveal()}>
+        {t("transfers.menuReveal")}
+      </ContextMenuItem>
+      <ContextMenuItem variant="destructive" onClick={() => props.onDelete()}>
+        {t("transfers.menuDelete")}
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem onClick={() => props.onDetails()}>
+        {t("transfers.menuDetails")}
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!props.canForward} onClick={() => props.onForward()}>
+        {t("transfers.menuForward")}
+      </ContextMenuItem>
+    </ContextMenuContent>
   );
 }
