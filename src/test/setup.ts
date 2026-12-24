@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent } from "@solidjs/testing-library";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, vi } from "vitest";
+import { setShowVirtualAdapters } from "../state/network-filter";
 
 // Solid 2 batches signal writes onto the microtask queue, while `fireEvent`
 // dispatches synchronously. Without a checkpoint every DOM read right after an
@@ -20,6 +21,7 @@ for (const [name, handler] of Object.entries(fireEvent)) {
 
 beforeEach(() => {
   localStorage.clear();
+  setShowVirtualAdapters(false);
   document.documentElement.lang = "";
   // cleanup() only removes what it mounted. Portals and manually appended
   // nodes outlive it, and Solid 2's staged writes make that contamination show

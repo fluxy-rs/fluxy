@@ -114,7 +114,7 @@ pub struct AppConfig {
 ///
 /// The address is stored as a string because a link-local IPv6 address carries
 /// its interface scope ("fe80::1%Wi-Fi") and the user may paste exactly what the
-/// settings page showed. The interface list itself never leaves the machine.
+/// device page showed. The interface list itself never leaves the machine.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NetworkPreference {
     pub mode: SelectionMode,

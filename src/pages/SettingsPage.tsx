@@ -10,6 +10,7 @@ import { ConnectionSettings } from "../components/Settings/ConnectionSettings";
 import { FilesSettings } from "../components/Settings/FilesSettings";
 import { DiagnosticsSettings } from "../components/Settings/DiagnosticsSettings";
 import { AboutSettings } from "../components/Settings/AboutSettings";
+import { NetworkSwitcher } from "../components/NetworkSwitcher";
 
 /**
  * Settings, as a list of decisions rather than a wall of panels.
@@ -69,6 +70,7 @@ export function SettingsPage() {
               }}
             </For>
           </nav>
+          <NetworkSwitcher />
         </>
       }
       detail={

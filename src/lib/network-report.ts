@@ -1,14 +1,27 @@
-import type { NetworkStatusView } from "../../bindings";
-import { formatTime } from "../../lib/format";
-import type { useI18n } from "../../i18n";
+import type { NetworkStatusView } from "../bindings";
+import type { useI18n } from "../i18n";
+import { formatTime } from "./format";
 
 type Translator = ReturnType<typeof useI18n>["t"];
 type Locale = ReturnType<typeof useI18n>["locale"] extends () => infer L ? L : never;
 
+/** Why the picker chose the active address. */
+const SOURCE_KEYS: Record<string, string> = {
+  default_route: "network.sourceDefaultRoute",
+  private_address: "network.sourcePrivateAddress",
+  first_available: "network.sourceFirstAvailable",
+  loopback: "network.sourceLoopback",
+  manual: "network.sourceManual",
+};
+
+export function sourceKey(source: string): string {
+  return SOURCE_KEYS[source] ?? "network.sourceFirstAvailable";
+}
+
 /**
  * The support report for the interface list: one line per adapter, then the
- * binding the runtime actually chose. Pure text, so it lives outside the
- * component and can be eyeballed in a test without rendering anything.
+ * binding the runtime actually chose. Pure text, so it can be eyeballed in a
+ * test without rendering anything. Shared by the chooser and Settings.
  */
 export function interfaceReport(view: NetworkStatusView): string {
   const lines = view.interface_options.map((option) => {

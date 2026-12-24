@@ -1,0 +1,78 @@
+import { Show } from "solid-js";
+import { useI18n } from "../../i18n";
+import { Check, LoaderCircle, RotateCcw } from "../../lib/icons";
+import { Button, Dialog } from "../../ui";
+import { NetworkChoiceList } from "./NetworkChoiceList";
+import { NetworkSwitchGuidance } from "./NetworkSwitchGuidance";
+import { useNetworkSwitch } from "./useNetworkSwitch";
+
+/** The chooser the list-footer trigger opens. */
+export function NetworkSwitchDialog(props: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const state = useNetworkSwitch(() => props.open);
+
+  async function confirm() {
+    if (await state.apply()) props.onOpenChange(false);
+  }
+
+  return (
+    <Dialog
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      title={t("network.selectionTitle")}
+      description={t("network.selectionBody")}
+      width="md"
+      dismissible={!state.applying()}
+      contentClass="fx-network-dialog"
+      bodyClass="min-h-0 flex-auto overflow-y-auto"
+      footer={
+        <>
+          <Button
+            variant="outline"
+            disabled={state.applying()}
+            onClick={() => props.onOpenChange(false)}
+          >
+            {t("common.cancel")}
+          </Button>
+          <Button
+            disabled={!state.dirty() || state.applying()}
+            onClick={() => void confirm()}
+            icon={
+              state.applying() ? (
+                <LoaderCircle size={14} class="animate-spin" />
+              ) : (
+                <Check size={14} />
+              )
+            }
+          >
+            {t("network.confirmAction")}
+          </Button>
+        </>
+      }
+    >
+      <NetworkSwitchGuidance state={state} />
+      <NetworkChoiceList state={state} />
+      <Show when={state.dirty()}>
+        <div class="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
+          <div class="flex min-w-0 flex-1 flex-col gap-0.5 text-xs">
+            <strong class="text-warning">{t("network.confirmTitle")}</strong>
+            <p class="text-label">{t("network.confirmBody")}</p>
+            <p class="text-label text-destructive">{t("network.confirmWarning")}</p>
+          </div>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon={<RotateCcw size={12} />}
+            disabled={state.applying()}
+            onClick={() => state.reset()}
+          >
+            {t("network.revert")}
+          </Button>
+        </div>
+      </Show>
+    </Dialog>
+  );
+}
