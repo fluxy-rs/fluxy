@@ -1,18 +1,18 @@
 import { Show } from "solid-js";
-import { ShieldAlert } from "../../lib/icons";
 import { useI18n } from "../../i18n";
-import type { NetworkSettingsState } from "./useNetworkSettings";
+import { ShieldAlert } from "../../lib/icons";
+import type { NetworkSwitchState } from "./useNetworkSwitch";
 
-/** The actionable block shown when the runtime is down or the last apply failed. */
-export function NetworkGuidance(props: { state: NetworkSettingsState }) {
+/** Why the listener is not ready, and what to do next. */
+export function NetworkSwitchGuidance(props: { state: NetworkSwitchState }) {
   const { t } = useI18n();
   const network = () => props.state.network();
 
   return (
     <Show when={props.state.isDown() || props.state.failure()}>
-      <div class="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning" role="alert">
-        <ShieldAlert size={16} aria-hidden="true" />
-        <div>
+      <div class="flex gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning" role="alert">
+        <ShieldAlert size={16} class="shrink-0" aria-hidden="true" />
+        <div class="flex flex-col gap-1">
           <strong>{t("network.guidanceTitle")}</strong>
           <p class="text-body-sm">
             {network().selection_mode === "manual"
@@ -28,7 +28,7 @@ export function NetworkGuidance(props: { state: NetworkSettingsState }) {
             )}
           </Show>
           <Show when={network().detail}>
-            {(detail) => <p class="px-4 py-3 text-xs text-muted-foreground">{detail()}</p>}
+            {(detail) => <p class="text-xs text-muted-foreground">{detail()}</p>}
           </Show>
         </div>
       </div>

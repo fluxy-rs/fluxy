@@ -95,21 +95,29 @@ is refused with code 3002 rather than sending inconsistent bytes.
 | Device name | The name peers see; changing it restarts discovery |
 | Notifications | Desktop notifications for messages, clipboard, and transfers |
 | Start at login | A per-user login item that launches hidden into the tray |
-| Network interface | Automatic or manual adapter and address, with the diagnostics in the panel |
 | Received files | Where incoming files land, with a folder picker and a reset to the default |
 | Trusted devices | Revoke trust and set the per-device clipboard policy |
 | Diagnostics | Copy a support payload; rotate the identity if it was compromised |
 
 ### Choosing a network interface
 
+The **Local network** strip at the top of **Devices** shows the adapter and IP
+address this device is listening on. Click it to open the chooser: pick
+**Automatic** to follow the adapter that carries the default route, or pick one
+of the listed adapter addresses to pin that address. The list also marks the
+adapter in use, the recommended one, the default route, virtual/VPN adapters, and
+adapters that are down. Changing the choice and applying it drops current sessions
+and pauses transfers in flight, which resume from their checkpoint; the chooser
+states that before you confirm. You do not have to leave the page you send from
+when the network changes.
+
 Automatic selection prefers the adapter that carries the default route and avoids
 VPN and hypervisor adapters, re-checking every two seconds so a moved cable is
 followed. Manual selection pins one adapter and address; if that address
 disappears, Fluxy reports error 2003 and keeps waiting for it instead of moving to
-another interface. Switching drops current sessions and pauses transfers in
-flight, which resume from their checkpoint. When the platform cannot pin the
-socket to the adapter, the panel says so, because traffic may still leave through
-a VPN.
+another interface - the network strip turns into a warning and the chooser offers
+the other addresses. When the platform cannot pin the socket to the adapter, the
+chooser says so, because traffic may still leave through a VPN.
 
 ## Tray and background
 

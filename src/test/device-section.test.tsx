@@ -104,4 +104,14 @@ describe("device section", () => {
     );
     expect(screen.getByRole("link", { name: /Peer Two/ })).toBeInTheDocument();
   });
+
+  it("shows the local network at the top of the device page, ready to switch", async () => {
+    renderAt({ snapshot: snapshotWithMessages }, "/devices/peer-1");
+
+    const switcher = await screen.findByRole("button", {
+      name: "切换网络接口：Ethernet · 192.168.1.20",
+    });
+    fireEvent.click(switcher);
+    expect(await screen.findByRole("dialog")).toHaveTextContent("网络接口");
+  });
 });
