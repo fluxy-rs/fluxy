@@ -236,6 +236,7 @@ describe("NetworkSwitcher", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: /Wi-Fi.*10\.0\.0\.5/ })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "还原" })).toBeDisabled();
 
     finish(makeNetwork());
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -79,6 +79,7 @@ export function NetworkSwitchDialog(props: {
               variant="ghost"
               size="xs"
               icon={<RotateCcw size={12} />}
+              disabled={state.applying()}
               onClick={() => state.reset()}
             >
               {t("network.revert")}
