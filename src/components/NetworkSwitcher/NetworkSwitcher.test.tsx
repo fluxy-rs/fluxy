@@ -1,9 +1,10 @@
 import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import type { NetworkStatusView } from "../../bindings";
 import { makeNetwork, makeSnapshot } from "../../test/fixtures";
 import { createMockEngine } from "../../test/mock-engine";
-import { renderWithEngine } from "../../test/render";
+import { renderWithEngine, settle } from "../../test/render";
 import { NetworkSwitcher } from "./NetworkSwitcher";
 
 function renderSwitcher(
@@ -79,10 +80,19 @@ describe("NetworkSwitcher", () => {
     expect(current).toHaveAttribute("aria-pressed", "true");
     expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeDisabled();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: /Wi-Fi.*10\.0\.0\.5/ }));
+    const wifi = within(dialog).getByRole("button", { name: /Wi-Fi.*10\.0\.0\.5/ });
+    fireEvent.click(wifi);
+    expect(wifi).toHaveAttribute("aria-pressed", "true");
+    expect(current).toHaveAttribute("aria-pressed", "false");
+    expect(current).toHaveTextContent("使用中");
+    expect(within(dialog).getByText(/切换会断开当前连接/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/对端需要重新发现本机/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeEnabled();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "还原" }));
+    expect(wifi).toHaveAttribute("aria-pressed", "false");
+    expect(current).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).queryByText(/切换会断开当前连接/)).toBeNull();
     expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeDisabled();
   });
 
@@ -191,5 +201,64 @@ describe("NetworkSwitcher", () => {
     expect(text).toContain("pinned=true");
     expect(text).toContain("Wi-Fi");
     expect(text).toContain("192.168.1.20");
+  });
+
+  it("keeps a focused option through an unrelated snapshot refresh", async () => {
+    const [snapshot, setSnapshot] = createSignal(makeSnapshot({ network: makeNetwork() }));
+    const engine = createMockEngine({ snapshot });
+    renderWithEngine(() => <NetworkSwitcher />, engine);
+    const dialog = openChooser();
+    const wifi = within(dialog).getByRole("button", { name: /Wi-Fi.*10\.0\.0\.5/ });
+    wifi.focus();
+    expect(document.activeElement).toBe(wifi);
+
+    setSnapshot({ ...snapshot(), transfers: [] });
+    await settle();
+
+    expect(wifi.isConnected).toBe(true);
+    expect(document.activeElement).toBe(wifi);
+    expect(within(dialog).getByRole("button", { name: /Wi-Fi.*10\.0\.0\.5/ })).toBe(wifi);
+  });
+
+  it("blocks a second switch and dismissal while the first is in flight", async () => {
+    let finish: (view: NetworkStatusView) => void = () => {};
+    const inFlight = new Promise<NetworkStatusView>((resolve) => {
+      finish = resolve;
+    });
+    const engine = renderSwitcher({}, { setNetworkSelection: vi.fn(() => inFlight) });
+    const dialog = openChooser();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /Wi-Fi.*10\.0\.0\.5/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "切换并重绑" }));
+    expect(engine.setNetworkSelection).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: /Wi-Fi.*10\.0\.0\.5/ })).toBeDisabled();
+
+    finish(makeNetwork());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(engine.setNetworkSelection).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not call the transient stopped state a lost address", () => {
+    renderSwitcher({
+      state: "stopped",
+      selection_mode: "manual",
+      selection_source: "manual",
+    });
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/所选地址已不存在/)).toBeNull();
+  });
+
+  it("shows the recommended mark and the unpinned note", () => {
+    renderSwitcher({ interface_pinned: false });
+    const dialog = openChooser();
+
+    expect(within(dialog).getByText("推荐")).toBeInTheDocument();
+    expect(within(dialog).getByText("默认路由")).toBeInTheDocument();
+    expect(within(dialog).getByText(/当前平台未固定套接字到网卡/)).toBeInTheDocument();
   });
 });

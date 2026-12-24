@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { For, Show, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useI18n } from "../../i18n";
 import { ariaBoolean } from "../../lib/aria";
@@ -41,17 +41,17 @@ function ChoiceButton(props: {
   );
 }
 
-function AddressOption(props: { state: NetworkSwitchState; choice: AddressChoice }) {
+function AddressOption(props: { state: NetworkSwitchState; choice: Accessor<AddressChoice> }) {
   const { t } = useI18n();
-  const option = () => props.choice.option;
-  const value = () => choiceForAddress(option(), props.choice.address);
+  const option = () => props.choice().option;
+  const value = () => choiceForAddress(option(), props.choice().address);
   const pressed = () => props.state.isPending(value());
 
   return (
     <ChoiceButton
       pressed={pressed()}
-      disabled={!option().up}
-      onSelect={() => props.state.chooseAddress(option(), props.choice.address)}
+      disabled={props.state.applying() || !option().up}
+      onSelect={() => props.state.chooseAddress(option(), props.choice().address)}
     >
       <span class="flex w-full flex-wrap items-center gap-1.5">
         <strong>{option().label}</strong>
@@ -76,11 +76,11 @@ function AddressOption(props: { state: NetworkSwitchState; choice: AddressChoice
         </Show>
       </span>
       <span class="flex flex-wrap items-center gap-2">
-        <span class="font-mono text-xs">{props.choice.address}</span>
-        <Show when={props.choice.preferred}>
+        <span class="font-mono text-xs">{props.choice().address}</span>
+        <Show when={props.choice().preferred}>
           <Badge>{t("network.addressPreferred")}</Badge>
         </Show>
-        <Show when={props.choice.address.includes("%")}>
+        <Show when={props.choice().address.includes("%")}>
           <span class="text-label text-muted-foreground">{t("network.addressLinkLocal")}</span>
         </Show>
         <span class="ml-auto font-mono text-label text-muted-foreground">
@@ -97,7 +97,11 @@ export function NetworkChoiceList(props: { state: NetworkSwitchState }) {
 
   return (
     <div class="flex flex-col gap-2" role="group" aria-label={t("network.modeLabel")}>
-      <ChoiceButton pressed={props.state.isPending(auto)} onSelect={() => props.state.chooseAuto()}>
+      <ChoiceButton
+        pressed={props.state.isPending(auto)}
+        disabled={props.state.applying()}
+        onSelect={() => props.state.chooseAuto()}
+      >
         <span class="flex w-full items-center gap-1.5">
           <strong>{t("network.modeAuto")}</strong>
           <Show when={props.state.isCurrent(auto)}>
@@ -115,7 +119,7 @@ export function NetworkChoiceList(props: { state: NetworkSwitchState }) {
         <span class="text-label text-muted-foreground">{t("network.modeManualHint")}</span>
       </div>
       <ul class="flex max-h-72 flex-col gap-1.5 overflow-y-auto">
-        <For each={props.state.choices()}>
+        <For each={props.state.choices()} keyed={false}>
           {(choice) => (
             <li>
               <AddressOption state={props.state} choice={choice} />

@@ -44,7 +44,9 @@ export type NetworkSwitchState = {
 export function useNetworkSwitch(open: () => boolean): NetworkSwitchState {
   const engine = useEngine();
   const { t } = useI18n();
-  const network = () => engine.snapshot()!.network;
+  // Memoised so an unrelated snapshot write (a transfer tick) does not hand the
+  // chooser a new list and tear its rows out from under the keyboard.
+  const network = createMemo(() => engine.snapshot()!.network);
   // A picked option overrides the runtime's choice until the dialog closes; an
   // untouched dialog reads the runtime directly, so it is seeded the moment it
   // opens instead of one effect later.
@@ -54,11 +56,12 @@ export function useNetworkSwitch(open: () => boolean): NetworkSwitchState {
 
   // Closing forgets the proposal; opening clears the previous failure. Neither
   // happens on a rebind, which must not overwrite the option being chosen.
+  // `applying` is deliberately not touched here: only the request's own finally
+  // may clear it, so a reopen cannot start a second switch in flight.
   createEffect(
     () => open(),
     (isOpen) => {
       setFailure(null);
-      setApplying(false);
       if (!isOpen) setPicked(null);
     },
   );

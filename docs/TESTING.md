@@ -1055,6 +1055,11 @@ cargo test -p fluxy --lib network::tests
   adapter cannot be chosen; the copy action writes the interface report (mode,
   source, interface, address, listen address, pinned, rebind count) and one line
   per adapter; automatic mode is marked **in use** and cannot be re-applied.
+- A snapshot tick that leaves the network alone (a transfer progress update) must
+  not rebuild the option rows: the focused option keeps focus. While a switch is
+  in flight the dialog cannot be dismissed and its options and confirm are
+  disabled, so a reopen cannot start a second switch; the transient `stopped`
+  state a rebind passes through is not worded as a lost address.
 - `src/test/device-section.test.tsx` pins the strip to the device page and opens
   the chooser from there.
 - `a_bad_network_selection_is_rejected_with_2003` pins the command's own contract,

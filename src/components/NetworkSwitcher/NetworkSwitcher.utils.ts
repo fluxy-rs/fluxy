@@ -86,8 +86,13 @@ export function sameChoice(left: NetworkChoice | null, right: NetworkChoice | nu
   return left.name === right.name && left.address === right.address;
 }
 
+/**
+ * Whether the listener could not bind. `stopped` is the transient state a
+ * restart passes through after a switch; treating it as lost would flash the
+ * "address is gone" warning after every successful change.
+ */
 export function isNetworkDown(state: string): boolean {
-  return state === "unavailable" || state === "stopped";
+  return state === "unavailable";
 }
 
 /**

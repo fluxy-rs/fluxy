@@ -28,6 +28,7 @@ export function NetworkSwitchDialog(props: {
       title={t("network.selectionTitle")}
       description={t("network.selectionBody")}
       width="md"
+      dismissible={!state.applying()}
       footer={
         <>
           <Button
