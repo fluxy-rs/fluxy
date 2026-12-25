@@ -199,7 +199,7 @@ impl AppState {
             dev_loopback,
         };
         self.network.apply_selection(selection)?;
-        self.network.restart();
+        self.network.restart_preserving_chat();
         Ok(self.network.status())
     }
 
@@ -227,7 +227,7 @@ impl AppState {
                 // The listener is about to move to another family; pause active
                 // transfers first so they resume from their checkpoints.
                 self.transfer.pause_active();
-                self.network.restart();
+                self.network.restart_preserving_chat();
             }
             self.hub.bump_snapshot();
         }
@@ -364,7 +364,7 @@ impl AppState {
         // The handshake announces this name; keep it in step with the config.
         fluxy_net::set_local_device_name(config.device_name.clone());
         if changed {
-            self.network.restart();
+            self.network.restart_preserving_chat();
         }
         self.hub.bump_snapshot();
         Ok(self.settings_view(&config))

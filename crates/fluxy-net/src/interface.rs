@@ -436,21 +436,38 @@ fn convert(interface: default_net::interface::Interface) -> InterfaceInfo {
     }
 }
 
-/// Interfaces that could carry LAN traffic, best candidate first. The UI uses
-/// this order for its list, and the picker walks it from the front.
+/// Interfaces that could carry LAN traffic, best candidate first. The picker
+/// walks it from the front; down adapters are not candidates.
 pub fn display_order(
+    interfaces: &[InterfaceInfo],
+    default_route: Option<&str>,
+    preference: IpPreference,
+) -> Vec<InterfaceInfo> {
+    chooser_order(interfaces, default_route, preference)
+        .into_iter()
+        .filter(|interface| interface.up)
+        .collect()
+}
+
+/// The interface chooser lists down adapters too, after the usable ones, so
+/// the UI can show them as not connected instead of silently hiding them.
+/// They can never be chosen there or become an automatic candidate.
+pub fn chooser_order(
     interfaces: &[InterfaceInfo],
     default_route: Option<&str>,
     preference: IpPreference,
 ) -> Vec<InterfaceInfo> {
     let mut ordered = interfaces
         .iter()
-        .filter(|interface| {
-            interface.up && interface.addresses.iter().any(AddressInfo::is_selectable)
-        })
+        .filter(|interface| interface.addresses.iter().any(AddressInfo::is_selectable))
         .cloned()
         .collect::<Vec<_>>();
-    ordered.sort_by_key(|interface| candidate_rank(interface, default_route, preference));
+    ordered.sort_by_key(|interface| {
+        (
+            u8::from(!interface.up),
+            candidate_rank(interface, default_route, preference),
+        )
+    });
     ordered
 }
 
@@ -531,10 +548,11 @@ fn candidate_rank(
     )
 }
 
-/// The automatic pick from the plan: a real LAN interface first, the family
-/// preferred by `preference` before the other one, the default route before a
-/// non-default one, then a private address, Ethernet and Wi-Fi ranked equally,
-/// and a tunnel only when nothing else is usable. Link-local addresses are not
+/// The automatic pick from the plan: a real adapter before a virtual one, a
+/// LAN-capable kind (Ethernet/Wi-Fi) before the other kinds, the default route
+/// before a non-default one, the family preferred by `preference` before the
+/// other one, then a private address, Ethernet and Wi-Fi ranked equally, and a
+/// tunnel only when nothing else is usable. Link-local addresses are not
 /// candidates.
 pub fn select_auto(
     interfaces: &[InterfaceInfo],
@@ -1179,6 +1197,29 @@ mod tests {
                 "WireGuard",
                 "Loopback"
             ]
+        );
+    }
+
+    #[test]
+    fn the_chooser_puts_down_adapters_last_but_display_order_drops_them() {
+        let mut down = wifi();
+        down.name = "Ethernet 2".into();
+        down.label = "Ethernet 2".into();
+        down.index = 15;
+        down.up = false;
+        let interfaces = vec![ethernet(), wifi(), down];
+        let names = chooser_order(&interfaces, Some("Ethernet"), IPV4)
+            .iter()
+            .map(|i| i.name.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(names, vec!["Ethernet", "Wi-Fi", "Ethernet 2"]);
+        assert_eq!(display_order(&interfaces, Some("Ethernet"), IPV4).len(), 2);
+        assert!(
+            select_auto(&interfaces, Some("Ethernet"), false, IPV4)
+                .expect("automatic pick")
+                .interface
+                .name
+                == "Ethernet"
         );
     }
 

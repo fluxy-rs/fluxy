@@ -172,9 +172,11 @@ is still required and the QUIC/TLS handshake remains authoritative.
 
 Omitting `--listen` on `serve` hands the choice to the interface selection:
 `--interface` (with an optional `--address`) pins one adapter and address, and
-otherwise the automatic pick takes the interface that carries the default route,
-prefers a real adapter over a VPN or hypervisor one, and re-checks every two
-seconds so a moved cable or a newly joined Wi-Fi is followed. The listener socket
+otherwise the automatic pick prefers a real adapter over a VPN or hypervisor
+one, then a LAN-capable kind (Ethernet/Wi-Fi before other or point-to-point
+adapters), then the default-route adapter, then the preferred address family on
+that adapter, and re-checks every two seconds so a moved cable or a newly
+joined Wi-Fi is followed. The listener socket
 is pinned to the chosen interface where the platform supports it (Windows
 `IP_UNICAST_IF`, macOS `IP_BOUND_IF`, Linux `SO_BINDTODEVICE`), and the serve
 line prints `selection=`, `listen=`, and `interface_pinned=` so a script can see

@@ -683,22 +683,50 @@ impl ChatRuntime {
         });
     }
 
-    pub fn stop(&self) {
+    /// Drain every session and return the device ids that were closed. Callers
+    /// that keep the transcript need the ids to settle the unacknowledged
+    /// messages of exactly the sessions that stopped.
+    pub fn stop(&self) -> Vec<Uuid> {
         let entries = self
             .sessions
             .lock()
-            .map(|mut sessions| sessions.drain().map(|(_, entry)| entry).collect::<Vec<_>>())
+            .map(|mut sessions| sessions.drain().collect::<Vec<_>>())
             .unwrap_or_default();
-        for entry in entries {
+        let device_ids = entries.iter().map(|(device_id, _)| *device_id).collect();
+        for (_, entry) in entries {
             tauri::async_runtime::spawn(async move {
                 let _ = entry.sender.send(ChatCommand::Close).await;
             });
         }
+        device_ids
+    }
+
+    /// End sessions and clear transient clipboard state while keeping the
+    /// memory-only chat transcript. A listener rebind or address-family change
+    /// does not invalidate the conversation, so restarts use this instead of
+    /// `reset`.
+    pub fn reset_connections(&self) {
+        // `stop` drains the session map; the workers then see `removed == false`
+        // in end_session and never call fail_pending, which would leave an
+        // unacknowledged message in `Sending` forever (not retryable). Settle
+        // only the sessions this stop drained: a concurrent `chat_send` can
+        // add a new session after the drain, and its message must stay live.
+        let device_ids = self.stop();
+        for device_id in device_ids {
+            self.fail_pending(
+                device_id,
+                "connection_lost",
+                "the message was not acknowledged before the session ended",
+                true,
+            );
+        }
+        self.clipboard.reset();
+        self.hub.bump_snapshot();
     }
 
     /// Stop every session and discard the memory-only transcript. Used when
-    /// the network identity is rotated or the listener restarts: old trust no
-    /// longer authorizes those peers.
+    /// the network identity is rotated: old trust no longer authorizes those
+    /// peers.
     pub fn reset(&self) {
         self.stop();
         if let Ok(mut messages) = self.messages.lock() {
@@ -1905,6 +1933,40 @@ mod tests {
         runtime.reset();
         let snapshot = runtime.snapshot(&[entry(peer)], &[]);
         assert!(snapshot.messages.is_empty());
+    }
+
+    #[test]
+    fn reset_connections_keeps_the_transcript_and_fails_unacknowledged_messages() {
+        let (_dir, runtime) = runtime();
+        let peer = Uuid::now_v7();
+        let (sender, _receiver) = mpsc::channel(4);
+        runtime.sessions.lock().unwrap().insert(
+            peer,
+            SessionEntry {
+                generation: 1,
+                connected: true,
+                sender,
+                peer: ChatPeer {
+                    device_id: peer,
+                    name: "peer".to_string(),
+                    platform: "test".to_string(),
+                    addr: "127.0.0.1:42420".parse().unwrap(),
+                },
+                control: Mutex::new(None),
+                connection: Mutex::new(None),
+                session_id: Mutex::new(None),
+            },
+        );
+        runtime.push_message(outgoing(peer));
+        runtime.reset_connections();
+        let snapshot = runtime.snapshot(&[entry(peer)], &[]);
+        assert_eq!(snapshot.messages.len(), 1);
+        assert_eq!(snapshot.messages[0].state, ChatMessageState::Failed);
+        assert_eq!(
+            snapshot.messages[0].error_code.as_deref(),
+            Some("connection_lost")
+        );
+        assert!(snapshot.messages[0].retryable);
     }
 
     #[test]
