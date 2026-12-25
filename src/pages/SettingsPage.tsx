@@ -49,7 +49,10 @@ export function SettingsPage() {
             <For each={settingsSections}>
               {(item) => {
                 const Icon = item.icon;
-                const active = () => section().href === item.href;
+                // At a compact width /settings is the list, not the General
+                // screen; nothing there is the current page until a section is open.
+                const active = () =>
+                  (!compact() || Boolean(params.section)) && section().href === item.href;
                 const slug = item.href.replace(/\//g, "-");
                 return (
                   <button

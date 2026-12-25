@@ -48,13 +48,16 @@ describe("SettingsPage", () => {
     const listHidden = () =>
       screen.getByRole("region", { name: "设置" }).className.split(/\s+/).includes("hidden");
     expect(listHidden()).toBe(false);
+    expect(screen.getByRole("button", { name: /^通用/ })).not.toHaveAttribute("aria-current");
 
     fireEvent.click(screen.getByRole("button", { name: /^通用/ }));
     await screen.findByRole("button", { name: "返回设置列表" });
     expect(listHidden()).toBe(true);
+    expect(screen.getByRole("button", { name: /^通用/ })).toHaveAttribute("aria-current", "page");
 
     fireEvent.click(screen.getByRole("button", { name: "返回设置列表" }));
     await Promise.resolve();
     expect(listHidden()).toBe(false);
+    expect(screen.getByRole("button", { name: /^通用/ })).not.toHaveAttribute("aria-current");
   });
 });
