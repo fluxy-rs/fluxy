@@ -54,8 +54,9 @@ describe("createEventPipeline refresh", () => {
     });
 
     first.resolve(makeSnapshot({ snapshot_version: 1 }));
-    await Promise.resolve();
-    await Promise.resolve();
+    // A macrotask lets the pre-fix promise settle too; two microtasks were not
+    // enough to distinguish the old (returning the in-flight promise) behavior.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(afterSaveSettled).toBe(false);
     expect(setSnapshot).toHaveBeenCalledTimes(1);
 
@@ -64,5 +65,8 @@ describe("createEventPipeline refresh", () => {
     expect(afterSaveSettled).toBe(true);
     expect(setSnapshot).toHaveBeenCalledTimes(2);
     expect(getStateSnapshot).toHaveBeenCalledTimes(2);
+    const calls = setSnapshot.mock.calls;
+    const last = calls[calls.length - 1]?.[0] as AppSnapshot | undefined;
+    expect(last?.snapshot_version).toBe(2);
   });
 });

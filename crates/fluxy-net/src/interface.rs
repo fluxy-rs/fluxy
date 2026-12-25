@@ -548,10 +548,11 @@ fn candidate_rank(
     )
 }
 
-/// The automatic pick from the plan: a real LAN interface first, the family
-/// preferred by `preference` before the other one, the default route before a
-/// non-default one, then a private address, Ethernet and Wi-Fi ranked equally,
-/// and a tunnel only when nothing else is usable. Link-local addresses are not
+/// The automatic pick from the plan: a real adapter before a virtual one, a
+/// LAN-capable kind (Ethernet/Wi-Fi) before the other kinds, the default route
+/// before a non-default one, the family preferred by `preference` before the
+/// other one, then a private address, Ethernet and Wi-Fi ranked equally, and a
+/// tunnel only when nothing else is usable. Link-local addresses are not
 /// candidates.
 pub fn select_auto(
     interfaces: &[InterfaceInfo],

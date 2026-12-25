@@ -123,9 +123,10 @@ Link-local addresses (169.254/16 and fe80::/10) are never offered or selected:
 they need a scope and rarely carry a LAN transfer. The IPv4-only UDP gateway
 fallback is off while an IPv6 listener is selected; mDNS discovery still runs.
 
-Automatic selection prefers a real LAN adapter over a VPN or hypervisor adapter,
-then takes the default-route adapter, re-checking every two seconds so a moved
-cable is followed. A manual pick pins one adapter and address for the current run only: it
+Automatic selection prefers a real adapter over a VPN or hypervisor adapter,
+then a LAN-capable kind (Ethernet/Wi-Fi before other or point-to-point adapters),
+then the default-route adapter, re-checking every two seconds so a moved cable
+is followed. A manual pick pins one adapter and address for the current run only: it
 is not saved to `config.json`, so a restart goes back to automatic selection. If
 the chosen address disappears - DHCP hands out a new one, or you move to another
 Wi-Fi - Fluxy falls back to the automatic pick and rebinds instead of waiting for

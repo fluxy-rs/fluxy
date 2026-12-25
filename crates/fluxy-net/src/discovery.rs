@@ -928,11 +928,11 @@ mod tests {
             allow_loopback: false,
             peer_ttl: Duration::from_secs(30),
         };
-        let addresses = match local_addresses(&config) {
-            Ok(addresses) => addresses,
-            Err(DiscoveryError::NoInterface) => return,
-            Err(error) => panic!("unexpected discovery error: {error}"),
-        };
+        // `selected` is itself an oper-up address of this family on this
+        // interface, so `NoInterface` here can only mean the wildcard branch
+        // regressed to an exact filter and dropped every address.
+        let addresses = local_addresses(&config)
+            .expect("a wildcard on the selected family must advertise the interface address");
         assert!(addresses.contains(&selected.ip()));
         assert!(
             addresses

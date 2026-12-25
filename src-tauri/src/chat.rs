@@ -702,6 +702,31 @@ impl ChatRuntime {
     /// `reset`.
     pub fn reset_connections(&self) {
         self.stop();
+        // `stop` drains the session map; the workers then see `removed == false`
+        // in end_session and never call fail_pending, which would leave an
+        // unacknowledged message in `Sending` forever (not retryable). Fail the
+        // pending messages explicitly for the sessions that were just closed.
+        let mut pending_devices = self
+            .messages
+            .lock()
+            .map(|messages| {
+                messages
+                    .iter()
+                    .filter(|message| matches!(message.state, ChatMessageState::Sending))
+                    .filter_map(|message| Uuid::parse_str(&message.device_id).ok())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        pending_devices.sort_unstable();
+        pending_devices.dedup();
+        for device_id in pending_devices {
+            self.fail_pending(
+                device_id,
+                "connection_lost",
+                "the message was not acknowledged before the session ended",
+                true,
+            );
+        }
         self.clipboard.reset();
         self.hub.bump_snapshot();
     }
@@ -1918,13 +1943,19 @@ mod tests {
     }
 
     #[test]
-    fn reset_connections_keeps_the_memory_only_transcript() {
+    fn reset_connections_keeps_the_transcript_and_fails_unacknowledged_messages() {
         let (_dir, runtime) = runtime();
         let peer = Uuid::now_v7();
         runtime.push_message(outgoing(peer));
         runtime.reset_connections();
         let snapshot = runtime.snapshot(&[entry(peer)], &[]);
         assert_eq!(snapshot.messages.len(), 1);
+        assert_eq!(snapshot.messages[0].state, ChatMessageState::Failed);
+        assert_eq!(
+            snapshot.messages[0].error_code.as_deref(),
+            Some("connection_lost")
+        );
+        assert!(snapshot.messages[0].retryable);
     }
 
     #[test]
