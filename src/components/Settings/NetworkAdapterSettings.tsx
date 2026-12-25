@@ -42,6 +42,7 @@ export function NetworkAdapterSettings() {
         />
       </Row>
       <div class="flex flex-col gap-1.5 px-4 py-2.5 text-label text-muted-foreground">
+        <span>{t("network.sessionNote")}</span>
         <span>
           {t("network.currentUsage", {
             interface: network().interface ?? t("network.none"),

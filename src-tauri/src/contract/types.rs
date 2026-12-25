@@ -175,6 +175,9 @@ pub struct NetworkStatusView {
     /// Why the current address was chosen: default_route, private_address,
     /// first_available, loopback, or manual.
     pub selection_source: String,
+    /// True when `state` is `unavailable` because a manually chosen address
+    /// vanished, rather than because binding failed.
+    pub address_lost: bool,
     pub interface_index: Option<u32>,
     /// False when the platform has no interface-pinning option (or refused it),
     /// so routing may still send traffic elsewhere.

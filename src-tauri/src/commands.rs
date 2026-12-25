@@ -770,10 +770,11 @@ pub fn set_autostart(
     state.set_autostart(enabled)
 }
 
-/// Choose the local interface and address, persist the choice, and rebind the
-/// LAN listener immediately. Automatic mode lets the picker follow the network;
-/// manual mode pins one address and reports 2003 when it disappears instead of
-/// falling back silently.
+/// Choose the local interface and address for this run, and rebind the LAN
+/// listener immediately. The choice is session-only and is never written to the
+/// config. Automatic mode follows the network; a manual pick pins one address
+/// until it disappears, then falls back to the automatic pick (2003 is reported
+/// only when no automatic candidate exists).
 #[tauri::command]
 #[specta::specta]
 pub fn set_network_selection(

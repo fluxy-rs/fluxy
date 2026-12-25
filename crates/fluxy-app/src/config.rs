@@ -99,9 +99,13 @@ pub struct AppConfig {
     /// the tray both own the switch.
     #[serde(default = "default_autostart")]
     pub autostart: bool,
-    /// Which interface and address to advertise and listen on. Defaulted so a
-    /// config written by an earlier version still loads.
-    #[serde(default)]
+    /// The interface and address the listener is using for this run.
+    ///
+    /// Deliberately not serialised: a manual address belongs to the network it
+    /// was chosen on, so a changed network or a restart must start from
+    /// automatic selection instead of replaying a stale IP. Older config files
+    /// that still carry a `network` key load because unknown fields are ignored.
+    #[serde(skip)]
     pub network: NetworkPreference,
     /// Where received files land. None means the default
     /// <data_dir>/received, which is what every earlier version used.
@@ -110,12 +114,13 @@ pub struct AppConfig {
     pub dev_allow_loopback: bool,
 }
 
-/// The persisted form of the plan's section 3.5 selection.
+/// The plan's section 3.5 selection for the current run.
 ///
-/// The address is stored as a string because a link-local IPv6 address carries
-/// its interface scope ("fe80::1%Wi-Fi") and the user may paste exactly what the
-/// device page showed. The interface list itself never leaves the machine.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+/// Session-only: `AppConfig::network` is `#[serde(skip)]`, so no choice made
+/// here is written to `config.json`. The address is kept as a string because a
+/// link-local IPv6 address carries its interface scope ("fe80::1%Wi-Fi"); the
+/// interface list itself never leaves the machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NetworkPreference {
     pub mode: SelectionMode,
     pub interface_id: Option<String>,
@@ -383,16 +388,20 @@ mod tests {
     }
 
     #[test]
-    fn a_config_without_the_network_preference_still_loads() {
+    fn a_legacy_network_preference_is_ignored_on_load() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
+        // An earlier version wrote the selection to `config.json`, so an
+        // upgrade must not keep binding an address the new network lacks.
         std::fs::write(
             &path,
-            br#"{"version":1,"device_name":"Old","listen_port":0,"discovery_port":42420,"clipboard_max_bytes":1048576,"auto_clipboard":false,"dev_allow_loopback":false}"#,
+            br#"{"version":1,"device_name":"Old","listen_port":0,"discovery_port":42420,"clipboard_max_bytes":1048576,"auto_clipboard":false,"dev_allow_loopback":false,"network":{"mode":"manual","interface_id":"Wi-Fi","address":"192.168.1.20"}}"#,
         )
         .unwrap();
         let config = AppConfig::load_or_default(&path).unwrap();
         assert!(config.network.is_auto());
+        assert_eq!(config.network.interface_id, None);
+        assert_eq!(config.network.address, None);
     }
 
     #[test]
@@ -436,7 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn the_network_preference_round_trips() {
+    fn a_manual_network_preference_is_never_written() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
         let config = AppConfig {
@@ -444,10 +453,11 @@ mod tests {
             ..AppConfig::default()
         };
         config.save(&path).unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(!written.contains("\"network\""), "{written}");
         let loaded = AppConfig::load_or_default(&path).unwrap();
-        assert_eq!(loaded, config);
-        assert_eq!(loaded.network.mode, SelectionMode::Manual);
-        assert_eq!(loaded.network.address.as_deref(), Some("fe80::20%Wi-Fi"));
+        assert!(loaded.network.is_auto());
+        assert_eq!(loaded.network.address, None);
     }
 
     #[test]

@@ -26,9 +26,10 @@ certificate per peer, and a refusal to accept a changed certificate silently.
 never re-sends what it received.
 
 **Knows which adapter to use.** Automatic selection follows the default route and
-avoids VPN and hypervisor adapters, re-checking every two seconds; manual selection
-pins one adapter and address and reports error 2003 if that address disappears
-instead of silently moving. The settings panel explains what was chosen and why.
+avoids VPN and hypervisor adapters, re-checking every two seconds. A manual pick
+pins one adapter and address for the current run only; if that address disappears,
+the runtime falls back to automatic selection. The settings panel explains what
+was chosen and why.
 
 **Fits a desktop app.** Tray with close-to-tray, start-at-login, native
 notifications, light/dark themes, Chinese and English, keyboard-complete pairing,

@@ -33,8 +33,11 @@ impl Binding {
     }
 }
 
-/// Pick the local address from the persisted preference. A manual selection that
-/// no longer exists is an error (the plan's 2003), never a silent downgrade.
+/// Pick the local address from the session preference. This is the raw binder:
+/// `choose_startup_binding` wraps it so a stale manual choice is retried with
+/// the automatic pick instead of surfaced as 2003, and `reconcile` does the same
+/// when its address vanishes while bound, because the choice is only valid for
+/// the network it was made on.
 ///
 /// The interface table answers whenever it exists, on every platform. Android
 /// used to skip it on the belief that SELinux always hides the interfaces; a
@@ -131,6 +134,42 @@ pub(super) fn choose_binding(
     })
 }
 
+/// The startup binding and whether a stale manual choice was dropped for it.
+#[derive(Debug, Clone)]
+pub(super) struct StartupBinding {
+    pub(super) binding: Binding,
+    pub(super) fell_back: bool,
+}
+
+/// Pick the binding at startup. A manual choice can already be stale by the time
+/// the listener restarts (DHCP moved the address between the click and the
+/// rebind), so drop it and try the automatic pick just as the two-second monitor
+/// does; if automatic selection has no candidate either, report that error.
+pub(super) fn choose_startup_binding(
+    config: &AppConfig,
+    interfaces: &[InterfaceInfo],
+    default_route: Option<&str>,
+    mobile: Option<&tauri_plugin_fluxy_mobile::LocalNetworkInfo>,
+) -> Result<StartupBinding, SelectionError> {
+    match choose_binding(config, interfaces, default_route, mobile) {
+        Ok(binding) => Ok(StartupBinding {
+            binding,
+            fell_back: false,
+        }),
+        Err(_) if config.network.mode == SelectionMode::Manual => {
+            let mut automatic = config.clone();
+            automatic.network = fluxy_app::NetworkPreference::auto();
+            choose_binding(&automatic, interfaces, default_route, mobile).map(|binding| {
+                StartupBinding {
+                    binding,
+                    fell_back: true,
+                }
+            })
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// What the two-second interface poll decided.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(target_os = "android", allow(dead_code))]
@@ -139,16 +178,21 @@ pub(super) enum Reconcile {
     Keep,
     /// A different address is now the right one.
     Rebind(Box<Selection>),
-    /// The user's chosen address is gone; report 2003 and wait for it to return.
+    /// The manual address is gone; switch to the automatic pick instead of
+    /// pinning the device to an address the network no longer has.
+    Fallback(Box<Selection>),
+    /// No usable address is left; report 2003 and keep watching for one.
     Lost(String),
 }
 
 /// Compare the live interface table with what is bound.
 ///
 /// Automatic mode follows the network: a better candidate (or the current one
-/// disappearing) moves the listener. Manual mode never downgrades silently; a
-/// vanished address is reported and the listener stays where the user put it
-/// until it comes back.
+/// disappearing) moves the listener. A manual choice belongs to the network it
+/// was picked on: when that address vanishes the automatic pick takes over
+/// (`Fallback`), so a changed network never strands the device on an old IP.
+/// Only when automatic selection has no candidate is the loss reported, so the
+/// UI can show the recovery steps.
 pub(super) fn reconcile(
     interfaces: &[InterfaceInfo],
     default_route: Option<&str>,
@@ -181,11 +225,14 @@ pub(super) fn reconcile(
                         address: current.address,
                         source: current.source,
                     })),
-                    None => Reconcile::Lost(format!(
-                        "the chosen address {} on {} is gone",
-                        current.display_address(),
-                        current.interface.label
-                    )),
+                    None => match select_auto(interfaces, default_route, allow_loopback) {
+                        Ok(selection) => Reconcile::Fallback(Box::new(selection)),
+                        Err(error) => Reconcile::Lost(format!(
+                            "the chosen address {} on {} is gone ({error})",
+                            current.display_address(),
+                            current.interface.label
+                        )),
+                    },
                 }
             }
             SelectionMode::Auto => match select_auto(interfaces, default_route, allow_loopback) {

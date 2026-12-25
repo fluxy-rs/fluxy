@@ -78,6 +78,7 @@ describe("NetworkSwitcher", () => {
     const dialog = openChooser();
     const current = within(dialog).getByRole("button", { name: /Ethernet.*192\.168\.1\.20/ });
 
+    expect(within(dialog).getByText("手动仅本次运行有效")).toBeInTheDocument();
     expect(current).toHaveAttribute("aria-pressed", "true");
     expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeDisabled();
 
@@ -217,6 +218,7 @@ describe("NetworkSwitcher", () => {
       state: "unavailable",
       selection_mode: "manual",
       selection_source: "manual",
+      address_lost: true,
       interface_index: null,
       local_address: "10.0.0.99",
       detail: "the chosen address 10.0.0.99 on Wi-Fi is gone",
@@ -232,6 +234,18 @@ describe("NetworkSwitcher", () => {
     expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: /Wi-Fi.*10\.0\.0\.5/ }));
     expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeEnabled();
+  });
+
+  it("keeps the generic unavailable copy when a manual listener fails to bind", () => {
+    renderSwitcher({
+      state: "unavailable",
+      selection_mode: "manual",
+      selection_source: "manual",
+      detail: "listener failed: address already in use",
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/监听未就绪/);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/所选地址已不存在/);
   });
 
   it("keeps a focused option through an unrelated snapshot refresh", async () => {

@@ -123,11 +123,13 @@ The transfer rule has to allow the address the app actually binds. Automatic
 selection prefers the interface that carries the default route, avoids VPN and
 hypervisor adapters, and re-checks the table every two seconds, so the bound
 address can change when a cable is moved or Wi-Fi is joined. A manual selection
-pins one interface and address instead; if that address disappears, Fluxy reports
-it (error 2003) and keeps waiting for it rather than moving to another interface
-behind your back. The interface list and the current choice are visible in the
-help page and from `cargo run -p fluxy-cli -- interfaces`, which is the quickest
-way to confirm that a rule and a listener agree on the same address.
+pins one interface and address for the current run only: it is not saved, and
+when that address disappears the runtime falls back to the automatic pick and
+rebinds rather than waiting for an address the network no longer has. If there is
+no automatic candidate either, the app reports error 2003. The interface list
+and the current choice are visible in the help page and from
+`cargo run -p fluxy-cli -- interfaces`, which is the quickest way to confirm that
+a rule and a listener agree on the same address.
 
 The in-app help page shows the live listener address, the mDNS service name, and
 whether this device is advertising and browsing, which distinguishes "the

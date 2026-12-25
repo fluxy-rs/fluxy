@@ -19,11 +19,11 @@ export async function getDiscoveryDiagnostics(): Promise<NetworkStatusView> {
 }
 
 /**
- * Choose which interface and address the listener binds. "auto" follows the
- * default route and re-selects on a network change; "manual" pins one interface
- * and address, and reports 2003 when that address disappears instead of
- * silently moving. Switching drops current sessions and pauses active
- * transfers, which resume from their checkpoints.
+ * Choose which interface and address the listener binds for this run.
+ * "auto" follows the default route and re-selects on a network change;
+ * "manual" pins one interface and address until it disappears, then falls back
+ * to automatic selection. The choice is not persisted. Switching drops current
+ * sessions and pauses active transfers, which resume from their checkpoints.
  */
 export async function setNetworkSelection(
   mode: "auto" | "manual",

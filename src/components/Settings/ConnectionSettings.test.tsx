@@ -36,6 +36,7 @@ describe("ConnectionSettings", () => {
     });
     renderSettings();
 
+    expect(screen.getByText(/手动选择只在本次运行中有效/)).toBeInTheDocument();
     expect(screen.getByText(/当前使用 Ethernet · 192\.168\.1\.20/)).toBeInTheDocument();
     expect(screen.getByText(/已把套接字绑定到该网卡/)).toBeInTheDocument();
     expect(screen.getByText(/尚未自动重绑/)).toBeInTheDocument();

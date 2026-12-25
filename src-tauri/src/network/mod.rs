@@ -8,7 +8,7 @@ mod discovery;
 mod interface;
 mod pairing;
 
-use interface::{Binding, Reconcile, choose_binding, interface_options, reconcile};
+use interface::{Binding, Reconcile, choose_startup_binding, interface_options, reconcile};
 use pairing::PendingPairing;
 
 use std::collections::{BTreeMap, HashMap};
@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use fluxy_app::{AppConfig, Engine};
+use fluxy_app::{AppConfig, Engine, NetworkPreference};
 use fluxy_core::{TrustEntry, TrustStore};
 #[cfg(not(target_os = "android"))]
 use fluxy_net::default_gateway;
@@ -64,6 +64,7 @@ struct NetworkState {
     dev_loopback: bool,
     selection_mode: String,
     selection_source: String,
+    address_lost: bool,
     interface_index: Option<u32>,
     interface_pinned: bool,
     rebind_count: u32,
@@ -86,6 +87,7 @@ impl NetworkState {
             dev_loopback,
             selection_mode: SelectionMode::Auto.as_str().into(),
             selection_source: String::new(),
+            address_lost: false,
             interface_index: None,
             interface_pinned: false,
             rebind_count: 0,
@@ -101,6 +103,7 @@ impl NetworkState {
         self.local_addresses = binding.local_addresses.clone();
         self.selection_mode = binding.mode.as_str().into();
         self.selection_source = binding.selection.source.as_str().into();
+        self.address_lost = false;
         self.interface_index = Some(binding.selection.interface.index);
         self.interface_pinned = pinned;
         self
@@ -449,6 +452,7 @@ impl NetworkRuntime {
             dev_loopback: state.dev_loopback,
             selection_mode: state.selection_mode,
             selection_source: state.selection_source,
+            address_lost: state.address_lost,
             interface_index: state.interface_index,
             interface_pinned: state.interface_pinned,
             rebind_count: state.rebind_count,
@@ -604,20 +608,32 @@ impl NetworkRuntime {
         let mobile_info = self.mobile_network_info().await;
         #[cfg(not(target_os = "android"))]
         let mobile_info: Option<tauri_plugin_fluxy_mobile::LocalNetworkInfo> = None;
-        let binding = match choose_binding(
+        let startup = match choose_startup_binding(
             &config,
             &interfaces,
             default_route.as_deref(),
             mobile_info.as_ref(),
         ) {
-            Ok(binding) => binding,
+            Ok(startup) => startup,
             Err(error) => {
+                let still_current = self
+                    .engine
+                    .lock()
+                    .map(|engine| engine.config().network == config.network)
+                    .unwrap_or(false);
+                if !still_current {
+                    tracing::info!(
+                        "a newer network choice arrived while the listener was starting; leaving it to that restart"
+                    );
+                    return;
+                }
                 // The plan's 2003: the chosen interface or address is not usable,
                 // and the message says what to do about it.
                 self.set_state(NetworkState {
                     state: "unavailable".into(),
                     detail: error.to_string(),
                     selection_mode: config.network.mode.as_str().into(),
+                    address_lost: config.network.mode == SelectionMode::Manual,
                     interface_options: interface_options(
                         &interfaces,
                         default_route.as_deref(),
@@ -630,6 +646,29 @@ impl NetworkRuntime {
                 return;
             }
         };
+        // Only the snapshot this run evaluated may be cleared. An
+        // apply_selection that landed while startup was binding owns the next
+        // run; do not overwrite its choice with the automatic fallback.
+        {
+            let Ok(mut engine) = self.engine.lock() else {
+                return;
+            };
+            if engine.config().network != config.network {
+                tracing::info!(
+                    "a newer network choice arrived while the listener was starting; leaving it to that restart"
+                );
+                return;
+            }
+            if startup.fell_back {
+                tracing::warn!(
+                    "the manual network choice is unavailable at startup; falling back to automatic selection"
+                );
+                if let Err(error) = engine.set_network_selection(NetworkPreference::auto()) {
+                    tracing::warn!(%error, "could not clear the manual selection");
+                }
+            }
+        }
+        let binding = startup.binding;
         let options = interface_options(
             &interfaces,
             default_route.as_deref(),
@@ -817,9 +856,10 @@ impl NetworkRuntime {
 
     /// Watch the interface table every two seconds.
     ///
-    /// Automatic mode follows the network. Manual mode reports 2003 when the
-    /// user's address disappears and waits for it to come back, so a laptop that
-    /// sleeps and wakes on the same network recovers without a silent downgrade.
+    /// Automatic mode follows the network. A manual choice belongs to the
+    /// network it was made on: when its address disappears the monitor switches
+    /// to the automatic pick instead of holding a dead IP, and only reports 2003
+    /// when automatic selection has no candidate left.
     fn spawn_monitor(
         self: &Arc<Self>,
         binding: Binding,
@@ -871,6 +911,10 @@ impl NetworkRuntime {
                         runtime.rebind(&current, "the network changed");
                         return;
                     }
+                    Reconcile::Fallback(selection) => {
+                        runtime.fallback_to_auto(&current, &selection);
+                        return;
+                    }
                     Reconcile::Lost(detail) => {
                         if !lost {
                             lost = true;
@@ -900,6 +944,45 @@ impl NetworkRuntime {
         self.restart();
     }
 
+    /// The manual address vanished with its network. Drop the session choice and
+    /// keep the listener on the automatic pick: the preference is never
+    /// persisted, and holding the stale address would only leave the device
+    /// unreachable until someone noticed.
+    ///
+    /// The clear is a compare-and-set against the choice that was evaluated as
+    /// stale. A monitor tick already in flight must not wipe a newer manual
+    /// selection applied while it was running; that selection's own restart
+    /// owns the listener instead.
+    fn fallback_to_auto(self: &Arc<Self>, stale: &Selection, next: &Selection) {
+        let Ok(mut engine) = self.engine.lock() else {
+            tracing::warn!("engine state poisoned; skipping the automatic fallback");
+            return;
+        };
+        let still_stale = engine
+            .network_selection()
+            .ok()
+            .is_some_and(|current| is_still_manual_choice(&current, stale));
+        if !still_stale {
+            tracing::info!(
+                "a newer network choice replaced the stale manual selection; leaving that restart in charge"
+            );
+            return;
+        }
+        tracing::warn!(
+            address = %stale.display_address(),
+            interface = %stale.interface.name,
+            "the chosen address is gone; falling back to automatic selection"
+        );
+        if let Err(error) = engine.set_network_selection(NetworkPreference::auto()) {
+            tracing::warn!(%error, "could not clear the manual selection");
+        }
+        drop(engine);
+        self.rebind(
+            next,
+            "the chosen address is gone; falling back to automatic selection",
+        );
+    }
+
     /// Report a vanished address without changing the selection (2003).
     fn mark_lost(&self, selection: &Selection, detail: &str) {
         let options = self
@@ -916,6 +999,7 @@ impl NetworkRuntime {
             state.interface = Some(selection.interface.label.clone());
             state.interface_index = Some(selection.interface.index);
             state.selection_source = selection.source.as_str().into();
+            state.address_lost = true;
             state.interface_options = options;
         }
         self.hub.bump_snapshot();
@@ -941,8 +1025,9 @@ impl NetworkRuntime {
         }
     }
 
-    /// Change the selection from the settings page: persist it, then restart the
-    /// LAN runtime so the new address is bound immediately.
+    /// Change the session selection from the device page: update the in-memory
+    /// preference (it is never persisted), then restart the LAN runtime so the
+    /// new address is bound immediately.
     pub fn apply_selection(&self, selection: fluxy_net::NetworkSelection) -> Result<(), IpcError> {
         {
             let mut engine = self
@@ -972,6 +1057,7 @@ impl NetworkRuntime {
         // back to automatic for a second.
         if let Ok(mut state) = self.state.lock() {
             state.selection_mode = selection.mode.as_str().into();
+            state.address_lost = false;
         }
         self.hub.bump_snapshot();
         Ok(())
@@ -1071,6 +1157,19 @@ fn handshake_failure(error: HandshakeError) -> (String, String) {
     (code.into(), error.to_string())
 }
 
+/// Whether the engine still holds this manual choice. A monitor tick that
+/// evaluated the old manual choice must only clear it while it is still the
+/// current preference; a newer `apply_selection` (which calls restart) owns the
+/// listener otherwise.
+fn is_still_manual_choice(current: &fluxy_net::NetworkSelection, stale: &Selection) -> bool {
+    current.mode == SelectionMode::Manual
+        && current.address == Some(stale.address)
+        && current
+            .interface_id
+            .as_deref()
+            .is_some_and(|id| stale.interface.matches(id))
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1080,6 +1179,7 @@ fn now_ms() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use super::interface::{choose_binding, choose_startup_binding};
     use super::*;
     use fluxy_net::interface::InterfaceInfo;
 
@@ -1271,7 +1371,39 @@ mod tests {
     }
 
     #[test]
-    fn manual_mode_never_downgrades_silently() {
+    fn a_replaced_manual_choice_is_not_the_stale_one() {
+        let wifi_choice =
+            fluxy_net::NetworkSelection::manual("Wi-Fi", "192.168.1.20".parse().unwrap(), 53000);
+        assert!(is_still_manual_choice(
+            &wifi_choice,
+            &selection(wifi(), "192.168.1.20")
+        ));
+        // The same interface with a new DHCP address is a different choice.
+        assert!(!is_still_manual_choice(
+            &wifi_choice,
+            &selection(wifi(), "192.168.1.99")
+        ));
+        // A newer manual selection elsewhere must win over a stale tick.
+        let ethernet_choice =
+            fluxy_net::NetworkSelection::manual("Ethernet", "10.0.0.5".parse().unwrap(), 53000);
+        assert!(is_still_manual_choice(
+            &ethernet_choice,
+            &selection(ethernet(), "10.0.0.5")
+        ));
+        assert!(!is_still_manual_choice(
+            &ethernet_choice,
+            &selection(wifi(), "192.168.1.20")
+        ));
+        // Automatic selection is never the stale manual choice.
+        let automatic = fluxy_net::NetworkSelection::auto(53000, false);
+        assert!(!is_still_manual_choice(
+            &automatic,
+            &selection(wifi(), "192.168.1.20")
+        ));
+    }
+
+    #[test]
+    fn manual_mode_falls_back_to_automatic_when_the_address_is_gone() {
         let current = selection(wifi(), "192.168.1.20");
         // Still there: keep.
         assert_eq!(
@@ -1295,15 +1427,16 @@ mod tests {
             ),
             Reconcile::Keep
         );
-        // Gone: 2003 with a message that names the address.
+        // Gone: the automatic pick takes over instead of holding a dead IP.
         match reconcile(&[ethernet()], None, SelectionMode::Manual, &current, false) {
-            Reconcile::Lost(detail) => {
-                assert!(detail.contains("192.168.1.20"), "{detail}");
-                assert!(detail.contains("Wi-Fi"), "{detail}");
+            Reconcile::Fallback(next) => {
+                assert_eq!(next.interface.name, "Ethernet");
+                assert_eq!(next.address.to_string(), "10.0.0.5");
             }
-            other => panic!("expected a loss, got {other:?}"),
+            other => panic!("expected a fallback, got {other:?}"),
         }
-        // A disabled adapter keeps the name but loses the address.
+        // A disabled adapter keeps the name but loses the address; the healthy
+        // interface still takes over.
         let mut down = wifi();
         down.up = false;
         assert!(matches!(
@@ -1314,8 +1447,27 @@ mod tests {
                 &current,
                 false
             ),
-            Reconcile::Lost(_)
+            Reconcile::Fallback(_)
         ));
+        // The interface may stay while DHCP hands it a different address.
+        let moved = interface(
+            "Wi-Fi",
+            12,
+            fluxy_net::interface::InterfaceKind::Wireless,
+            &["192.168.1.99"],
+        );
+        match reconcile(&[moved], None, SelectionMode::Manual, &current, false) {
+            Reconcile::Fallback(next) => assert_eq!(next.address.to_string(), "192.168.1.99"),
+            other => panic!("expected a fallback, got {other:?}"),
+        }
+        // No candidate at all: report the loss with the address named.
+        match reconcile(&[], None, SelectionMode::Manual, &current, false) {
+            Reconcile::Lost(detail) => {
+                assert!(detail.contains("192.168.1.20"), "{detail}");
+                assert!(detail.contains("Wi-Fi"), "{detail}");
+            }
+            other => panic!("expected a loss, got {other:?}"),
+        }
     }
 
     #[test]
@@ -1365,6 +1517,47 @@ mod tests {
         assert_eq!(binding.mode, SelectionMode::Manual);
         assert!(!binding.loopback());
         assert_eq!(binding.interface().as_deref(), Some("Wi-Fi"));
+    }
+
+    #[test]
+    fn a_stale_manual_choice_falls_back_to_automatic_at_startup() {
+        let stale = AppConfig {
+            network: fluxy_app::NetworkPreference::manual("Ethernet 2", "10.0.0.9"),
+            ..AppConfig::default()
+        };
+        let startup = choose_startup_binding(&stale, &[wifi(), ethernet()], Some("Ethernet"), None)
+            .expect("the automatic pick is usable");
+        assert!(startup.fell_back);
+        assert_eq!(startup.binding.mode, SelectionMode::Auto);
+        assert_eq!(startup.binding.selection.interface.name, "Ethernet");
+        assert_eq!(startup.binding.selection.address.to_string(), "10.0.0.5");
+
+        // A manual choice that still exists binds as chosen, without a fallback.
+        let valid = AppConfig {
+            network: fluxy_app::NetworkPreference::manual("Wi-Fi", "192.168.1.20"),
+            ..AppConfig::default()
+        };
+        let startup =
+            choose_startup_binding(&valid, &[wifi(), ethernet()], Some("Ethernet"), None).unwrap();
+        assert!(!startup.fell_back);
+        assert_eq!(startup.binding.mode, SelectionMode::Manual);
+        assert_eq!(
+            startup.binding.selection.address.to_string(),
+            "192.168.1.20"
+        );
+
+        // When the table exists but has no usable candidate either, its error is
+        // reported instead (an empty table takes the platform-address path).
+        let unusable = interface(
+            "Wi-Fi",
+            12,
+            fluxy_net::interface::InterfaceKind::Wireless,
+            &[],
+        );
+        let error =
+            choose_startup_binding(&stale, &[unusable], None, None).expect_err("no address");
+        let error: fluxy_core::Error = error.into();
+        assert_eq!(error.code_number, 2003);
     }
 
     #[test]
