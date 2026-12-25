@@ -50,6 +50,7 @@ export function SettingsPage() {
               {(item) => {
                 const Icon = item.icon;
                 const active = () => section().href === item.href;
+                const slug = item.href.replace(/\//g, "-");
                 return (
                   <button
                     type="button"
@@ -58,7 +59,8 @@ export function SettingsPage() {
                       active() ? "bg-accent/60" : "hover:bg-muted/50",
                     ]}
                     aria-current={active() ? "page" : undefined}
-                    aria-describedby={`settings-hint-${item.href.replace(/\//g, "-")}`}
+                    aria-labelledby={`settings-label-${slug}`}
+                    aria-describedby={`settings-hint-${slug}`}
                     onClick={() => navigate(item.href)}
                   >
                     <Show when={active()}>
@@ -73,9 +75,11 @@ export function SettingsPage() {
                       aria-hidden="true"
                     />
                     <span class="flex min-w-0 flex-col gap-0.5">
-                      <span class="truncate text-body font-medium">{t(item.key)}</span>
+                      <span id={`settings-label-${slug}`} class="truncate text-body font-medium">
+                        {t(item.key)}
+                      </span>
                       <span
-                        id={`settings-hint-${item.href.replace(/\//g, "-")}`}
+                        id={`settings-hint-${slug}`}
                         class="truncate text-meta text-muted-foreground"
                       >
                         {t(item.hint)}

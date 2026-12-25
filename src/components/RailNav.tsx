@@ -81,7 +81,7 @@ export function RailNav() {
                   own margin.
                 */}
                 <span
-                  class="absolute inset-x-3 -bottom-0.5 h-0.5 rounded-full flow-rule xl:inset-x-auto xl:inset-y-1.5 xl:-left-2 xl:bottom-auto xl:h-auto xl:w-0.75"
+                  class="absolute inset-x-3 -bottom-0.5 h-0.5 rounded-full flow-rule xl:inset-x-auto xl:inset-y-1.5 xl:-left-2 xl:h-auto xl:w-0.75"
                   aria-hidden="true"
                 />
               </Show>
