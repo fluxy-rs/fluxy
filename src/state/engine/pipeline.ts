@@ -38,6 +38,8 @@ interface PipelineState {
   currentSnapshotVersion: number;
   refreshing: Promise<void> | null;
   refreshPending: boolean;
+  /** Callers waiting for the refresh that will run after the in-flight one. */
+  waiters: Array<() => void>;
   disposed: boolean;
 }
 
@@ -58,16 +60,13 @@ async function refreshSnapshot(
 
   if (state.refreshing) {
     // Coalesce concurrent callers, but do not let an older in-flight snapshot
-    // satisfy a newer event. Run once more after it settles, and wait for that
-    // follow-up: a command that just saved must not resolve on a snapshot
-    // captured before its save.
+    // satisfy a newer event. Wait for the one follow-up queued by this request:
+    // a caller that just saved must not resolve on a snapshot captured before
+    // its save, while a later unrelated refresh must not extend its wait.
     state.refreshPending = true;
-    let inFlight = state.refreshing;
-    await inFlight;
-    while (state.refreshing && state.refreshing !== inFlight) {
-      inFlight = state.refreshing;
-      await inFlight;
-    }
+    await new Promise<void>((resolve) => {
+      state.waiters.push(resolve);
+    });
     return;
   }
 
@@ -109,9 +108,21 @@ async function refreshSnapshot(
     state.refreshing = null;
   }
 
-  if (state.refreshPending && !state.disposed) {
+  if (state.disposed) {
+    for (const resolve of state.waiters.splice(0)) resolve();
+    return;
+  }
+  if (state.refreshPending) {
     state.refreshPending = false;
-    void refreshSnapshot(state, deps, false);
+    const waiters = state.waiters.splice(0);
+    const next = refreshSnapshot(state, deps, false);
+    if (waiters.length > 0) {
+      // Resolve only the callers that were waiting for this queued refresh;
+      // any waiter added while it runs belongs to the next refresh.
+      void next.then(() => {
+        for (const resolve of waiters) resolve();
+      });
+    }
   }
 }
 
@@ -234,6 +245,7 @@ export function createEventPipeline(deps: PipelineDeps): EventPipeline {
     currentSnapshotVersion: 0,
     refreshing: null,
     refreshPending: false,
+    waiters: [],
     disposed: false,
   };
 
