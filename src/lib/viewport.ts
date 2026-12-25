@@ -23,11 +23,13 @@ export type WindowShape = {
 
 const RAIL_QUERY = "(min-width: 900px) and (min-height: 520px)";
 // Must move together with the `lg:` classes in Workspace: they are what turns
-// the two panes from a column into a row. At 760px the flag said "two panes
-// fit" while the CSS was still stacking them - every settings and device
-// screen between 760 and 1023px showed the list and could not show its detail.
+// the two panes from a column into a row. Tailwind defines lg as 64rem (1024px
+// at the default root size); keeping the query in rem leaves both in step when
+// the browser's default font size is larger. At 760px the flag said "two panes
+// fit" while the CSS was still stacking them - every settings and device screen
+// between 760 and 1023px showed the list and could not show its detail.
 // Width only, like `lg:`: a short but wide window has room for both panes.
-const PANE_QUERY = "(min-width: 1024px)";
+const PANE_QUERY = "(min-width: 64rem)";
 const SHORT_QUERY = "(max-height: 560px)";
 
 function matches(query: string): boolean {
