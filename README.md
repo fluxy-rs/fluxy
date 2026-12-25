@@ -200,9 +200,11 @@ pinned, how often a network change has rebound the listener, and a copy button
 for the interface list.
 
 The automatic pick has an address-family preference: **IPv4 first** by default or
-**IPv6 first**, set under **Settings → Connection**. The picker takes an address
-of the preferred family when the machine has one and falls back to the other
-family otherwise; peer dialling follows the same preference. Link-local
+**IPv6 first**, set under **Settings → Connection**. The adapter is still chosen
+first by the rules above (a default-route adapter outranks a non-default one of
+the other family); within that adapter the picker takes an address of the
+preferred family when there is one and falls back to the other family otherwise.
+Peer dialling follows the same preference. Link-local
 addresses (169.254/16, fe80::/10) are never selected or listed because they need
 a scope and rarely carry a LAN transfer. The IPv4-only UDP gateway fallback
 stays off while an IPv6 listener is selected; mDNS is the discovery path there.

@@ -777,6 +777,14 @@ impl AppState {
             message: format!("the address is not usable: {error}"),
             retryable: true,
         })?;
+        if fluxy_net::interface::AddressInfo::new(ip).link_local {
+            return Err(IpcError {
+                code: "network_unavailable".into(),
+                code_number: 2003,
+                message: "link-local addresses are not used for LAN transfers".into(),
+                retryable: true,
+            });
+        }
         let Some(port) = port_text.and_then(|port| port.parse::<u16>().ok()) else {
             return Err(IpcError {
                 code: "network_unavailable".into(),
@@ -1341,6 +1349,17 @@ mod tests {
         assert_eq!(error.code, "network_unavailable");
         assert_eq!(error.code_number, 2003);
         assert!(error.message.contains("ipv4 or ipv6"));
+    }
+
+    #[test]
+    fn a_link_local_pairing_address_is_rejected_with_2003() {
+        let (_dir, state) = state_with_trust();
+        let error = state
+            .pair_manual("fe80::1%Wi-Fi:42420".into(), "00".repeat(64))
+            .expect_err("a link-local pairing target");
+        assert_eq!(error.code, "network_unavailable");
+        assert_eq!(error.code_number, 2003);
+        assert!(error.message.contains("link-local"));
     }
 
     #[test]

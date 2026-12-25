@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io::Write;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -18,8 +18,8 @@ use fluxy_net::interface::{
 use fluxy_net::{
     ClipboardShareOffer, ControlSession, DiscoveryConfig, DiscoveryEvent, MdnsDiscovery,
     PairingLimiter, PeerRecord, SERVICE_TYPE, SessionEvent, TlsIdentity, TransferConfig, accept,
-    accept_session, client_endpoint, client_pair, connect, connect_trusted, server_endpoint,
-    server_endpoint_bound,
+    accept_session, client_bind_address, client_endpoint, client_pair, connect, connect_trusted,
+    server_endpoint, server_endpoint_bound,
 };
 use uuid::Uuid;
 
@@ -1064,6 +1064,10 @@ async fn serve(
         let config = AppConfig::load_or_default(&paths.config_file)?;
         let discovery_config = DiscoveryConfig {
             interface,
+            // Only the bound address: the listener is on one address and one
+            // family, so advertising the other addresses on the adapter would
+            // send a peer to a socket that has no listener.
+            address: Some(actual.ip()),
             allow_loopback: false,
             ..DiscoveryConfig::default()
         };
@@ -1294,12 +1298,7 @@ async fn pair_cmd(
     let client_tls =
         TlsIdentity::load_or_create(&paths.tls_cert_file, &paths.tls_key_file, "fluxy-desktop")?;
     let expected = parse_fingerprint(fingerprint)?;
-    let endpoint = client_endpoint(
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
-        &client_tls,
-        expected,
-    )
-    .await?;
+    let endpoint = client_endpoint(client_bind_address(addr), &client_tls, expected).await?;
     let connection = connect(&endpoint, addr).await?;
     let peer = client_pair(&connection, &identity, &client_tls, &mut trust, confirm_sas).await?;
     trust.save(&paths.trust_file)?;
@@ -1340,12 +1339,7 @@ async fn connect_cmd(
 
     let fingerprint = fingerprint.ok_or("--fingerprint is required for first pairing")?;
     let expected = parse_fingerprint(fingerprint)?;
-    let endpoint = client_endpoint(
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
-        &client_tls,
-        expected,
-    )
-    .await?;
+    let endpoint = client_endpoint(client_bind_address(addr), &client_tls, expected).await?;
     let connection = connect(&endpoint, addr).await?;
     let peer = client_pair(&connection, &identity, &client_tls, &mut trust, confirm_sas).await?;
     trust.save(&paths.trust_file)?;

@@ -1430,22 +1430,22 @@ mod tests {
             &["192.168.1.20", "2001:db8::20", "fe80::20"],
         );
         let interfaces = vec![ethernet(), wifi];
-        let v4 = choose_binding(&AppConfig::default(), &interfaces, Some("Ethernet"), None)
+        let v4 = choose_binding(&AppConfig::default(), &interfaces, Some("Wi-Fi"), None)
             .expect("IPv4 first");
-        assert_eq!(v4.selection.interface.name, "Ethernet");
-        assert_eq!(v4.selection.address.to_string(), "10.0.0.5");
+        assert_eq!(v4.selection.interface.name, "Wi-Fi");
+        assert_eq!(v4.selection.address.to_string(), "192.168.1.20");
 
         let config = AppConfig {
             ip_preference: IpPreference::Ipv6,
             ..AppConfig::default()
         };
-        let v6 = choose_binding(&config, &interfaces, Some("Ethernet"), None).expect("IPv6 first");
+        let v6 = choose_binding(&config, &interfaces, Some("Wi-Fi"), None).expect("IPv6 first");
         assert_eq!(v6.selection.interface.name, "Wi-Fi");
         assert_eq!(v6.selection.address.to_string(), "2001:db8::20");
 
         let options = interface_options(
             &interfaces,
-            Some("Ethernet"),
+            Some("Wi-Fi"),
             Some(&v6.selection.interface.name),
             IpPreference::Ipv6,
         );
@@ -1458,6 +1458,13 @@ mod tests {
                 .iter()
                 .any(|address| address.contains("fe80"))
         );
+
+        // The default-route adapter still wins: IPv6 first does not move to a
+        // non-default adapter that alone has an IPv6 address.
+        let still_default = choose_binding(&config, &interfaces, Some("Ethernet"), None)
+            .expect("default route still wins");
+        assert_eq!(still_default.selection.interface.name, "Ethernet");
+        assert_eq!(still_default.selection.address.to_string(), "10.0.0.5");
     }
 
     #[test]

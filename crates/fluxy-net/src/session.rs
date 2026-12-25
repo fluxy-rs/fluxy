@@ -1493,7 +1493,7 @@ impl Backoff {
 /// The local wildcard an outbound session binds: it must match the remote
 /// address family, because an IPv4-bound endpoint cannot connect to an IPv6
 /// peer.
-fn client_bind_address(remote: SocketAddr) -> SocketAddr {
+pub fn client_bind_address(remote: SocketAddr) -> SocketAddr {
     let local_ip: IpAddr = if remote.is_ipv4() {
         IpAddr::V4(Ipv4Addr::UNSPECIFIED)
     } else {

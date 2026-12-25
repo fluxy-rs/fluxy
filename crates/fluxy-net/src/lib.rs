@@ -35,7 +35,7 @@ pub use interface::{
 pub use session::{
     Backoff, ClipboardShareOffer, ControlSender, ControlSession, MAX_CLIPBOARD_BYTES,
     MAX_CLIPBOARD_HOP, PersistentSession, SessionConfig, SessionError, SessionEvent,
-    TransferMessage, TransferOfferDraft, accept_session, connect_trusted,
+    TransferMessage, TransferOfferDraft, accept_session, client_bind_address, connect_trusted,
     connect_trusted_with_retry,
 };
 pub use tls::{TlsIdentity, client_config, server_config};

@@ -225,9 +225,14 @@ impl NetworkRuntime {
                     {
                         peer.port = previous.port;
                     }
-                    // Union, then sort, so the first address is the same one on
-                    // every refresh instead of whichever channel reported last.
-                    peer.addresses.extend(previous.addresses.iter().copied());
+                    // mDNS is authoritative for the peer's current addresses:
+                    // an address it stopped reporting (for example an old
+                    // family after a peer switched) must not survive the union
+                    // and win the preference again. The gateway probe only
+                    // reports one source address, so keep its previous set.
+                    if source != DiscoverySource::Mdns {
+                        peer.addresses.extend(previous.addresses.iter().copied());
+                    }
                     peer.addresses.sort();
                     peer.addresses.dedup();
                     // A resolver can hold an advertisement from before the

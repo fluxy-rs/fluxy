@@ -497,7 +497,7 @@ const VIRTUAL_HINTS: &[&str] = &[
 ];
 
 /// The smallest key wins: a real adapter before a virtual one, then a
-/// LAN-capable kind, then the preferred address family, the default route, a
+/// LAN-capable kind, then the default route, the preferred address family, a
 /// private address, and finally the platform index for a stable order.
 fn candidate_rank(
     interface: &InterfaceInfo,
@@ -523,8 +523,8 @@ fn candidate_rank(
     (
         u8::from(interface.is_virtual()),
         kind_rank,
-        family_rank,
         u8::from(!is_default),
+        family_rank,
         address_rank,
         interface.index,
         interface.name.clone(),
@@ -915,9 +915,9 @@ mod tests {
         assert_eq!(v6.interface.name, "Wi-Fi");
         assert_eq!(v6.source, SelectionSource::DefaultRoute);
 
-        // IPv6 preference takes a usable IPv6 address on another LAN interface
-        // over the IPv4-only default route, and still falls back to IPv4 when no
-        // IPv6 address exists anywhere.
+        // The default-route interface keeps winning across adapters: IPv6 first
+        // does not jump to a non-default adapter that happens to have IPv6; the
+        // preference chooses the address on that adapter.
         let wifi6 = interface(
             "Wi-Fi",
             12,
@@ -925,16 +925,26 @@ mod tests {
             true,
             &["192.168.1.20", "fd00::20"],
         );
-        let picked = select_auto(&[ethernet(), wifi6.clone()], Some("Ethernet"), false, IPV6)
-            .expect("IPv6 elsewhere");
+        let default_wins = select_auto(&[ethernet(), wifi6.clone()], Some("Ethernet"), false, IPV6)
+            .expect("default route");
+        assert_eq!(default_wins.interface.name, "Ethernet");
+        assert_eq!(default_wins.address, "10.0.0.5".parse::<IpAddr>().unwrap());
+        assert_eq!(default_wins.source, SelectionSource::DefaultRoute);
+        let picked = select_auto(&[ethernet(), wifi6.clone()], Some("Wi-Fi"), false, IPV6)
+            .expect("IPv6 on the default route");
         assert_eq!(picked.interface.name, "Wi-Fi");
         assert_eq!(picked.address, "fd00::20".parse::<IpAddr>().unwrap());
-        assert_eq!(picked.source, SelectionSource::PrivateAddress);
+        assert_eq!(picked.source, SelectionSource::DefaultRoute);
+
+        // A non-default adapter with a unique-local IPv6 address reports it as
+        // private, and IPv6 first falls back to IPv4 when no IPv6 exists.
+        let private = select_auto(std::slice::from_ref(&wifi6), None, false, IPV6).expect("ULA");
+        assert_eq!(private.source, SelectionSource::PrivateAddress);
         let fallback = select_auto(&[ethernet()], None, false, IPV6).expect("fallback");
         assert_eq!(fallback.address, "10.0.0.5".parse::<IpAddr>().unwrap());
-        // The chooser order follows the same preference.
+        // Without a default route the chooser order follows the preference.
         assert_eq!(
-            display_order(&[ethernet(), wifi6], Some("Ethernet"), IPV6)[0].name,
+            display_order(&[ethernet(), wifi6], None, IPV6)[0].name,
             "Wi-Fi"
         );
     }

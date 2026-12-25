@@ -956,8 +956,8 @@ cargo run -p fluxy-cli -- interfaces
   and `the_display_order_puts_the_best_candidate_first` pin the automatic order.
   `ipv4_is_the_default_and_ipv6_preference_picks_the_v6_address` pins the default
   IPv4 pick and the IPv6-first mode: it uses the IPv6 address on a dual-stack
-  interface, takes an IPv6 address on another LAN interface over the IPv4-only
-  default route, falls back to IPv4 when no IPv6 address exists, and makes the
+  interface, keeps the default-route adapter ahead of a non-default adapter of
+  the other family, falls back to IPv4 when no IPv6 exists, and makes the
   chooser order follow. `a_selected_address_is_the_only_one_advertised` pins
   mDNS to the bound address, so a peer of either preference dials the family the
   listener is actually on. `the_family_preference_also_applies_to_the_loopback_fallback`
@@ -1012,7 +1012,8 @@ cargo run -p fluxy-cli -- interfaces
   a newer manual selection is not overwritten by a stale fallback.
 - `ipv6_preference_changes_the_auto_pick_and_the_chooser_order` covers the same
   preference through `choose_binding` and `interface_options` (IPv6 preference
-  moves the pick to another LAN adapter and puts its IPv6 address first),
+  picks the IPv6 address on the default-route adapter, and the default route
+  still wins over a non-default adapter that alone has IPv6),
   `a_link_local_only_interface_is_not_a_candidate` rejects a table whose only
   addresses are link-local, and `nearby_peer_address_follows_the_family_preference`
   covers the dial address: it takes the preferred family first, skips link-local,
