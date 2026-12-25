@@ -66,9 +66,11 @@ The checked-in tests cover:
   failed-message retry, and the offline composer replacement.
   `TextBubbleMenu` covers the desktop text-message context menu: all four
   actions, forward picker, select-text class, delete hiding the row, Copy
-  writing the clipboard, and the disabled desktop menu falling back to the
-  long-press `MessageActions` panel. `FileCardMenu` covers the desktop file
-  menu items the same way.
+  writing the clipboard, the disabled desktop menu falling back to the
+  long-press `MessageActions` panel, and the two touch cases: a desktop touch
+  hold opens only the desktop menu while a phone hold opens only the
+  `MessageActions` panel. `FileCardMenu` covers the desktop file menu items the
+  same way.
 - `PairingDialog`: SAS rendering, the acknowledgement gate, cancel, expiry,
   and disabled controls while a pairing request is in flight.
 - `ClipboardPage`: manual share, per-device policy update, the auto-receive

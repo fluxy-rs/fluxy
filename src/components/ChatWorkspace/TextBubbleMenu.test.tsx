@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessageView } from "../../bindings";
 import { makeConversation, makeMessage, makePeer, makeSnapshot } from "../../test/fixtures";
@@ -105,5 +106,36 @@ describe("TextBubbleMenu", () => {
 
     expect(await screen.findByRole("menu", { name: "消息操作" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "复制" })).toBeInTheDocument();
+  });
+
+  it("opens only the desktop menu on a desktop touch long press", async () => {
+    vi.useFakeTimers();
+    renderConversation();
+    fireEvent.pointerDown(screen.getByText("Hello from them"), {
+      pointerType: "touch",
+      clientX: 10,
+      clientY: 20,
+    });
+    await vi.advanceTimersByTimeAsync(600);
+    flush();
+
+    expect(screen.queryByRole("menu", { name: "消息操作" })).toBeNull();
+    expect(screen.getAllByRole("menu")).toHaveLength(1);
+    expect(screen.getByRole("menuitem", { name: "选择文本" })).toBeInTheDocument();
+  });
+
+  it("keeps the long-press MessageActions panel on a phone", async () => {
+    vi.useFakeTimers();
+    renderConversation({ mobile: true });
+    fireEvent.pointerDown(screen.getByText("Hello from them"), {
+      pointerType: "touch",
+      clientX: 10,
+      clientY: 20,
+    });
+    await vi.advanceTimersByTimeAsync(600);
+    flush();
+
+    expect(screen.getByRole("menu", { name: "消息操作" })).toBeInTheDocument();
+    expect(screen.getAllByRole("menu")).toHaveLength(1);
   });
 });

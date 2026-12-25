@@ -36,9 +36,9 @@ accepts a new certificate silently.
 
 Chat is scoped to the devices you selected rather than to every trusted peer: the
 device page opens a conversation with one peer, and text is delivered over the
-same encrypted session as everything else. Right-click a text message on a
-computer for **Copy**, **Forward**, **Select text** and **Delete**; a phone opens
-the same actions by long-pressing the bubble. Messages are kept in memory only -
+same encrypted session as everything else. Right-click (or hold on a touchscreen)
+a text message on a computer for **Copy**, **Forward**, **Select text** and
+**Delete**; a phone opens the same actions by long-pressing the bubble. Messages are kept in memory only -
 they are not written to disk, they are cleared on exit, and a failed message can
 be retried from the row without re-pairing.
 

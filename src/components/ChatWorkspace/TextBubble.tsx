@@ -26,15 +26,21 @@ export function TextBubble(props: {
   onRetry: () => void;
 }) {
   const { t, locale } = useI18n();
-  const press = createLongPress((event) => props.onLongPress(event));
+  // A touch or pen long press on a desktop is handled by the ContextMenuTrigger
+  // and opens the same vertical menu as a right-click. Only the disabled
+  // (phone/web) path falls back to the floating MessageActions panel.
+  const press = createLongPress((event) => {
+    if (props.desktopMenuDisabled) props.onLongPress(event);
+  });
   const sent = () => props.message.direction === "sent";
 
   return (
     <Message align={sent() ? "end" : "start"}>
       <MessageContent>
-        {/* A mouse opens the vertical context menu; a touch long press keeps
-            the panel that floats over the message. On mobile and the web the
-            desktop menu is disabled, so a mouse right-click keeps it too. */}
+        {/* A mouse opens the vertical context menu, and a desktop touch/pen
+            long press does the same through its trigger. On mobile and the web
+            the desktop menu is disabled, so right-click and long press keep
+            the floating MessageActions panel. */}
         <ContextMenu disabled={props.desktopMenuDisabled}>
           <ContextMenuTrigger class="contents">
             <Bubble
