@@ -249,7 +249,7 @@ const zh: Messages = {
     "默认隐藏：它们通常只通向 VPN 或虚拟交换机，不能用于局域网传输。需要时再打开。",
   "network.ipPreferenceLabel": "自动选择地址族",
   "network.ipPreferenceBody":
-    "IPv4 优先：有可用的 IPv4 地址就选 IPv4，没有时回退到 IPv6；IPv6 优先反之。链路本地地址不参与自动选择，也不会出现在网卡选择列表里。",
+    "网卡按默认路由等规则选定后，IPv4 优先会在这块网卡上选可用的 IPv4 地址，没有时回退到 IPv6；IPv6 优先反之。链路本地地址不参与自动选择，也不会出现在网卡选择列表里。",
   "network.ipPreferenceIpv4": "IPv4 优先",
   "network.ipPreferenceIpv6": "IPv6 优先",
   "network.localNetwork": "本机网络",
@@ -854,7 +854,7 @@ const en: Messages = {
     "Hidden by default: they usually lead to a VPN or a virtual switch and cannot carry LAN transfers. Turn on if you need one.",
   "network.ipPreferenceLabel": "Automatic address family",
   "network.ipPreferenceBody":
-    "IPv4 first picks a usable IPv4 address when there is one and falls back to IPv6; IPv6 first does the opposite. Link-local addresses are never selected and do not appear in the chooser.",
+    "After the adapter is chosen by the default-route rules, IPv4 first picks a usable IPv4 address on it and falls back to IPv6; IPv6 first does the opposite. Link-local addresses are never selected and do not appear in the chooser.",
   "network.ipPreferenceIpv4": "IPv4 first",
   "network.ipPreferenceIpv6": "IPv6 first",
   "network.localNetwork": "Local network",

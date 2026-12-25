@@ -6,6 +6,25 @@
 
 use super::*;
 
+/// Merge an announcement's addresses with the previous record for the same peer.
+///
+/// Only the gateway probe reports a partial set (its UDP source address), so it
+/// keeps the previous addresses. mDNS and Android's Nsd report the peer's
+/// current addresses; keeping an old family there would let a peer that switched
+/// families be dialled at an address it no longer has.
+fn merged_addresses(
+    mut addresses: Vec<IpAddr>,
+    previous: &[IpAddr],
+    source: DiscoverySource,
+) -> Vec<IpAddr> {
+    if source == DiscoverySource::Gateway {
+        addresses.extend(previous.iter().copied());
+    }
+    addresses.sort();
+    addresses.dedup();
+    addresses
+}
+
 impl NetworkRuntime {
     pub(super) fn spawn_discovery(
         self: &Arc<Self>,
@@ -225,16 +244,7 @@ impl NetworkRuntime {
                     {
                         peer.port = previous.port;
                     }
-                    // mDNS is authoritative for the peer's current addresses:
-                    // an address it stopped reporting (for example an old
-                    // family after a peer switched) must not survive the union
-                    // and win the preference again. The gateway probe only
-                    // reports one source address, so keep its previous set.
-                    if source != DiscoverySource::Mdns {
-                        peer.addresses.extend(previous.addresses.iter().copied());
-                    }
-                    peer.addresses.sort();
-                    peer.addresses.dedup();
+                    peer.addresses = merged_addresses(peer.addresses, &previous.addresses, source);
                     // A resolver can hold an advertisement from before the
                     // hardware fields existed, and an empty value must never
                     // erase one that is already known.
@@ -317,5 +327,31 @@ impl NetworkRuntime {
                 },
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_gateway_probe_unions_old_addresses() {
+        let old: Vec<IpAddr> = vec!["192.168.1.20".parse().unwrap()];
+        let new: Vec<IpAddr> = vec!["2001:db8::20".parse().unwrap()];
+        assert_eq!(
+            merged_addresses(new.clone(), &old, DiscoverySource::Mdns),
+            new
+        );
+        assert_eq!(
+            merged_addresses(new.clone(), &old, DiscoverySource::Nsd),
+            new
+        );
+        assert_eq!(
+            merged_addresses(new.clone(), &old, DiscoverySource::Gateway),
+            vec![
+                "192.168.1.20".parse::<IpAddr>().unwrap(),
+                "2001:db8::20".parse::<IpAddr>().unwrap(),
+            ]
+        );
     }
 }
