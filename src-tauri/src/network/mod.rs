@@ -381,13 +381,23 @@ impl NetworkRuntime {
         });
     }
 
+    /// Stop the listener and discard the memory-only chat transcript. Used on
+    /// exit and when the network identity is rotated.
     pub fn stop(&self) {
+        self.stop_listener();
+        self.chat.reset();
+    }
+
+    /// Stop the listener and its sessions without discarding the transcript:
+    /// a rebind, a device rename or an address-family change does not make the
+    /// conversation stale.
+    fn stop_listener(&self) {
         self.started.store(false, Ordering::SeqCst);
         self.fallback_active.store(false, Ordering::SeqCst);
         if let Ok(shutdown) = self.shutdown.lock() {
             let _ = shutdown.send(true);
         }
-        self.chat.reset();
+        self.chat.reset_connections();
         self.clear_nearby();
         self.state
             .lock()
@@ -401,9 +411,22 @@ impl NetworkRuntime {
     }
 
     /// Restart the whole LAN runtime so a rotated identity replaces both the
-    /// QUIC certificate and the mDNS advertisement fingerprint.
+    /// QUIC certificate and the mDNS advertisement fingerprint. This discards
+    /// the memory-only chat transcript.
     pub fn restart(self: &Arc<Self>) {
         self.stop();
+        self.spawn_restart();
+    }
+
+    /// Restart the listener while keeping the chat transcript: the conversation
+    /// is not invalidated by an address-family change, a selection change, a
+    /// device rename or a network rebind.
+    pub fn restart_preserving_chat(self: &Arc<Self>) {
+        self.stop_listener();
+        self.spawn_restart();
+    }
+
+    fn spawn_restart(self: &Arc<Self>) {
         let runtime = self.clone();
         tauri::async_runtime::spawn(async move {
             // The old run owns the QUIC endpoint and mDNS daemon. Wait for it to
@@ -416,6 +439,24 @@ impl NetworkRuntime {
                 tokio::time::sleep(Duration::from_millis(25)).await;
             }
             runtime.start();
+        });
+    }
+
+    /// Startup failures used to end the run without a monitor: if the listener
+    /// could not be chosen or bound, nothing looked at the interface table
+    /// again until the next manual action. Retry on the monitor interval until
+    /// this run is shut down by a newer restart.
+    fn spawn_start_retry(self: &Arc<Self>, mut shutdown: watch::Receiver<bool>) {
+        let runtime = self.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::select! {
+                _ = shutdown.changed() => {}
+                _ = tokio::time::sleep(INTERFACE_POLL_INTERVAL) => {
+                    if !*shutdown.borrow() {
+                        runtime.restart_preserving_chat();
+                    }
+                }
+            }
         });
     }
 
@@ -660,6 +701,7 @@ impl NetworkRuntime {
                     discovery_port: config.discovery_port,
                     ..NetworkState::starting(config.dev_allow_loopback, config.discovery_port)
                 });
+                self.spawn_start_retry(shutdown);
                 return;
             }
         };
@@ -711,6 +753,7 @@ impl NetworkRuntime {
                         }
                         .with_selection(&binding, false),
                     );
+                    self.spawn_start_retry(shutdown);
                     return;
                 }
             };
@@ -735,6 +778,7 @@ impl NetworkRuntime {
                     }
                     .with_selection(&binding, pinned),
                 );
+                self.spawn_start_retry(shutdown);
                 return;
             }
         };
@@ -960,8 +1004,12 @@ impl NetworkRuntime {
                 ) {
                     Reconcile::Keep => {
                         if lost {
-                            lost = false;
                             tracing::info!("the chosen address is back");
+                            // mark_lost left the state at "unavailable"; without
+                            // a rebind no snapshot ever restores it, so a manual
+                            // choice that came back stayed stuck on the warning.
+                            runtime.rebind(&current, "the chosen address is back");
+                            return;
                         }
                     }
                     Reconcile::Rebind(selection) => {
@@ -978,7 +1026,7 @@ impl NetworkRuntime {
                             lost = true;
                             tracing::warn!(%detail, "the bound address is gone");
                         }
-                        runtime.mark_lost(&current, &detail);
+                        runtime.mark_lost(&current, &detail, mode);
                     }
                 }
             }
@@ -999,7 +1047,7 @@ impl NetworkRuntime {
             state.rebind_count = state.rebind_count.saturating_add(1);
             state.last_rebind_ms = Some(now_ms());
         }
-        self.restart();
+        self.restart_preserving_chat();
     }
 
     /// The manual address vanished with its network. Drop the session choice and
@@ -1042,7 +1090,7 @@ impl NetworkRuntime {
     }
 
     /// Report a vanished address without changing the selection (2003).
-    fn mark_lost(&self, selection: &Selection, detail: &str) {
+    fn mark_lost(&self, selection: &Selection, detail: &str, mode: SelectionMode) {
         let options = self
             .state
             .lock()
@@ -1051,13 +1099,15 @@ impl NetworkRuntime {
         if let Ok(mut state) = self.state.lock() {
             state.state = "unavailable".into();
             state.detail = format!(
-                "{detail}; pick another interface in settings, or plug the network back in"
+                "{detail}; pick another interface under Devices → Local network, or plug the network back in"
             );
             state.local_address = Some(selection.display_address());
             state.interface = Some(selection.interface.label.clone());
             state.interface_index = Some(selection.interface.index);
             state.selection_source = selection.source.as_str().into();
-            state.address_lost = true;
+            // True only when a signed-in manual choice (never the automatic
+            // pick) is what vanished, matching the field's documented meaning.
+            state.address_lost = mode == SelectionMode::Manual;
             state.interface_options = options;
         }
         self.hub.bump_snapshot();
@@ -1178,6 +1228,12 @@ fn peer_record(peer: &tauri_plugin_fluxy_mobile::DiscoveredPeer) -> Option<PeerR
         *byte = u8::from_str_radix(&fingerprint[index * 2..index * 2 + 2], 16).ok()?;
     }
     let address: IpAddr = peer.address.parse().ok()?;
+    // NsdManager drops the scope id from IPv6 answers, so a link-local answer
+    // is not dialable. Skip that record before it can replace a peer's known
+    // usable address set via upsert_nearby.
+    if !AddressInfo::new(address).is_selectable() {
+        return None;
+    }
     let now = Instant::now();
     Some(PeerRecord {
         device_id,
@@ -1656,6 +1712,30 @@ mod tests {
         assert!(!options[1].default_route);
         assert_eq!(options[1].kind, "ethernet");
         assert_eq!(options[1].addresses, vec!["10.0.0.5".to_string()]);
+    }
+
+    #[test]
+    fn the_chooser_lists_down_adapters_after_the_usable_ones() {
+        let mut down = interface(
+            "Ethernet 2",
+            15,
+            fluxy_net::interface::InterfaceKind::Ethernet,
+            &["169.254.1.1", "192.168.50.5"],
+        );
+        down.up = false;
+        let interfaces = vec![ethernet(), wifi(), down];
+        let options = interface_options(&interfaces, Some("Ethernet"), None, IpPreference::Ipv4);
+        let names = options.iter().map(|o| o.name.as_str()).collect::<Vec<_>>();
+        assert_eq!(names, vec!["Ethernet", "Wi-Fi", "Ethernet 2"]);
+        let listed = options
+            .iter()
+            .find(|option| option.name == "Ethernet 2")
+            .expect("down adapter in the chooser");
+        assert!(!listed.up);
+        assert_eq!(listed.addresses, vec!["192.168.50.5".to_string()]);
+        let binding = choose_binding(&AppConfig::default(), &interfaces, Some("Ethernet"), None)
+            .expect("the automatic pick");
+        assert_eq!(binding.selection.interface.name, "Ethernet");
     }
 
     #[test]

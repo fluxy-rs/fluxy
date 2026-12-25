@@ -58,9 +58,17 @@ async function refreshSnapshot(
 
   if (state.refreshing) {
     // Coalesce concurrent callers, but do not let an older in-flight snapshot
-    // satisfy a newer event. Run once more after it settles.
+    // satisfy a newer event. Run once more after it settles, and wait for that
+    // follow-up: a command that just saved must not resolve on a snapshot
+    // captured before its save.
     state.refreshPending = true;
-    return state.refreshing;
+    let inFlight = state.refreshing;
+    await inFlight;
+    while (state.refreshing && state.refreshing !== inFlight) {
+      inFlight = state.refreshing;
+      await inFlight;
+    }
+    return;
   }
 
   if (initial) {

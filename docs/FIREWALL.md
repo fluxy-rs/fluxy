@@ -120,8 +120,8 @@ rule is needed.
 ## Which address is bound
 
 The transfer rule has to allow the address the app actually binds. Automatic
-selection prefers the interface that carries the default route, avoids VPN and
-hypervisor adapters, and re-checks the table every two seconds, so the bound
+selection prefers a real LAN adapter over VPN and hypervisor adapters, takes the
+default-route adapter among them, and re-checks the table every two seconds, so the bound
 address can change when a cable is moved or Wi-Fi is joined. Automatic selection
 also has an address-family preference (IPv4 first by default, IPv6 first
 optional under Settings → Connection); link-local addresses (169.254/16,

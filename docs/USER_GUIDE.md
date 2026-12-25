@@ -105,8 +105,8 @@ is refused with code 3002 rather than sending inconsistent bytes.
 The **Local network** trigger at the bottom of the **Devices** list shows the
 adapter and IP address this device is listening on (the settings list carries the
 same footer). Click it to open the chooser: pick **Automatic** to follow the
-adapter that carries the default route, or pick one of the listed adapter
-addresses to pin that address. The list also marks the adapter in use, the
+automatic pick, or pick one of the listed adapter addresses to pin that
+address. The list also marks the adapter in use, the
 recommended one, the default route, and adapters that are down. Virtual and VPN
 adapters are hidden by default because they cannot carry a LAN transfer; turn on
 **Show virtual and VPN adapters** under **Settings → Connection** if you need one.
@@ -123,9 +123,9 @@ Link-local addresses (169.254/16 and fe80::/10) are never offered or selected:
 they need a scope and rarely carry a LAN transfer. The IPv4-only UDP gateway
 fallback is off while an IPv6 listener is selected; mDNS discovery still runs.
 
-Automatic selection prefers the adapter that carries the default route and avoids
-VPN and hypervisor adapters, re-checking every two seconds so a moved cable is
-followed. A manual pick pins one adapter and address for the current run only: it
+Automatic selection prefers a real LAN adapter over a VPN or hypervisor adapter,
+then takes the default-route adapter, re-checking every two seconds so a moved
+cable is followed. A manual pick pins one adapter and address for the current run only: it
 is not saved to `config.json`, so a restart goes back to automatic selection. If
 the chosen address disappears - DHCP hands out a new one, or you move to another
 Wi-Fi - Fluxy falls back to the automatic pick and rebinds instead of waiting for
@@ -153,7 +153,7 @@ standalone version.
 | No device appears nearby | mDNS filtered, different subnets, or AP isolation | Allow UDP discovery, put both devices on the same Wi-Fi, or rely on the gateway fallback |
 | A device appears but pairing or transfers fail | Inbound UDP blocked for the transfer port | Allow the program, or the shown port, in the firewall |
 | Works at home, fails on a corporate LAN | Client isolation or NAC | Ask IT, or use a hotspot |
-| Devices lose each other behind a VPN | The VPN captured the route | Select the LAN adapter manually in settings |
+| Devices lose each other behind a VPN | The VPN captured the route | Pick the LAN adapter manually under **Devices → Local network** |
 | A transfer fails with 3002 | The source file changed | Do not edit the file while it is being sent |
 | A transfer fails with 3004 | The receiver is out of disk | Free space; the transfer can be retried |
 | "Peer is busy" (2002) | The peer is already running its maximum transfers | Wait for one to finish |

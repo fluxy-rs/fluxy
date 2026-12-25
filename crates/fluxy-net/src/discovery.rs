@@ -326,9 +326,10 @@ impl PeerTable {
 pub struct DiscoveryConfig {
     /// Restrict multicast to one interface by name.
     pub interface: Option<String>,
-    /// When set, advertise only this listener address instead of every address
-    /// of the interface. The listener binds one address, so advertising another
-    /// family sends peers to a socket nobody is listening on.
+    /// When set to a concrete address, advertise only that listener address
+    /// instead of every address of the interface. An unspecified wildcard
+    /// (`0.0.0.0` or `::`) advertises only the interface's usable addresses of
+    /// that family: the listener has no socket for the other family.
     pub address: Option<IpAddr>,
     /// Required for loopback-only tests and desktop development.
     pub allow_loopback: bool,
@@ -639,7 +640,15 @@ fn local_addresses(config: &DiscoveryConfig) -> Result<Vec<IpAddr>, DiscoveryErr
         addresses.push(interface.ip());
     }
     if let Some(selected) = config.address {
-        addresses.retain(|address| *address == selected);
+        if selected.is_unspecified() {
+            // A wildcard listener (`0.0.0.0` or `::`) accepts only its own
+            // family, so advertise the usable addresses of that family on the
+            // chosen interface. Filtering to the unspecified value itself would
+            // leave every address out and silence mDNS.
+            addresses.retain(|address| address.is_ipv4() == selected.is_ipv4());
+        } else {
+            addresses.retain(|address| *address == selected);
+        }
     }
     addresses.sort();
     addresses.dedup();
@@ -897,6 +906,39 @@ mod tests {
             peer_ttl: Duration::from_secs(30),
         };
         assert_eq!(local_addresses(&config).unwrap(), vec![selected.ip()]);
+    }
+
+    #[test]
+    fn a_wildcard_address_keeps_only_the_bound_family() {
+        let interfaces = get_if_addrs().unwrap();
+        let Some(selected) = interfaces
+            .iter()
+            .find(|interface| !interface.is_loopback() && interface.is_oper_up())
+        else {
+            return;
+        };
+        let wildcard = if selected.ip().is_ipv4() {
+            "0.0.0.0".parse().unwrap()
+        } else {
+            "::".parse().unwrap()
+        };
+        let config = DiscoveryConfig {
+            interface: Some(selected.name.clone()),
+            address: Some(wildcard),
+            allow_loopback: false,
+            peer_ttl: Duration::from_secs(30),
+        };
+        let addresses = match local_addresses(&config) {
+            Ok(addresses) => addresses,
+            Err(DiscoveryError::NoInterface) => return,
+            Err(error) => panic!("unexpected discovery error: {error}"),
+        };
+        assert!(addresses.contains(&selected.ip()));
+        assert!(
+            addresses
+                .iter()
+                .all(|address| address.is_ipv4() == selected.ip().is_ipv4())
+        );
     }
 
     #[test]

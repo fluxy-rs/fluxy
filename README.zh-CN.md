@@ -148,9 +148,9 @@ cargo run -p fluxy-cli -- discover --timeout 3
 提示，仍然需要 `pair`，QUIC/TLS 握手才是权威。
 
 `serve` 省略 `--listen` 时，选择权交给网卡选择逻辑：`--interface`（可选再给
-`--address`）钉住一块网卡和一个地址；否则自动选择会取承载默认路由的那块网卡，
-优先真实网卡而不是 VPN 或虚拟网卡，并每两秒复查一次，从而跟上拔插网线或新连上的
-Wi-Fi。平台支持时监听套接字会绑到选中的网卡上（Windows `IP_UNICAST_IF`、macOS
+`--address`）钉住一块网卡和一个地址；否则自动选择优先真实网卡而不是 VPN 或虚拟
+网卡，在真实网卡里取承载默认路由的那块，再按地址族偏好取其地址；它每两秒复查一次，
+从而跟上拔插网线或新连上的 Wi-Fi。平台支持时监听套接字会绑到选中的网卡上（Windows `IP_UNICAST_IF`、macOS
 `IP_BOUND_IF`、Linux `SO_BINDTODEVICE`），serve 行会打印 `selection=`、`listen=`、
 `interface_pinned=`，脚本可以据此看出发生了什么：
 

@@ -696,9 +696,19 @@ impl ChatRuntime {
         }
     }
 
+    /// End sessions and clear transient clipboard state while keeping the
+    /// memory-only chat transcript. A listener rebind or address-family change
+    /// does not invalidate the conversation, so restarts use this instead of
+    /// `reset`.
+    pub fn reset_connections(&self) {
+        self.stop();
+        self.clipboard.reset();
+        self.hub.bump_snapshot();
+    }
+
     /// Stop every session and discard the memory-only transcript. Used when
-    /// the network identity is rotated or the listener restarts: old trust no
-    /// longer authorizes those peers.
+    /// the network identity is rotated: old trust no longer authorizes those
+    /// peers.
     pub fn reset(&self) {
         self.stop();
         if let Ok(mut messages) = self.messages.lock() {
@@ -1905,6 +1915,16 @@ mod tests {
         runtime.reset();
         let snapshot = runtime.snapshot(&[entry(peer)], &[]);
         assert!(snapshot.messages.is_empty());
+    }
+
+    #[test]
+    fn reset_connections_keeps_the_memory_only_transcript() {
+        let (_dir, runtime) = runtime();
+        let peer = Uuid::now_v7();
+        runtime.push_message(outgoing(peer));
+        runtime.reset_connections();
+        let snapshot = runtime.snapshot(&[entry(peer)], &[]);
+        assert_eq!(snapshot.messages.len(), 1);
     }
 
     #[test]

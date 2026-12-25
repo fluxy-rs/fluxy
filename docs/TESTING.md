@@ -960,8 +960,13 @@ cargo run -p fluxy-cli -- interfaces
   the other family, falls back to IPv4 when no IPv6 exists, and makes the
   chooser order follow. `a_selected_address_is_the_only_one_advertised` pins
   mDNS to the bound address, so a peer of either preference dials the family the
-  listener is actually on. `the_family_preference_also_applies_to_the_loopback_fallback`
-  covers 127.0.0.1 versus ::1.
+  listener is actually on, and `a_wildcard_address_keeps_only_the_bound_family`
+  keeps a `0.0.0.0`/`::` listener advertising the usable addresses of its family.
+  `the_chooser_puts_down_adapters_last_but_display_order_drops_them` and
+  `the_chooser_lists_down_adapters_after_the_usable_ones` pin the chooser listing
+  down adapters (disabled) while automatic selection still skips them.
+  `the_family_preference_also_applies_to_the_loopback_fallback` covers 127.0.0.1
+  versus ::1.
 - `a_virtual_adapter_does_not_win_over_a_real_one` covers the case that motivated
   the heuristic: a Hyper-V `vEthernet` adapter is reported as an Ethernet-type
   interface and can even own the default route, so the name and the platform
@@ -1019,6 +1024,10 @@ cargo run -p fluxy-cli -- interfaces
   covers the dial address: it takes the preferred family first, skips link-local,
   and `outbound_bind_matches_the_remote_family` pins the local wildcard family
   for an IPv4 or IPv6 peer.
+- `reset_connections_keeps_the_memory_only_transcript` pins the split between a
+  listener restart (keep the transcript) and an identity rotation (discard it).
+  `createEventPipeline refresh waits for the queued post-save snapshot before
+  resolving a coalesced refresh` pins the command-side reconciliation wait.
 - `pause_active_stops_every_moving_transfer` asserts the rebind hook: only moving
   transfers pause, and a second rebind finds nothing to do.
 
@@ -1122,9 +1131,11 @@ the peers list repopulates through discovery within a few seconds, and an
 in-flight transfer shows **paused** and then resumes. Turn on **Show virtual and
 VPN adapters** under **Settings → Connection** and check the VPN adapter appears in
 the chooser; the same section shows whether the socket is pinned and rebind count.
-Switch **Automatic address family** to **IPv6 first** on a dual-stack LAN: the
-footer should move to an IPv6 address and a peer should still connect (dialling
-follows the same preference); switching back to **IPv4 first** returns to IPv4.
+Return the chooser to **Automatic** and apply it (a manual pick deliberately
+stays put when the family changes). Then switch **Automatic address family** to
+**IPv6 first** on a dual-stack LAN: the footer should move to an IPv6 address and
+a peer should still connect (dialling follows the same preference); switching
+back to **IPv4 first** returns to IPv4.
 No 169.254.x.x or fe80:: address should appear in the chooser. Pick a manual
 address, restart the app and confirm the footer is back on
 **Automatic** (the choice is session-only and never in `config.json`); a manual

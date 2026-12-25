@@ -8,7 +8,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use fluxy_app::AppConfig;
 use fluxy_net::interface::{
     AddressInfo, InterfaceInfo, IpPreference, Selection, SelectionError, SelectionMode,
-    display_order, select_auto, select_manual,
+    chooser_order, select_auto, select_manual,
 };
 
 use crate::contract::InterfaceOptionView;
@@ -275,7 +275,7 @@ pub(super) fn interface_options(
     recommended: Option<&str>,
     preference: IpPreference,
 ) -> Vec<InterfaceOptionView> {
-    display_order(interfaces, default_route, preference)
+    chooser_order(interfaces, default_route, preference)
         .into_iter()
         .map(|interface| InterfaceOptionView {
             addresses: interface
