@@ -1024,10 +1024,12 @@ cargo run -p fluxy-cli -- interfaces
   covers the dial address: it takes the preferred family first, skips link-local,
   and `outbound_bind_matches_the_remote_family` pins the local wildcard family
   for an IPv4 or IPv6 peer.
-- `reset_connections_keeps_the_memory_only_transcript` pins the split between a
-  listener restart (keep the transcript) and an identity rotation (discard it).
-  `createEventPipeline refresh waits for the queued post-save snapshot before
-  resolving a coalesced refresh` pins the command-side reconciliation wait.
+- `reset_connections_keeps_the_transcript_and_fails_unacknowledged_messages` pins
+  the split between a listener restart (keep the transcript, settle pending
+  messages) and an identity rotation (discard it). The pipeline refresh tests pin
+  the command-side wait: `waits for the queued post-save snapshot before resolving
+  a coalesced refresh` and `does not extend a waiter's wait with a later caller's
+  refresh`.
 - `pause_active_stops_every_moving_transfer` asserts the rebind hook: only moving
   transfers pause, and a second rebind finds nothing to do.
 

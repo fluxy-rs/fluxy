@@ -118,10 +118,12 @@ async function refreshSnapshot(
     const next = refreshSnapshot(state, deps, false);
     if (waiters.length > 0) {
       // Resolve only the callers that were waiting for this queued refresh;
-      // any waiter added while it runs belongs to the next refresh.
-      void next.then(() => {
+      // any waiter added while it runs belongs to the next refresh. Release
+      // them even if a setter throws, so they cannot hang on a rejection.
+      const release = () => {
         for (const resolve of waiters) resolve();
-      });
+      };
+      void next.then(release, release);
     }
   }
 }
