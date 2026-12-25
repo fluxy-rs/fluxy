@@ -66,6 +66,7 @@ export function ConversationPane(props: {
         onForwardFile={(transfer) => workspace.dialogs.setForwardFile(transfer)}
         onFileLongPress={(event, transfer) => workspace.menu.onFileLongPress(event, transfer)}
         onTextLongPress={(event, message) => workspace.menu.onTextLongPress(event, message)}
+        onTextAction={workspace.menu.onTextAction}
         onControl={(transfer, action) => workspace.onControl(transfer, action)}
         onRetry={(message) => void workspace.actions.retry(message)}
       />

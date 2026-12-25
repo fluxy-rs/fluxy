@@ -457,8 +457,10 @@ state. Sending opens a trusted resume with the selected peer; an inbound trusted
 resume becomes a chat session. A message stays **Sending** until the peer's
 application ACK arrives, becomes **Failed** with a retry action if the session
 ends first, and a retry reuses the original message id so the receiver does not
-deliver it twice. The transcript is capped at 1000 messages, is never persisted,
-and is cleared on exit or identity rotation.
+deliver it twice. Right-clicking a text message opens the desktop context menu
+(Copy, Forward, Select text, Delete); a phone reaches the same actions by
+long-pressing the bubble. The transcript is capped at 1000 messages, is never
+persisted, and is cleared on exit or identity rotation.
 
 The clipboard route lists online trusted peers and sends the current system
 clipboard only after **Send current clipboard** is clicked. The sender reads the

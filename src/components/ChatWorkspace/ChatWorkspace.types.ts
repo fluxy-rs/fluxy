@@ -12,3 +12,6 @@ export type MenuTarget =
 
 /** The box the menu hangs from: the whole message, so it can sit above or below. */
 export type MenuAnchor = { x: number; y: number; width: number; height: number };
+
+/** The actions a text message's desktop context menu can run. */
+export type TextMenuAction = "copy" | "forward" | "select" | "hide";

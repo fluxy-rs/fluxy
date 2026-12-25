@@ -2,7 +2,7 @@ import { Show } from "solid-js";
 import type { ChatMessageView, TransferAction, TransferSummary } from "../../bindings";
 import { FileCard } from "./FileCard";
 import { TextBubble } from "./TextBubble";
-import type { TimelineEntry } from "./ChatWorkspace.types";
+import type { TextMenuAction, TimelineEntry } from "./ChatWorkspace.types";
 
 /**
  * One row of a conversation: a sentence or a file.
@@ -28,6 +28,7 @@ export function TimelineRow(props: {
   onForwardFile: (transfer: TransferSummary) => void;
   onFileLongPress: (event: PointerEvent, transfer: TransferSummary) => void;
   onTextLongPress: (event: MouseEvent, message: ChatMessageView) => void;
+  onTextAction: (action: TextMenuAction, message: ChatMessageView) => void;
   onControl: (transfer: TransferSummary, action: TransferAction) => void;
   onRetry: (message: ChatMessageView) => void;
 }) {
@@ -43,8 +44,10 @@ export function TimelineRow(props: {
               peerOnline={props.peerOnline}
               retrying={props.retrying}
               selectable={props.selectable}
+              desktopMenuDisabled={props.desktopMenuDisabled}
               onLongPress={(event) => props.onTextLongPress(event, message())}
               onMenu={(event) => props.onTextLongPress(event, message())}
+              onAction={(action) => props.onTextAction(action, message())}
               onRetry={() => props.onRetry(message())}
             />
           )}

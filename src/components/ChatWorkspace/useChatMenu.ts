@@ -10,15 +10,16 @@ import type { ChatMessageView, TransferSummary } from "../../bindings";
 import type { useI18n } from "../../i18n";
 import type { MessageAction } from "../MessageActions";
 import { menuAnchorFrom } from "./ChatWorkspace.utils";
-import type { MenuAnchor, MenuTarget } from "./ChatWorkspace.types";
+import type { MenuAnchor, MenuTarget, TextMenuAction } from "./ChatWorkspace.types";
 
 type Translator = ReturnType<typeof useI18n>["t"];
 
 /**
- * The long-press menu: one panel, two kinds of target.
+ * The message actions: one panel and two targets, plus the desktop text menu.
  *
  * A file card offers details, forward and delete; a text bubble offers copy,
- * forward, select-text and delete. They share the entrance, not the items.
+ * forward, select-text and delete. Touch opens the floating panel; a desktop
+ * right-click runs the same text handlers through `onTextAction`.
  */
 export function createChatMenu(input: {
   t: Translator;
@@ -92,6 +93,26 @@ export function createChatMenu(input: {
     setTarget({ kind: "file", transfer });
   };
 
+  /// The desktop context menu's actions, shared with the long-press panel so
+  /// the two entrances cannot drift apart.
+  const onTextAction = (action: TextMenuAction, message: ChatMessageView) => {
+    switch (action) {
+      case "copy":
+        input.onCopy(message);
+        break;
+      case "forward":
+        input.onForwardText(message.text);
+        break;
+      case "select":
+        input.onClearSelection();
+        input.onSelectText(message);
+        break;
+      case "hide":
+        input.onHideMessage(message.message_id);
+        break;
+    }
+  };
+
   /// One entrance for both gestures: a long press on a touch screen and a right
   /// click with a mouse open the same panel over the same message.
   const onTextLongPress = (event: MouseEvent, message: ChatMessageView) => {
@@ -101,5 +122,14 @@ export function createChatMenu(input: {
     setTarget({ kind: "text", message });
   };
 
-  return { target, setTarget, anchor, setAnchor, actions, onFileLongPress, onTextLongPress };
+  return {
+    target,
+    setTarget,
+    anchor,
+    setAnchor,
+    actions,
+    onFileLongPress,
+    onTextLongPress,
+    onTextAction,
+  };
 }
