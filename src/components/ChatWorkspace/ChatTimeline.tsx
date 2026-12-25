@@ -78,6 +78,7 @@ export function ChatTimeline(props: TimelineProps) {
                       onForwardFile={props.onForwardFile}
                       onFileLongPress={props.onFileLongPress}
                       onTextLongPress={props.onTextLongPress}
+                      onTextAction={props.onTextAction}
                       onControl={props.onControl}
                       onRetry={props.onRetry}
                     />

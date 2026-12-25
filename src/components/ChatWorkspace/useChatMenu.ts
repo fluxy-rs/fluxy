@@ -10,15 +10,16 @@ import type { ChatMessageView, TransferSummary } from "../../bindings";
 import type { useI18n } from "../../i18n";
 import type { MessageAction } from "../MessageActions";
 import { menuAnchorFrom } from "./ChatWorkspace.utils";
-import type { MenuAnchor, MenuTarget } from "./ChatWorkspace.types";
+import type { MenuAnchor, MenuTarget, TextMenuAction } from "./ChatWorkspace.types";
 
 type Translator = ReturnType<typeof useI18n>["t"];
 
 /**
- * The long-press menu: one panel, two kinds of target.
+ * The message actions: one panel and two targets, plus the desktop text menu.
  *
  * A file card offers details, forward and delete; a text bubble offers copy,
- * forward, select-text and delete. They share the entrance, not the items.
+ * forward, select-text and delete. Touch opens the floating panel; a desktop
+ * right-click runs the same text handlers through `onTextAction`.
  */
 export function createChatMenu(input: {
   t: Translator;
@@ -75,21 +76,41 @@ export function createChatMenu(input: {
       {
         label: input.t("chat.copy"),
         icon: Copy,
-        onSelect: () => input.onCopy(current.message),
+        onSelect: () => onTextAction("copy", current.message),
       },
-      forward(() => input.onForwardText(current.message.text)),
+      forward(() => onTextAction("forward", current.message)),
       {
         label: input.t("chat.selectText"),
         icon: TextSelect,
-        onSelect: () => input.onSelectText(current.message),
+        onSelect: () => onTextAction("select", current.message),
       },
-      remove(() => input.onHideMessage(current.message.message_id)),
+      remove(() => onTextAction("hide", current.message)),
     ];
   };
 
   const onFileLongPress = (event: PointerEvent, transfer: TransferSummary) => {
     setAnchor(anchorOf(event));
     setTarget({ kind: "file", transfer });
+  };
+
+  /// The text actions shared by the long-press panel and the desktop context
+  /// menu, so the two entrances cannot drift apart.
+  const onTextAction = (action: TextMenuAction, message: ChatMessageView) => {
+    switch (action) {
+      case "copy":
+        input.onCopy(message);
+        break;
+      case "forward":
+        input.onForwardText(message.text);
+        break;
+      case "select":
+        input.onClearSelection();
+        input.onSelectText(message);
+        break;
+      case "hide":
+        input.onHideMessage(message.message_id);
+        break;
+    }
   };
 
   /// One entrance for both gestures: a long press on a touch screen and a right
@@ -101,5 +122,14 @@ export function createChatMenu(input: {
     setTarget({ kind: "text", message });
   };
 
-  return { target, setTarget, anchor, setAnchor, actions, onFileLongPress, onTextLongPress };
+  return {
+    target,
+    setTarget,
+    anchor,
+    setAnchor,
+    actions,
+    onFileLongPress,
+    onTextLongPress,
+    onTextAction,
+  };
 }

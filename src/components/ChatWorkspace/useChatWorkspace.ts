@@ -106,6 +106,7 @@ export function useChatWorkspace(props: { peer: PeerSummary | undefined }) {
       actions: menu.actions,
       onFileLongPress: menu.onFileLongPress,
       onTextLongPress: menu.onTextLongPress,
+      onTextAction: menu.onTextAction,
     },
     dialogs,
     selection: { selectable: selectableMessage, setSelectable: setSelectableMessage },

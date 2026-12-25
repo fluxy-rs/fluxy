@@ -1,5 +1,5 @@
 import type { ChatMessageView, TransferAction, TransferSummary } from "../../bindings";
-import type { TimelineEntry } from "./ChatWorkspace.types";
+import type { TextMenuAction, TimelineEntry } from "./ChatWorkspace.types";
 
 /** What a conversation's scroller needs from its owner. */
 export type TimelineProps = {
@@ -19,6 +19,7 @@ export type TimelineProps = {
   onForwardFile: (transfer: TransferSummary) => void;
   onFileLongPress: (event: PointerEvent, transfer: TransferSummary) => void;
   onTextLongPress: (event: MouseEvent, message: ChatMessageView) => void;
+  onTextAction: (action: TextMenuAction, message: ChatMessageView) => void;
   onControl: (transfer: TransferSummary, action: TransferAction) => void;
   onRetry: (message: ChatMessageView) => void;
 };
