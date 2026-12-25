@@ -26,7 +26,8 @@ use fluxy_core::{Error, ErrorCode};
 pub enum SelectionMode {
     /// Pick the best LAN address and follow it when the network changes.
     Auto,
-    /// Use the interface and address the user picked; never fall back silently.
+    /// Use the interface and address the user picked for this run; if it
+    /// disappears the runtime falls back to automatic selection.
     Manual,
 }
 

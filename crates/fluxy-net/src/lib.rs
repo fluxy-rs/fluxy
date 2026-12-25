@@ -52,7 +52,7 @@ pub use transport::{
 pub const DISCOVERY_PORT: u16 = 42420;
 pub const DISCOVERY_MAGIC: &[u8] = b"FLUX-DISCOVER/1";
 
-/// What the runtime should bind, after the persisted preference is combined with
+/// What the runtime should bind, after the interface choice is combined with
 /// the listening port and the development switch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetworkSelection {
@@ -67,7 +67,7 @@ pub struct NetworkSelection {
 }
 
 impl NetworkSelection {
-    /// Automatic selection with no persisted preference.
+    /// Automatic selection with no interface pinned.
     pub fn auto(port: u16, dev_loopback: bool) -> Self {
         Self {
             mode: SelectionMode::Auto,
@@ -78,7 +78,7 @@ impl NetworkSelection {
         }
     }
 
-    /// A concrete manual selection, used by the CLI and by the settings page.
+    /// A concrete manual selection, used by the CLI and by the device-page chooser.
     pub fn manual(interface_id: impl Into<String>, address: IpAddr, port: u16) -> Self {
         Self {
             mode: SelectionMode::Manual,

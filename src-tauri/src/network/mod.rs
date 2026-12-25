@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use fluxy_app::{AppConfig, Engine};
+use fluxy_app::{AppConfig, Engine, NetworkPreference};
 use fluxy_core::{TrustEntry, TrustStore};
 #[cfg(not(target_os = "android"))]
 use fluxy_net::default_gateway;
@@ -817,9 +817,10 @@ impl NetworkRuntime {
 
     /// Watch the interface table every two seconds.
     ///
-    /// Automatic mode follows the network. Manual mode reports 2003 when the
-    /// user's address disappears and waits for it to come back, so a laptop that
-    /// sleeps and wakes on the same network recovers without a silent downgrade.
+    /// Automatic mode follows the network. A manual choice belongs to the
+    /// network it was made on: when its address disappears the monitor switches
+    /// to the automatic pick instead of holding a dead IP, and only reports 2003
+    /// when automatic selection has no candidate left.
     fn spawn_monitor(
         self: &Arc<Self>,
         binding: Binding,
@@ -871,6 +872,11 @@ impl NetworkRuntime {
                         runtime.rebind(&current, "the network changed");
                         return;
                     }
+                    Reconcile::Fallback(selection) => {
+                        current = *selection;
+                        runtime.fallback_to_auto(&current);
+                        return;
+                    }
                     Reconcile::Lost(detail) => {
                         if !lost {
                             lost = true;
@@ -898,6 +904,27 @@ impl NetworkRuntime {
             state.last_rebind_ms = Some(now_ms());
         }
         self.restart();
+    }
+
+    /// The manual address vanished with its network. Drop the session choice and
+    /// keep the listener on the automatic pick: the preference is never
+    /// persisted, and holding the stale address would only leave the device
+    /// unreachable until someone noticed.
+    fn fallback_to_auto(self: &Arc<Self>, selection: &Selection) {
+        tracing::warn!(
+            address = %selection.display_address(),
+            interface = %selection.interface.name,
+            "the chosen address is gone; falling back to automatic selection"
+        );
+        if let Ok(mut engine) = self.engine.lock()
+            && let Err(error) = engine.set_network_selection(NetworkPreference::auto())
+        {
+            tracing::warn!(%error, "could not clear the manual selection");
+        }
+        self.rebind(
+            selection,
+            "the chosen address is gone; falling back to automatic selection",
+        );
     }
 
     /// Report a vanished address without changing the selection (2003).
@@ -941,8 +968,9 @@ impl NetworkRuntime {
         }
     }
 
-    /// Change the selection from the settings page: persist it, then restart the
-    /// LAN runtime so the new address is bound immediately.
+    /// Change the session selection from the device page: update the in-memory
+    /// preference (it is never persisted), then restart the LAN runtime so the
+    /// new address is bound immediately.
     pub fn apply_selection(&self, selection: fluxy_net::NetworkSelection) -> Result<(), IpcError> {
         {
             let mut engine = self
@@ -1271,7 +1299,7 @@ mod tests {
     }
 
     #[test]
-    fn manual_mode_never_downgrades_silently() {
+    fn manual_mode_falls_back_to_automatic_when_the_address_is_gone() {
         let current = selection(wifi(), "192.168.1.20");
         // Still there: keep.
         assert_eq!(
@@ -1295,15 +1323,16 @@ mod tests {
             ),
             Reconcile::Keep
         );
-        // Gone: 2003 with a message that names the address.
+        // Gone: the automatic pick takes over instead of holding a dead IP.
         match reconcile(&[ethernet()], None, SelectionMode::Manual, &current, false) {
-            Reconcile::Lost(detail) => {
-                assert!(detail.contains("192.168.1.20"), "{detail}");
-                assert!(detail.contains("Wi-Fi"), "{detail}");
+            Reconcile::Fallback(next) => {
+                assert_eq!(next.interface.name, "Ethernet");
+                assert_eq!(next.address.to_string(), "10.0.0.5");
             }
-            other => panic!("expected a loss, got {other:?}"),
+            other => panic!("expected a fallback, got {other:?}"),
         }
-        // A disabled adapter keeps the name but loses the address.
+        // A disabled adapter keeps the name but loses the address; the healthy
+        // interface still takes over.
         let mut down = wifi();
         down.up = false;
         assert!(matches!(
@@ -1314,8 +1343,27 @@ mod tests {
                 &current,
                 false
             ),
-            Reconcile::Lost(_)
+            Reconcile::Fallback(_)
         ));
+        // The interface may stay while DHCP hands it a different address.
+        let moved = interface(
+            "Wi-Fi",
+            12,
+            fluxy_net::interface::InterfaceKind::Wireless,
+            &["192.168.1.99"],
+        );
+        match reconcile(&[moved], None, SelectionMode::Manual, &current, false) {
+            Reconcile::Fallback(next) => assert_eq!(next.address.to_string(), "192.168.1.99"),
+            other => panic!("expected a fallback, got {other:?}"),
+        }
+        // No candidate at all: report the loss with the address named.
+        match reconcile(&[], None, SelectionMode::Manual, &current, false) {
+            Reconcile::Lost(detail) => {
+                assert!(detail.contains("192.168.1.20"), "{detail}");
+                assert!(detail.contains("Wi-Fi"), "{detail}");
+            }
+            other => panic!("expected a loss, got {other:?}"),
+        }
     }
 
     #[test]

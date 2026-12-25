@@ -33,8 +33,11 @@ impl Binding {
     }
 }
 
-/// Pick the local address from the persisted preference. A manual selection that
-/// no longer exists is an error (the plan's 2003), never a silent downgrade.
+/// Pick the local address from the session preference. A manual selection that
+/// no longer exists when the listener is asked to bind it is an error (the
+/// plan's 2003); once bound, `reconcile` falls back to automatic selection when
+/// its address vanishes, because the choice is only valid for the network it
+/// was made on.
 ///
 /// The interface table answers whenever it exists, on every platform. Android
 /// used to skip it on the belief that SELinux always hides the interfaces; a
@@ -139,16 +142,21 @@ pub(super) enum Reconcile {
     Keep,
     /// A different address is now the right one.
     Rebind(Box<Selection>),
-    /// The user's chosen address is gone; report 2003 and wait for it to return.
+    /// The manual address is gone; switch to the automatic pick instead of
+    /// pinning the device to an address the network no longer has.
+    Fallback(Box<Selection>),
+    /// No usable address is left; report 2003 and keep watching for one.
     Lost(String),
 }
 
 /// Compare the live interface table with what is bound.
 ///
 /// Automatic mode follows the network: a better candidate (or the current one
-/// disappearing) moves the listener. Manual mode never downgrades silently; a
-/// vanished address is reported and the listener stays where the user put it
-/// until it comes back.
+/// disappearing) moves the listener. A manual choice belongs to the network it
+/// was picked on: when that address vanishes the automatic pick takes over
+/// (`Fallback`), so a changed network never strands the device on an old IP.
+/// Only when automatic selection has no candidate is the loss reported, so the
+/// UI can show the recovery steps.
 pub(super) fn reconcile(
     interfaces: &[InterfaceInfo],
     default_route: Option<&str>,
@@ -181,11 +189,14 @@ pub(super) fn reconcile(
                         address: current.address,
                         source: current.source,
                     })),
-                    None => Reconcile::Lost(format!(
-                        "the chosen address {} on {} is gone",
-                        current.display_address(),
-                        current.interface.label
-                    )),
+                    None => match select_auto(interfaces, default_route, allow_loopback) {
+                        Ok(selection) => Reconcile::Fallback(Box::new(selection)),
+                        Err(error) => Reconcile::Lost(format!(
+                            "the chosen address {} on {} is gone ({error})",
+                            current.display_address(),
+                            current.interface.label
+                        )),
+                    },
                 }
             }
             SelectionMode::Auto => match select_auto(interfaces, default_route, allow_loopback) {
