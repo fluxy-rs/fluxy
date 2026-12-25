@@ -3,6 +3,7 @@ import { Button, toast } from "../ui";
 import { useI18n } from "../i18n";
 import { useEngine } from "../state/engine";
 import { copyText as writeClipboard } from "../lib/format";
+import { Section } from "./Section";
 
 /**
  * What this machine is running.
@@ -69,26 +70,26 @@ export function EnvironmentCard() {
   }
 
   return (
-    <section class="rounded-lg border border-border bg-card p-4">
-      <header class="mb-2 flex items-center justify-between gap-2">
-        <div>
-          <h2 class="text-title font-[620]">{t("help.envTitle")}</h2>
-          <p class="text-body-sm text-muted-foreground">{t("help.envBody")}</p>
-        </div>
+    <Section
+      id="about-environment"
+      title={t("help.envTitle")}
+      description={t("help.envBody")}
+      aside={
         <Button size="sm" variant="outline" onClick={() => void copy()}>
           {copied() ? t("help.envCopied") : t("help.envCopy")}
         </Button>
-      </header>
-      <dl class="grid gap-1.5 text-body-sm">
+      }
+    >
+      <dl class="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 px-4 py-3 text-label">
         <For each={rows()}>
           {(row) => (
-            <div class="grid grid-cols-[10rem_minmax(0,1fr)] gap-2">
+            <>
               <dt class="text-muted-foreground">{row.label}</dt>
-              <dd class="break-all font-mono text-xs">{row.value}</dd>
-            </div>
+              <dd class="break-all font-mono text-meta">{row.value}</dd>
+            </>
           )}
         </For>
       </dl>
-    </section>
+    </Section>
   );
 }

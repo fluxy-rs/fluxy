@@ -7,6 +7,7 @@ import { useEngine } from "../state/engine";
 import { Button, Progress, toast } from "../ui";
 import type { SettingsUpdate } from "./useSettingsUpdate";
 import { useUpdate } from "../state/update";
+import { Section } from "./Section";
 
 /**
  * Software updates for the desktop shell: check, download in place, restart.
@@ -30,20 +31,12 @@ export function SettingsUpdateSection() {
   }
 
   return (
-    <section
-      class="overflow-hidden rounded-lg border border-border bg-card"
-      aria-labelledby="update-heading"
+    <Section
+      id="update-heading"
+      title={t("settings.update.title")}
+      description={t("settings.update.body")}
+      aside={<RefreshCw size={18} aria-hidden="true" />}
     >
-      <header class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <div>
-          <h2 id="update-heading" class="text-title font-[620] tracking-[-0.012em]">
-            {t("settings.update.title")}
-          </h2>
-          <p class="text-body-sm text-muted-foreground">{t("settings.update.body")}</p>
-        </div>
-        <RefreshCw size={18} aria-hidden="true" />
-      </header>
-
       <div class="flex flex-col gap-3 px-4 py-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <span class="text-sm text-muted-foreground">
@@ -78,7 +71,7 @@ export function SettingsUpdateSection() {
 
         <UpdateStatus update={update} openReleasePage={openReleasePage} />
       </div>
-    </section>
+    </Section>
   );
 }
 

@@ -29,7 +29,6 @@ export function AboutSettings() {
 
   return (
     <>
-      <EnvironmentCard />
       <SettingsUpdateSection />
 
       <Section id="about-ports" title={t("help.portsTitle")} description={t("help.portsBody")}>
@@ -43,7 +42,8 @@ export function AboutSettings() {
         <FirewallRules discoveryPort={settings().discovery_port} transferPort={transferPort()} />
       </Section>
 
-      <Troubleshooting />
+      <Troubleshooting discoveryPort={settings().discovery_port} />
+      <EnvironmentCard />
 
       <p class="px-1 text-micro text-muted-foreground">{t("settings.localOnlyNote")}</p>
     </>

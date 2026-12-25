@@ -14,7 +14,7 @@ const PROBLEMS: Array<[string, string]> = [
  * The five reasons two machines cannot see each other, in the order they are
  * worth checking. Each one names something the reader can go and look at.
  */
-export function Troubleshooting() {
+export function Troubleshooting(props: { discoveryPort: number }) {
   const { t } = useI18n();
   return (
     <Section id="about-trouble" title={t("help.troubleTitle")} description={t("help.troubleBody")}>
@@ -23,7 +23,9 @@ export function Troubleshooting() {
           {([question, answer]) => (
             <div class="flex flex-col gap-0.5">
               <dt class="text-body-sm font-medium">{t(question)}</dt>
-              <dd class="text-label text-muted-foreground">{t(answer)}</dd>
+              <dd class="text-label text-muted-foreground">
+                {t(answer, { discovery: props.discoveryPort })}
+              </dd>
             </div>
           )}
         </For>
