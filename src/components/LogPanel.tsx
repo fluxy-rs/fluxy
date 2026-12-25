@@ -29,17 +29,12 @@ export function LogPanel() {
   }
 
   return (
-    <section
-      class="overflow-hidden rounded-lg border border-border bg-card"
-      aria-labelledby="log-heading"
-    >
-      <h2 id="log-heading" class="text-title font-[620] tracking-[-0.012em]">
-        {t("settings.logHeading")}
-      </h2>
-      <p class="text-xs text-muted-foreground">{t("settings.logHint")}</p>
-      <div class="flex items-center gap-2">
+    <>
+      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+        <p class="min-w-0 flex-1 text-label text-muted-foreground">{t("settings.logHint")}</p>
         <Button
           variant="outline"
+          size="sm"
           onClick={() => void load()}
           disabled={busy()}
           icon={busy() ? <RefreshCw size={14} class="animate-spin" /> : <FileText size={14} />}
@@ -48,7 +43,7 @@ export function LogPanel() {
         </Button>
       </div>
       <Show when={failure()}>
-        <p class="text-xs text-destructive" role="alert">
+        <p class="border-t border-border px-4 py-2.5 text-label text-destructive" role="alert">
           {failure()}
         </p>
       </Show>
@@ -56,10 +51,14 @@ export function LogPanel() {
         {(entries) => (
           <Show
             when={entries().length > 0}
-            fallback={<p class="text-xs text-muted-foreground">{t("settings.logEmpty")}</p>}
+            fallback={
+              <p class="border-t border-border px-4 py-3 text-label text-muted-foreground">
+                {t("settings.logEmpty")}
+              </p>
+            }
           >
             <pre
-              class="max-h-72 overflow-auto bg-muted/40 p-3 font-mono text-label leading-relaxed"
+              class="max-h-72 overflow-auto border-t border-border bg-muted/30 px-4 py-3 font-mono text-label leading-relaxed"
               role="group"
               aria-label={t("settings.logHeading")}
             >
@@ -68,6 +67,6 @@ export function LogPanel() {
           </Show>
         )}
       </Show>
-    </section>
+    </>
   );
 }
