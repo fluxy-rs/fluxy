@@ -23,7 +23,9 @@ use fluxy_core::{TrustEntry, TrustStore};
 use fluxy_net::default_gateway;
 // The interface table now answers on every platform, so these are not gated
 // the way they were when Android skipped it.
-use fluxy_net::interface::{Selection, SelectionMode, default_route_interface, enumerate};
+use fluxy_net::interface::{
+    AddressInfo, IpPreference, Selection, SelectionMode, default_route_interface, enumerate,
+};
 use fluxy_net::{
     DEFAULT_PEER_TTL, DiscoveryConfig, DiscoveryEvent, FALLBACK_PEER_TTL, FALLBACK_PROBE_INTERVAL,
     FallbackConfig, FallbackDiagnostics, FallbackDiscovery, FallbackEvent, HandshakeError,
@@ -199,19 +201,29 @@ impl NearbyPeer {
             && self.interface == other.interface
     }
 
-    pub fn socket_addr(&self) -> Option<SocketAddr> {
+    /// The address to dial for this peer: the preferred family first, then the
+    /// other one, skipping link-local addresses (they need a scope id that a
+    /// discovery record does not carry). Loopback stays as the development
+    /// fallback.
+    pub fn socket_addr_for(&self, preference: IpPreference) -> Option<SocketAddr> {
+        let usable = |address: &IpAddr| {
+            let info = AddressInfo::new(*address);
+            info.is_selectable()
+        };
         let address = self
             .addresses
             .iter()
             .copied()
-            .find(|address| address.is_ipv4() && !address.is_loopback())
+            .find(|address| {
+                usable(address) && !address.is_loopback() && preference.matches(*address)
+            })
             .or_else(|| {
                 self.addresses
                     .iter()
                     .copied()
-                    .find(|address| !address.is_loopback())
+                    .find(|address| usable(address) && !address.is_loopback())
             })
-            .or_else(|| self.addresses.first().copied())?;
+            .or_else(|| self.addresses.iter().copied().find(usable))?;
         Some(SocketAddr::new(address, self.port))
     }
 }
@@ -252,27 +264,25 @@ impl NetworkRuntime {
     ) -> Arc<Self> {
         let nearby: Arc<Mutex<BTreeMap<Uuid, NearbyPeer>>> = Arc::new(Mutex::new(BTreeMap::new()));
         // The chat runtime asks here before every dial, so a session can never
-        // hold an address discovery has already replaced.
+        // hold an address discovery has already replaced. The dial address
+        // follows the same IPv4/IPv6 preference as the listener, so a peer
+        // that listens on IPv6 is reached through its IPv6 address.
         {
             let lookup = nearby.clone();
+            let preference_engine = engine.clone();
             chat.set_address_book(Arc::new(move |device_id: Uuid| {
                 let peers = lookup.lock().ok()?;
                 let peer = peers.get(&device_id)?;
-                // The listener binds an IPv4 address, so dialling an IPv6 peer
-                // fails with "invalid remote address" - which is what happened
-                // whenever discovery reported the phone's IPv6 forms first.
-                // Prefer IPv4 and only fall back to whatever else is there.
-                let addr = peer
-                    .addresses
-                    .iter()
-                    .copied()
-                    .find(|addr| addr.is_ipv4())
-                    .or_else(|| peer.addresses.first().copied())?;
+                let preference = preference_engine
+                    .lock()
+                    .map(|engine| engine.config().ip_preference)
+                    .unwrap_or_default();
+                let addr = peer.socket_addr_for(preference)?;
                 Some(crate::chat::ChatPeer {
                     device_id,
                     name: peer.name.clone(),
                     platform: peer.platform.clone(),
-                    addr: SocketAddr::new(addr, peer.port),
+                    addr,
                 })
             }));
         }
@@ -437,6 +447,11 @@ impl NetworkRuntime {
             .lock()
             .map(|stats| stats.clone())
             .unwrap_or_default();
+        let ip_preference = self
+            .engine
+            .lock()
+            .map(|engine| engine.config().ip_preference)
+            .unwrap_or_default();
         NetworkStatusView {
             state: state.state,
             detail: state.detail,
@@ -453,6 +468,7 @@ impl NetworkRuntime {
             selection_mode: state.selection_mode,
             selection_source: state.selection_source,
             address_lost: state.address_lost,
+            ip_preference: ip_preference.as_str().into(),
             interface_index: state.interface_index,
             interface_pinned: state.interface_pinned,
             rebind_count: state.rebind_count,
@@ -638,6 +654,7 @@ impl NetworkRuntime {
                         &interfaces,
                         default_route.as_deref(),
                         None,
+                        config.ip_preference,
                     ),
                     dev_loopback: config.dev_allow_loopback,
                     discovery_port: config.discovery_port,
@@ -673,6 +690,7 @@ impl NetworkRuntime {
             &interfaces,
             default_route.as_deref(),
             Some(&binding.selection.interface.name),
+            config.ip_preference,
         );
         let listen = SocketAddr::new(binding.selection.address, config.listen_port);
         let (endpoint, pinned) =
@@ -740,6 +758,10 @@ impl NetworkRuntime {
 
         let discovery_config = DiscoveryConfig {
             interface: Some(binding.selection.interface.discovery_name().to_string()),
+            // Advertise the address the listener actually bound. Advertising
+            // every address on the interface sent IPv4-only peers to a family
+            // nobody was listening on when the IPv6 preference was selected.
+            address: Some(binding.selection.address),
             allow_loopback: binding.loopback(),
             peer_ttl: DEFAULT_PEER_TTL,
         };
@@ -786,22 +808,35 @@ impl NetworkRuntime {
             gateway,
             probe_targets: Vec::new(),
         };
-        let fallback = FallbackDiscovery::start(
-            identity.device_id(),
-            &config.device_name,
-            std::env::consts::OS,
-            actual.port(),
-            tls.fingerprint,
-            fallback_config,
-            self.fallback_stats.clone(),
-        )
-        .await;
-        let fallback_error = fallback.as_ref().err().map(ToString::to_string);
+        let fallback = if binding.selection.address.is_ipv4() {
+            Some(
+                FallbackDiscovery::start(
+                    identity.device_id(),
+                    &config.device_name,
+                    std::env::consts::OS,
+                    actual.port(),
+                    tls.fingerprint,
+                    fallback_config,
+                    self.fallback_stats.clone(),
+                )
+                .await,
+            )
+        } else {
+            // The gateway probe is IPv4: its announcement carries the source
+            // IPv4 address. With an IPv6 listener that address has no socket,
+            // so leave the fallback off instead of advertising a dead one.
+            None
+        };
+        let fallback_error = fallback
+            .as_ref()
+            .and_then(|result| result.as_ref().err())
+            .map(ToString::to_string);
         if let Some(error) = &fallback_error {
             tracing::warn!(%error, "UDP fallback discovery could not start");
         }
         let mdns_ok = mdns.is_ok();
-        let fallback_ok = fallback.is_ok();
+        let fallback_ok = fallback.as_ref().is_some_and(|result| result.is_ok());
+        let fallback_skipped = fallback.is_none();
         self.fallback_active.store(fallback_ok, Ordering::SeqCst);
         if let Some(error) = &fallback_error
             && let Ok(mut stats) = self.fallback_stats.lock()
@@ -816,16 +851,30 @@ impl NetworkRuntime {
         } else {
             "listener_only".into()
         };
-        base_state.detail = match (&mdns_error, &fallback_error) {
-            (None, None) => "mDNS discovery and UDP gateway fallback are active on the LAN.".into(),
-            (None, Some(error)) => {
-                format!("mDNS discovery is active; UDP fallback unavailable: {error}")
+        base_state.detail = if fallback_skipped {
+            match &mdns_error {
+                None => {
+                    "mDNS discovery is active; the IPv4 gateway fallback is off for an IPv6 listener."
+                        .into()
+                }
+                Some(error) => format!(
+                    "mDNS unavailable: {error}; the IPv4 gateway fallback is off for an IPv6 listener."
+                ),
             }
-            (Some(error), None) => {
-                format!("mDNS unavailable: {error}; UDP gateway fallback is active.")
-            }
-            (Some(mdns), Some(fallback)) => {
-                format!("mDNS unavailable: {mdns}; UDP fallback unavailable: {fallback}")
+        } else {
+            match (&mdns_error, &fallback_error) {
+                (None, None) => {
+                    "mDNS discovery and UDP gateway fallback are active on the LAN.".into()
+                }
+                (None, Some(error)) => {
+                    format!("mDNS discovery is active; UDP fallback unavailable: {error}")
+                }
+                (Some(error), None) => {
+                    format!("mDNS unavailable: {error}; UDP gateway fallback is active.")
+                }
+                (Some(mdns), Some(fallback)) => {
+                    format!("mDNS unavailable: {mdns}; UDP fallback unavailable: {fallback}")
+                }
             }
         };
         self.set_state(base_state);
@@ -834,7 +883,7 @@ impl NetworkRuntime {
         if let Ok(discovery) = mdns {
             self.spawn_discovery(discovery, shutdown.clone());
         }
-        if let Ok(fallback) = fallback {
+        if let Some(Ok(fallback)) = fallback {
             let gateway = self
                 .fallback_stats
                 .lock()
@@ -887,10 +936,18 @@ impl NetworkRuntime {
                     }
                 };
                 let default_route = default_route_interface();
+                // Read the preference every tick so changing it while a manual
+                // choice is bound still reaches the next automatic fallback.
+                let preference = runtime
+                    .engine
+                    .lock()
+                    .map(|engine| engine.config().ip_preference)
+                    .unwrap_or_default();
                 let options = interface_options(
                     &interfaces,
                     default_route.as_deref(),
                     Some(&current.interface.name),
+                    preference,
                 );
                 runtime.update_interface_options(options);
                 match reconcile(
@@ -899,6 +956,7 @@ impl NetworkRuntime {
                     mode,
                     &current,
                     allow_loopback,
+                    preference,
                 ) {
                     Reconcile::Keep => {
                         if lost {
@@ -1181,7 +1239,7 @@ fn now_ms() -> i64 {
 mod tests {
     use super::interface::{choose_binding, choose_startup_binding};
     use super::*;
-    use fluxy_net::interface::InterfaceInfo;
+    use fluxy_net::interface::{InterfaceInfo, IpPreference};
 
     fn interface(
         name: &str,
@@ -1341,7 +1399,8 @@ mod tests {
                 Some("Wi-Fi"),
                 SelectionMode::Auto,
                 &current,
-                false
+                false,
+                IpPreference::Ipv4
             ),
             Reconcile::Keep
         );
@@ -1352,6 +1411,7 @@ mod tests {
             SelectionMode::Auto,
             &current,
             false,
+            IpPreference::Ipv4,
         ) {
             Reconcile::Rebind(next) => {
                 assert_eq!(next.interface.name, "Ethernet");
@@ -1362,9 +1422,66 @@ mod tests {
     }
 
     #[test]
+    fn ipv6_preference_changes_the_auto_pick_and_the_chooser_order() {
+        let wifi = interface(
+            "Wi-Fi",
+            12,
+            fluxy_net::interface::InterfaceKind::Wireless,
+            &["192.168.1.20", "2001:db8::20", "fe80::20"],
+        );
+        let interfaces = vec![ethernet(), wifi];
+        let v4 = choose_binding(&AppConfig::default(), &interfaces, Some("Ethernet"), None)
+            .expect("IPv4 first");
+        assert_eq!(v4.selection.interface.name, "Ethernet");
+        assert_eq!(v4.selection.address.to_string(), "10.0.0.5");
+
+        let config = AppConfig {
+            ip_preference: IpPreference::Ipv6,
+            ..AppConfig::default()
+        };
+        let v6 = choose_binding(&config, &interfaces, Some("Ethernet"), None).expect("IPv6 first");
+        assert_eq!(v6.selection.interface.name, "Wi-Fi");
+        assert_eq!(v6.selection.address.to_string(), "2001:db8::20");
+
+        let options = interface_options(
+            &interfaces,
+            Some("Ethernet"),
+            Some(&v6.selection.interface.name),
+            IpPreference::Ipv6,
+        );
+        assert_eq!(options[0].name, "Wi-Fi");
+        assert!(options[0].recommended);
+        assert_eq!(options[0].addresses[0], "2001:db8::20");
+        assert!(
+            !options[0]
+                .addresses
+                .iter()
+                .any(|address| address.contains("fe80"))
+        );
+    }
+
+    #[test]
+    fn a_link_local_only_interface_is_not_a_candidate() {
+        let only_link_local = interface(
+            "Wi-Fi",
+            12,
+            fluxy_net::interface::InterfaceKind::Wireless,
+            &["fe80::20", "169.254.12.3"],
+        );
+        assert!(choose_binding(&AppConfig::default(), &[only_link_local], None, None).is_err());
+    }
+
+    #[test]
     fn automatic_mode_reports_a_missing_network() {
         let current = selection(wifi(), "192.168.1.20");
-        match reconcile(&[], None, SelectionMode::Auto, &current, false) {
+        match reconcile(
+            &[],
+            None,
+            SelectionMode::Auto,
+            &current,
+            false,
+            IpPreference::Ipv4,
+        ) {
             Reconcile::Lost(detail) => assert!(detail.contains("connect Ethernet or Wi-Fi")),
             other => panic!("expected a loss, got {other:?}"),
         }
@@ -1412,7 +1529,8 @@ mod tests {
                 Some("Ethernet"),
                 SelectionMode::Manual,
                 &current,
-                false
+                false,
+                IpPreference::Ipv4
             ),
             Reconcile::Keep
         );
@@ -1423,12 +1541,20 @@ mod tests {
                 Some("Ethernet"),
                 SelectionMode::Manual,
                 &current,
-                false
+                false,
+                IpPreference::Ipv4
             ),
             Reconcile::Keep
         );
         // Gone: the automatic pick takes over instead of holding a dead IP.
-        match reconcile(&[ethernet()], None, SelectionMode::Manual, &current, false) {
+        match reconcile(
+            &[ethernet()],
+            None,
+            SelectionMode::Manual,
+            &current,
+            false,
+            IpPreference::Ipv4,
+        ) {
             Reconcile::Fallback(next) => {
                 assert_eq!(next.interface.name, "Ethernet");
                 assert_eq!(next.address.to_string(), "10.0.0.5");
@@ -1445,7 +1571,8 @@ mod tests {
                 None,
                 SelectionMode::Manual,
                 &current,
-                false
+                false,
+                IpPreference::Ipv4
             ),
             Reconcile::Fallback(_)
         ));
@@ -1456,12 +1583,26 @@ mod tests {
             fluxy_net::interface::InterfaceKind::Wireless,
             &["192.168.1.99"],
         );
-        match reconcile(&[moved], None, SelectionMode::Manual, &current, false) {
+        match reconcile(
+            &[moved],
+            None,
+            SelectionMode::Manual,
+            &current,
+            false,
+            IpPreference::Ipv4,
+        ) {
             Reconcile::Fallback(next) => assert_eq!(next.address.to_string(), "192.168.1.99"),
             other => panic!("expected a fallback, got {other:?}"),
         }
         // No candidate at all: report the loss with the address named.
-        match reconcile(&[], None, SelectionMode::Manual, &current, false) {
+        match reconcile(
+            &[],
+            None,
+            SelectionMode::Manual,
+            &current,
+            false,
+            IpPreference::Ipv4,
+        ) {
             Reconcile::Lost(detail) => {
                 assert!(detail.contains("192.168.1.20"), "{detail}");
                 assert!(detail.contains("Wi-Fi"), "{detail}");
@@ -1481,6 +1622,7 @@ mod tests {
             SelectionMode::Manual,
             &current,
             false,
+            IpPreference::Ipv4,
         ) {
             Reconcile::Rebind(next) => assert_eq!(next.interface.index, 99),
             other => panic!("expected a rebind, got {other:?}"),
@@ -1490,7 +1632,12 @@ mod tests {
     #[test]
     fn the_interface_options_mark_the_recommendation() {
         let interfaces = vec![ethernet(), wifi()];
-        let options = interface_options(&interfaces, Some("Wi-Fi"), Some("Ethernet"));
+        let options = interface_options(
+            &interfaces,
+            Some("Wi-Fi"),
+            Some("Ethernet"),
+            IpPreference::Ipv4,
+        );
         assert_eq!(options.len(), 2);
         // The default-route interface comes first in the list, while the
         // recommendation can be a different interface (here a manual pick).
@@ -1584,7 +1731,7 @@ mod tests {
     }
 
     #[test]
-    fn nearby_peer_prefers_ipv4_lan_address() {
+    fn nearby_peer_address_follows_the_family_preference() {
         let peer = NearbyPeer {
             device_id: Uuid::now_v7(),
             name: "peer".into(),
@@ -1592,7 +1739,11 @@ mod tests {
             manufacturer: String::new(),
             model: String::new(),
             os_version: String::new(),
-            addresses: vec!["fe80::1".parse().unwrap(), "192.168.1.20".parse().unwrap()],
+            addresses: vec![
+                "fe80::1".parse().unwrap(),
+                "192.168.1.20".parse().unwrap(),
+                "2001:db8::5".parse().unwrap(),
+            ],
             port: 4242,
             cert_fingerprint: [7; 32],
             last_seen_ms: 0,
@@ -1600,8 +1751,12 @@ mod tests {
             source: DiscoverySource::Mdns,
         };
         assert_eq!(
-            peer.socket_addr(),
+            peer.socket_addr_for(IpPreference::Ipv4),
             Some(SocketAddr::new("192.168.1.20".parse().unwrap(), 4242))
+        );
+        assert_eq!(
+            peer.socket_addr_for(IpPreference::Ipv6),
+            Some(SocketAddr::new("2001:db8::5".parse().unwrap(), 4242))
         );
     }
 
@@ -1622,7 +1777,7 @@ mod tests {
             source: DiscoverySource::Mdns,
         };
         assert_eq!(
-            peer.socket_addr(),
+            peer.socket_addr_for(IpPreference::Ipv4),
             Some(SocketAddr::new("fd00::2".parse().unwrap(), 4242))
         );
     }

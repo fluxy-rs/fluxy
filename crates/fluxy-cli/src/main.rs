@@ -12,8 +12,8 @@ use fluxy_app::{AppConfig, AppPaths, Engine, HeadlessTransfer, OfferView, SendRe
 use fluxy_core::transfer::CacheStatus;
 use fluxy_core::{IdentityStore, TrustStore};
 use fluxy_net::interface::{
-    InterfaceBinding, Selection, SelectionError, default_route_interface, enumerate, select_auto,
-    select_manual,
+    InterfaceBinding, IpPreference, Selection, SelectionError, default_route_interface, enumerate,
+    select_auto, select_manual,
 };
 use fluxy_net::{
     ClipboardShareOffer, ControlSession, DiscoveryConfig, DiscoveryEvent, MdnsDiscovery,
@@ -77,6 +77,9 @@ enum Command {
         /// preferred address.
         #[arg(long)]
         address: Option<IpAddr>,
+        /// Prefer IPv6 addresses for the automatic pick (default: IPv4 first).
+        #[arg(long)]
+        ipv6: bool,
         /// Accept incoming files without a prompt. This is the receive side of a
         /// soak run or a scripted transfer; the desktop app asks the user instead.
         #[arg(long)]
@@ -87,6 +90,9 @@ enum Command {
         /// Print one JSON object instead of a table.
         #[arg(long)]
         json: bool,
+        /// Prefer IPv6 addresses for the automatic pick (default: IPv4 first).
+        #[arg(long)]
+        ipv6: bool,
     },
     /// Pair with a peer and store its certificate pin.
     Pair {
@@ -215,6 +221,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             once,
             interface,
             address,
+            ipv6,
             accept_files,
         } => {
             serve(
@@ -224,11 +231,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 once,
                 interface,
                 address,
+                ipv6,
                 accept_files,
             )
             .await?
         }
-        Command::Interfaces { json } => interfaces(json)?,
+        Command::Interfaces { json, ipv6 } => interfaces(json, ipv6)?,
         Command::Pair {
             addr,
             fingerprint,
@@ -825,10 +833,15 @@ async fn transfer_recv(
 
 /// List every local interface, best candidate first, and say which one the
 /// automatic pick would use. This is the command the T-11 manual check reads.
-fn interfaces(json_output: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn interfaces(json_output: bool, ipv6: bool) -> Result<(), Box<dyn std::error::Error>> {
     let interfaces = enumerate().map_err(|error| error.to_string())?;
     let default_route = default_route_interface();
-    let recommended = select_auto(&interfaces, default_route.as_deref(), false).ok();
+    let preference = if ipv6 {
+        IpPreference::Ipv6
+    } else {
+        IpPreference::Ipv4
+    };
+    let recommended = select_auto(&interfaces, default_route.as_deref(), false, preference).ok();
     if json_output {
         let payload = interfaces
             .iter()
@@ -920,9 +933,15 @@ fn pick_selection(
     interface: Option<&str>,
     address: Option<IpAddr>,
     dev_loopback: bool,
+    ipv6: bool,
 ) -> Result<Selection, SelectionError> {
     let interfaces = enumerate()?;
     let default_route = default_route_interface();
+    let preference = if ipv6 {
+        IpPreference::Ipv6
+    } else {
+        IpPreference::Ipv4
+    };
     match (interface, address) {
         (Some(name), Some(address)) => {
             select_manual(&interfaces, name, &address.to_string(), dev_loopback)
@@ -931,7 +950,7 @@ fn pick_selection(
             let wanted = interfaces
                 .iter()
                 .find(|candidate| candidate.matches(name))
-                .and_then(|candidate| candidate.preferred_address())
+                .and_then(|candidate| candidate.preferred_address(preference))
                 .ok_or_else(|| SelectionError::MissingInterface(name.to_string()))?;
             select_manual(&interfaces, name, &wanted.address.to_string(), dev_loopback)
         }
@@ -946,7 +965,12 @@ fn pick_selection(
                 })?;
             select_manual(&interfaces, &owner.name, &address.to_string(), dev_loopback)
         }
-        (None, None) => select_auto(&interfaces, default_route.as_deref(), dev_loopback),
+        (None, None) => select_auto(
+            &interfaces,
+            default_route.as_deref(),
+            dev_loopback,
+            preference,
+        ),
     }
 }
 
@@ -982,6 +1006,7 @@ async fn close_session(session: ControlSession) {
 /// session so the next one can connect.
 const IDLE_SESSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
+#[allow(clippy::too_many_arguments)]
 async fn serve(
     paths: AppPaths,
     listen: Option<SocketAddr>,
@@ -989,6 +1014,7 @@ async fn serve(
     once: bool,
     interface: Option<String>,
     address: Option<IpAddr>,
+    ipv6: bool,
     accept_files: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (listen, binding, selection) = match listen {
@@ -1000,7 +1026,7 @@ async fn serve(
             (listen, binding, None)
         }
         None => {
-            let selection = pick_selection(interface.as_deref(), address, dev_loopback)
+            let selection = pick_selection(interface.as_deref(), address, dev_loopback, ipv6)
                 .map_err(|error| error.to_string())?;
             (
                 selection.socket_addr(0),

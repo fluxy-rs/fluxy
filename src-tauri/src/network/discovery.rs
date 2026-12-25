@@ -174,6 +174,11 @@ impl NetworkRuntime {
 
     fn upsert_nearby(&self, record: PeerRecord, source: DiscoverySource) {
         let now = now_ms();
+        let preference = self
+            .engine
+            .lock()
+            .map(|engine| engine.config().ip_preference)
+            .unwrap_or_default();
         let peer = NearbyPeer {
             device_id: record.device_id,
             name: record.name,
@@ -236,10 +241,10 @@ impl NetworkRuntime {
                 }
                 // Discovery is the only thing that knows where the peer lives
                 // right now, and a chat session may still hold the address from
-                // before the peer restarted and rebound its socket.
-                if let Some(first) = peer.addresses.first().copied() {
-                    self.chat
-                        .update_peer_addr(peer.device_id, SocketAddr::new(first, peer.port));
+                // before the peer restarted and rebound its socket. Pick the
+                // same family preference the listener uses.
+                if let Some(addr) = peer.socket_addr_for(preference) {
+                    self.chat.update_peer_addr(peer.device_id, addr);
                 }
                 // An announcement that changes nothing the device list can show
                 // is not news. Emitting it cost a Peer::Updated event and, in

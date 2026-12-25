@@ -119,7 +119,12 @@ impl NetworkRuntime {
         challenge_id: String,
         confirmation: oneshot::Receiver<bool>,
     ) -> Result<PeerSession, (String, String)> {
-        let Some(address) = peer.socket_addr() else {
+        let preference = self
+            .engine
+            .lock()
+            .map(|engine| engine.config().ip_preference)
+            .unwrap_or_default();
+        let Some(address) = peer.socket_addr_for(preference) else {
             return Err(("peer_not_found".into(), "peer has no usable address".into()));
         };
         let (identity, tls, trust, _) = self.network_identity()?;

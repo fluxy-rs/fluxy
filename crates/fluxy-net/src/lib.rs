@@ -28,9 +28,9 @@ pub use handshake::{
     client_resume, server_pair, server_pair_async, set_local_device_name,
 };
 pub use interface::{
-    AddressInfo, InterfaceBinding, InterfaceInfo, InterfaceKind, Selection, SelectionError,
-    SelectionMode, SelectionSource, default_route_interface, display_order, enumerate,
-    format_address, parse_address, select_auto, select_manual,
+    AddressInfo, InterfaceBinding, InterfaceInfo, InterfaceKind, IpPreference, Selection,
+    SelectionError, SelectionMode, SelectionSource, default_route_interface, display_order,
+    enumerate, format_address, parse_address, select_auto, select_manual,
 };
 pub use session::{
     Backoff, ClipboardShareOffer, ControlSender, ControlSession, MAX_CLIPBOARD_BYTES,
