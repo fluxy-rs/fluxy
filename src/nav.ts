@@ -62,7 +62,7 @@ export type SettingsSection = {
 /** The settings section list: one screen per group of decisions. */
 export const settingsSections: SettingsSection[] = [
   {
-    href: "/settings",
+    href: "/settings/general",
     key: "settings.navGeneral",
     hint: "settings.navGeneralHint",
     icon: Settings,

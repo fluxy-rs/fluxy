@@ -26,7 +26,8 @@ const RAIL_QUERY = "(min-width: 900px) and (min-height: 520px)";
 // the two panes from a column into a row. At 760px the flag said "two panes
 // fit" while the CSS was still stacking them - every settings and device
 // screen between 760 and 1023px showed the list and could not show its detail.
-const PANE_QUERY = "(min-width: 1024px) and (min-height: 480px)";
+// Width only, like `lg:`: a short but wide window has room for both panes.
+const PANE_QUERY = "(min-width: 1024px)";
 const SHORT_QUERY = "(max-height: 560px)";
 
 function matches(query: string): boolean {

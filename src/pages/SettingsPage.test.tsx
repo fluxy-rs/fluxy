@@ -1,4 +1,4 @@
-import { render, screen } from "@solidjs/testing-library";
+import { fireEvent, render, screen } from "@solidjs/testing-library";
 import { createRouter, memoryHistory } from "@solidjs/router";
 import { describe, expect, it } from "vitest";
 import { AppShell } from "../components/AppShell";
@@ -37,5 +37,24 @@ describe("SettingsPage", () => {
         name: "切换网络接口：Ethernet · 192.168.1.20",
       }),
     ).toBeInTheDocument();
+  });
+
+  it("returns from a compact detail to the settings list", async () => {
+    // jsdom reports every media query as unmatched, so this is the compact
+    // window shape. /settings is the list there; a section URL opens its pane.
+    renderSettings();
+
+    await screen.findByRole("region", { name: "设置" });
+    const listHidden = () =>
+      screen.getByRole("region", { name: "设置" }).className.split(/\s+/).includes("hidden");
+    expect(listHidden()).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: /^通用/ }));
+    await screen.findByRole("button", { name: "返回设置列表" });
+    expect(listHidden()).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "返回设置列表" }));
+    await Promise.resolve();
+    expect(listHidden()).toBe(false);
   });
 });

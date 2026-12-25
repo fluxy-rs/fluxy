@@ -35,7 +35,10 @@ export function SettingsPage() {
   return (
     <Workspace
       label={t("settings.title")}
-      detailOpen={compact()}
+      // `/settings` is the list at compact widths; a section URL opens the
+      // detail. Without this, 908px settings had no way back to the list:
+      // the back button only led to `/settings`, which is the General detail.
+      detailOpen={compact() && Boolean(params.section)}
       list={
         <>
           <PaneHeader
@@ -95,7 +98,7 @@ export function SettingsPage() {
           />
           <div class="min-h-0 flex-1 overflow-y-auto">
             <div class="flex flex-col gap-3 p-3">
-              <Show when={section().href === "/settings"}>
+              <Show when={section().href === "/settings/general"}>
                 <GeneralSettings />
               </Show>
               <Show when={section().href === "/settings/connection"}>
