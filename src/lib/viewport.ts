@@ -22,7 +22,11 @@ export type WindowShape = {
 };
 
 const RAIL_QUERY = "(min-width: 900px) and (min-height: 520px)";
-const PANE_QUERY = "(min-width: 760px) and (min-height: 480px)";
+// Must move together with the `lg:` classes in Workspace: they are what turns
+// the two panes from a column into a row. At 760px the flag said "two panes
+// fit" while the CSS was still stacking them - every settings and device
+// screen between 760 and 1023px showed the list and could not show its detail.
+const PANE_QUERY = "(min-width: 1024px) and (min-height: 480px)";
 const SHORT_QUERY = "(max-height: 560px)";
 
 function matches(query: string): boolean {
