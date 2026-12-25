@@ -448,6 +448,15 @@ none of the author's context, and it merges only when that review is clean.
    gate, so the record of it has to outlive this session: a later reader must be
    able to see what was found and what was done about it.
 
+6. Reviews written on the pull request by anyone other than the author - humans and
+   automated reviewers such as CodeRabbit alike - outrank the subagent review.
+   Read every one (inline threads, review summaries and bot comments) before
+   merging; a clean subagent verdict does not cancel them. For each finding,
+   either fix it and link the commit, or reply on the thread with the code-based
+   reason it does not apply. Do not merge while an external review is still
+   arriving or while a valid finding is unanswered. A bot comment marked "nit" is
+   still a finding that is owed an answer.
+
 ### The brief
 
 The reviewer shares no context, so the brief has to stand alone: repository path,
