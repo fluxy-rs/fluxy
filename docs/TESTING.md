@@ -990,7 +990,10 @@ cargo run -p fluxy-cli -- interfaces
   cases assert that a better interface appearing does *not* move a manual choice,
   while a vanished address (a disabled adapter, or DHCP moving it) falls back to
   the automatic pick; the loss is reported only when no automatic candidate
-  exists.
+  exists. `a_stale_manual_choice_falls_back_to_automatic_at_startup` covers the
+  same choice between `apply_selection` and the rebind: a manual address that is
+  already gone at startup binds the automatic pick and clears the session
+  preference.
 - `pause_active_stops_every_moving_transfer` asserts the rebind hook: only moving
   transfers pause, and a second rebind finds nothing to do.
 

@@ -134,6 +134,42 @@ pub(super) fn choose_binding(
     })
 }
 
+/// The startup binding and whether a stale manual choice was dropped for it.
+#[derive(Debug, Clone)]
+pub(super) struct StartupBinding {
+    pub(super) binding: Binding,
+    pub(super) fell_back: bool,
+}
+
+/// Pick the binding at startup. A manual choice can already be stale by the time
+/// the listener restarts (DHCP moved the address between the click and the
+/// rebind), so drop it and try the automatic pick just as the two-second monitor
+/// does; if automatic selection has no candidate either, report that error.
+pub(super) fn choose_startup_binding(
+    config: &AppConfig,
+    interfaces: &[InterfaceInfo],
+    default_route: Option<&str>,
+    mobile: Option<&tauri_plugin_fluxy_mobile::LocalNetworkInfo>,
+) -> Result<StartupBinding, SelectionError> {
+    match choose_binding(config, interfaces, default_route, mobile) {
+        Ok(binding) => Ok(StartupBinding {
+            binding,
+            fell_back: false,
+        }),
+        Err(_) if config.network.mode == SelectionMode::Manual => {
+            let mut automatic = config.clone();
+            automatic.network = fluxy_app::NetworkPreference::auto();
+            choose_binding(&automatic, interfaces, default_route, mobile).map(|binding| {
+                StartupBinding {
+                    binding,
+                    fell_back: true,
+                }
+            })
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// What the two-second interface poll decided.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(target_os = "android", allow(dead_code))]

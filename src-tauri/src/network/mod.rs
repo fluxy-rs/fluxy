@@ -8,7 +8,7 @@ mod discovery;
 mod interface;
 mod pairing;
 
-use interface::{Binding, Reconcile, choose_binding, interface_options, reconcile};
+use interface::{Binding, Reconcile, choose_startup_binding, interface_options, reconcile};
 use pairing::PendingPairing;
 
 use std::collections::{BTreeMap, HashMap};
@@ -604,13 +604,13 @@ impl NetworkRuntime {
         let mobile_info = self.mobile_network_info().await;
         #[cfg(not(target_os = "android"))]
         let mobile_info: Option<tauri_plugin_fluxy_mobile::LocalNetworkInfo> = None;
-        let binding = match choose_binding(
+        let startup = match choose_startup_binding(
             &config,
             &interfaces,
             default_route.as_deref(),
             mobile_info.as_ref(),
         ) {
-            Ok(binding) => binding,
+            Ok(startup) => startup,
             Err(error) => {
                 // The plan's 2003: the chosen interface or address is not usable,
                 // and the message says what to do about it.
@@ -630,6 +630,17 @@ impl NetworkRuntime {
                 return;
             }
         };
+        if startup.fell_back {
+            tracing::warn!(
+                "the manual network choice is unavailable at startup; falling back to automatic selection"
+            );
+            if let Ok(mut engine) = self.engine.lock()
+                && let Err(error) = engine.set_network_selection(NetworkPreference::auto())
+            {
+                tracing::warn!(%error, "could not clear the manual selection");
+            }
+        }
+        let binding = startup.binding;
         let options = interface_options(
             &interfaces,
             default_route.as_deref(),
@@ -1108,6 +1119,7 @@ fn now_ms() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use super::interface::{choose_binding, choose_startup_binding};
     use super::*;
     use fluxy_net::interface::InterfaceInfo;
 
@@ -1413,6 +1425,47 @@ mod tests {
         assert_eq!(binding.mode, SelectionMode::Manual);
         assert!(!binding.loopback());
         assert_eq!(binding.interface().as_deref(), Some("Wi-Fi"));
+    }
+
+    #[test]
+    fn a_stale_manual_choice_falls_back_to_automatic_at_startup() {
+        let stale = AppConfig {
+            network: fluxy_app::NetworkPreference::manual("Ethernet 2", "10.0.0.9"),
+            ..AppConfig::default()
+        };
+        let startup = choose_startup_binding(&stale, &[wifi(), ethernet()], Some("Ethernet"), None)
+            .expect("the automatic pick is usable");
+        assert!(startup.fell_back);
+        assert_eq!(startup.binding.mode, SelectionMode::Auto);
+        assert_eq!(startup.binding.selection.interface.name, "Ethernet");
+        assert_eq!(startup.binding.selection.address.to_string(), "10.0.0.5");
+
+        // A manual choice that still exists binds as chosen, without a fallback.
+        let valid = AppConfig {
+            network: fluxy_app::NetworkPreference::manual("Wi-Fi", "192.168.1.20"),
+            ..AppConfig::default()
+        };
+        let startup =
+            choose_startup_binding(&valid, &[wifi(), ethernet()], Some("Ethernet"), None).unwrap();
+        assert!(!startup.fell_back);
+        assert_eq!(startup.binding.mode, SelectionMode::Manual);
+        assert_eq!(
+            startup.binding.selection.address.to_string(),
+            "192.168.1.20"
+        );
+
+        // When the table exists but has no usable candidate either, its error is
+        // reported instead (an empty table takes the platform-address path).
+        let unusable = interface(
+            "Wi-Fi",
+            12,
+            fluxy_net::interface::InterfaceKind::Wireless,
+            &[],
+        );
+        let error =
+            choose_startup_binding(&stale, &[unusable], None, None).expect_err("no address");
+        let error: fluxy_core::Error = error.into();
+        assert_eq!(error.code_number, 2003);
     }
 
     #[test]
