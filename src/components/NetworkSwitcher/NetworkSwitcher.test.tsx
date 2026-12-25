@@ -107,6 +107,14 @@ describe("NetworkSwitcher", () => {
       "true",
     );
     expect(within(dialog).getByRole("button", { name: /^自动/ })).toHaveTextContent("使用中");
+    expect(within(dialog).getByRole("button", { name: /^自动/ })).toHaveTextContent("IPv4 优先");
+  });
+
+  it("shows the IPv6-first mode on the automatic choice when that is the preference", () => {
+    renderSwitcher({ ip_preference: "ipv6" });
+    const dialog = openChooser();
+
+    expect(within(dialog).getByRole("button", { name: /^自动/ })).toHaveTextContent("IPv6 优先");
   });
 
   it("hides virtual/VPN adapters by default and shows them once enabled", async () => {

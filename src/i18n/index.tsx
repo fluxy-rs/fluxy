@@ -247,6 +247,11 @@ const zh: Messages = {
   "network.showVirtualLabel": "显示虚拟与 VPN 网卡",
   "network.showVirtualBody":
     "默认隐藏：它们通常只通向 VPN 或虚拟交换机，不能用于局域网传输。需要时再打开。",
+  "network.ipPreferenceLabel": "自动选择地址族",
+  "network.ipPreferenceBody":
+    "IPv4 优先：有可用的 IPv4 地址就选 IPv4，没有时回退到 IPv6；IPv6 优先反之。链路本地地址不参与自动选择，也不会出现在网卡选择列表里。",
+  "network.ipPreferenceIpv4": "IPv4 优先",
+  "network.ipPreferenceIpv6": "IPv6 优先",
   "network.localNetwork": "本机网络",
   "network.switchAction": "切换",
   "network.switchAria": "切换网络接口：{interface} · {address}",
@@ -265,7 +270,6 @@ const zh: Messages = {
   "network.interfaceCurrent": "使用中",
   "network.interfaceIndex": "索引 {index}",
   "network.addressPreferred": "首选",
-  "network.addressLinkLocal": "链路本地",
   "network.kindEthernet": "以太网",
   "network.kindWireless": "Wi-Fi",
   "network.kindTunnel": "隧道",
@@ -848,6 +852,11 @@ const en: Messages = {
   "network.showVirtualLabel": "Show virtual and VPN adapters",
   "network.showVirtualBody":
     "Hidden by default: they usually lead to a VPN or a virtual switch and cannot carry LAN transfers. Turn on if you need one.",
+  "network.ipPreferenceLabel": "Automatic address family",
+  "network.ipPreferenceBody":
+    "IPv4 first picks a usable IPv4 address when there is one and falls back to IPv6; IPv6 first does the opposite. Link-local addresses are never selected and do not appear in the chooser.",
+  "network.ipPreferenceIpv4": "IPv4 first",
+  "network.ipPreferenceIpv6": "IPv6 first",
   "network.localNetwork": "Local network",
   "network.switchAction": "Switch",
   "network.switchAria": "Switch network interface: {interface} · {address}",
@@ -868,7 +877,6 @@ const en: Messages = {
   "network.interfaceCurrent": "In use",
   "network.interfaceIndex": "index {index}",
   "network.addressPreferred": "Preferred",
-  "network.addressLinkLocal": "Link-local",
   "network.kindEthernet": "Ethernet",
   "network.kindWireless": "Wi-Fi",
   "network.kindTunnel": "Tunnel",

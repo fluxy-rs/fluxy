@@ -33,6 +33,14 @@ export async function setNetworkSelection(
   return unwrap(await commands.setNetworkSelection(mode, interfaceId, address));
 }
 
+/**
+ * Persist which address family automatic selection prefers. Standard preference
+ * setting (IPv4 first by default); unlike a manual pick it survives a restart.
+ */
+export async function setIpPreference(preference: "ipv4" | "ipv6"): Promise<NetworkStatusView> {
+  return unwrap(await commands.setIpPreference(preference));
+}
+
 /** Paint the window behind the status bar to match the page background. */
 export async function setChromeColor(color: string): Promise<void> {
   unwrap(await commands.setChromeColor(color));

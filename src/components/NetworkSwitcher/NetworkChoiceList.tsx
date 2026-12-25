@@ -80,9 +80,6 @@ function AddressOption(props: { state: NetworkSwitchState; choice: Accessor<Addr
         <Show when={props.choice().preferred}>
           <Badge>{t("network.addressPreferred")}</Badge>
         </Show>
-        <Show when={props.choice().address.includes("%")}>
-          <span class="text-label text-muted-foreground">{t("network.addressLinkLocal")}</span>
-        </Show>
         <span class="ml-auto font-mono text-label text-muted-foreground">
           {t("network.interfaceIndex", { index: option().index })}
         </span>
@@ -94,6 +91,10 @@ function AddressOption(props: { state: NetworkSwitchState; choice: Accessor<Addr
 export function NetworkChoiceList(props: { state: NetworkSwitchState }) {
   const { t } = useI18n();
   const auto: NetworkChoice = { mode: "auto" };
+  const preferenceLabel = () =>
+    props.state.network().ip_preference === "ipv6"
+      ? t("network.ipPreferenceIpv6")
+      : t("network.ipPreferenceIpv4");
 
   return (
     <div class="contents" role="group" aria-label={t("network.modeLabel")}>
@@ -104,6 +105,7 @@ export function NetworkChoiceList(props: { state: NetworkSwitchState }) {
       >
         <span class="flex w-full items-center gap-1.5">
           <strong>{t("network.modeAuto")}</strong>
+          <span class="text-label text-muted-foreground">{preferenceLabel()}</span>
           <Show when={props.state.isCurrent(auto)}>
             <Badge>{t("network.interfaceCurrent")}</Badge>
           </Show>
