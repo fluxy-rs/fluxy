@@ -122,7 +122,10 @@ rule is needed.
 The transfer rule has to allow the address the app actually binds. Automatic
 selection prefers the interface that carries the default route, avoids VPN and
 hypervisor adapters, and re-checks the table every two seconds, so the bound
-address can change when a cable is moved or Wi-Fi is joined. A manual selection
+address can change when a cable is moved or Wi-Fi is joined. Automatic selection
+also has an address-family preference (IPv4 first by default, IPv6 first
+optional under Settings → Connection); link-local addresses (169.254/16,
+fe80::/10) are never selected or dialled. A manual selection
 pins one interface and address for the current run only: it is not saved, and
 when that address disappears the runtime falls back to the automatic pick and
 rebinds rather than waiting for an address the network no longer has. If there is

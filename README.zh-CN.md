@@ -156,6 +156,7 @@ Wi-Fi。平台支持时监听套接字会绑到选中的网卡上（Windows `IP_
 
 ```bash
 cargo run -p fluxy-cli -- interfaces          # 每块网卡，并标出自动选中的那块
+cargo run -p fluxy-cli -- interfaces --ipv6   # 同上，IPv6 优先
 cargo run -p fluxy-cli -- serve --interface "Wi-Fi" --data-dir ./.fluxy-a
 cargo run -p fluxy-cli -- serve --address 192.168.1.20 --data-dir ./.fluxy-a
 ```
@@ -167,6 +168,13 @@ cargo run -p fluxy-cli -- serve --address 192.168.1.20 --data-dir ./.fluxy-a
 不能用于局域网传输；**设置 → 连接与信任** 里有开关可以让它们显示，同时也会说明
 当前地址被选中的原因、套接字是否绑定、网络变化让监听端重绑过几次，并提供复制
 接口列表的按钮。
+
+自动选择还有地址族偏好：默认 **IPv4 优先**，也可以在 **设置 → 连接与信任** 里改成
+**IPv6 优先**。机器有所选地址族的可用地址时就用它，否则回退到另一族；对端拨号也按
+同一偏好选地址。链路本地地址（169.254/16、fe80::/10）需要 scope 且很少能承载局域网
+传输，所以不参与选择，也不会出现在网卡列表里。选择 IPv6 监听地址时，只支持 IPv4 的
+UDP 网关回退会关闭，发现走 mDNS。CLI 的 `interfaces` 和 `serve` 可以用 `--ipv6`
+选择 IPv6 优先。
 
 只有自动选择会保留下来。手动选择只在本次运行中有效：它只留在内存里，不会写入
 `config.json`，所以重启后会从自动选择开始；旧配置里如果还存着手动地址，也会被

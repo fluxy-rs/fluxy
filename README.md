@@ -182,8 +182,10 @@ what happened:
 
 ```bash
 cargo run -p fluxy-cli -- interfaces          # every adapter, with the automatic pick marked
+cargo run -p fluxy-cli -- interfaces --ipv6   # the same with IPv6 first
 cargo run -p fluxy-cli -- serve --interface "Wi-Fi" --data-dir ./.fluxy-a
 cargo run -p fluxy-cli -- serve --address 192.168.1.20 --data-dir ./.fluxy-a
+cargo run -p fluxy-cli -- serve --ipv6 --data-dir ./.fluxy-a
 ```
 
 In the desktop app the same choice is driven through `set_network_selection` by
@@ -196,6 +198,15 @@ they cannot carry a LAN transfer; **Settings → Connection** has the switch tha
 shows them, plus why the current address was chosen, whether the socket is
 pinned, how often a network change has rebound the listener, and a copy button
 for the interface list.
+
+The automatic pick has an address-family preference: **IPv4 first** by default or
+**IPv6 first**, set under **Settings → Connection**. The picker takes an address
+of the preferred family when the machine has one and falls back to the other
+family otherwise; peer dialling follows the same preference. Link-local
+addresses (169.254/16, fe80::/10) are never selected or listed because they need
+a scope and rarely carry a LAN transfer. The IPv4-only UDP gateway fallback
+stays off while an IPv6 listener is selected; mDNS is the discovery path there.
+On the CLI, `--ipv6` selects the IPv6-first pick for `interfaces` and `serve`.
 
 Automatic selection is the only resting state. A manual pick is a session
 choice: it is kept in memory for this run only and never written to

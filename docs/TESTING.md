@@ -954,6 +954,14 @@ cargo run -p fluxy-cli -- interfaces
 
 - `the_default_route_interface_wins`, `ethernet_and_wifi_rank_equally_without_a_default_route`,
   and `the_display_order_puts_the_best_candidate_first` pin the automatic order.
+  `ipv4_is_the_default_and_ipv6_preference_picks_the_v6_address` pins the default
+  IPv4 pick and the IPv6-first mode: it uses the IPv6 address on a dual-stack
+  interface, takes an IPv6 address on another LAN interface over the IPv4-only
+  default route, falls back to IPv4 when no IPv6 address exists, and makes the
+  chooser order follow. `a_selected_address_is_the_only_one_advertised` pins
+  mDNS to the bound address, so a peer of either preference dials the family the
+  listener is actually on. `the_family_preference_also_applies_to_the_loopback_fallback`
+  covers 127.0.0.1 versus ::1.
 - `a_virtual_adapter_does_not_win_over_a_real_one` covers the case that motivated
   the heuristic: a Hyper-V `vEthernet` adapter is reported as an Ethernet-type
   interface and can even own the default route, so the name and the platform
@@ -967,8 +975,10 @@ cargo run -p fluxy-cli -- interfaces
   interface and a missing address are distinct errors and that both convert to the
   plan's 2003. `a_manual_loopback_pick_still_needs_the_development_switch` keeps
   the loopback rule in manual mode too.
-- `a_link_local_address_carries_its_scope` checks the `address%interface` display,
-  the scope id on the socket address, and that a global address needs no scope.
+- `link_local_addresses_are_filtered_from_every_pick` checks that a link-local-only
+  interface is not a candidate, that a manual link-local pick is rejected with
+  `LinkLocalNotAllowed`, and that scoped `fe80::%interface` text still parses and
+  formats for diagnostics.
 - `a_socket_can_be_pinned_to_an_interface` is the only test that touches a real
   socket: it creates a UDP socket and applies the platform option to a real
   adapter. It skips when the host has no usable interface. This test is what found
@@ -983,6 +993,10 @@ cargo run -p fluxy-cli -- interfaces
   clears both fields. `a_manual_network_preference_is_never_written` and
   `a_legacy_network_preference_is_ignored_on_load` pin the serialisation: an
   older config that stored a manual `network` loads as automatic.
+  `the_ip_preference_defaults_to_ipv4_and_round_trips`,
+  `a_config_without_the_ip_preference_still_loads`, and `the_ip_preference_persists`
+  cover the persisted IPv4-first default, its persisted IPv6 round-trip, and the
+  engine setter.
 - `automatic_mode_follows_a_better_interface`, `automatic_mode_reports_a_missing_network`,
   `manual_mode_falls_back_to_automatic_when_the_address_is_gone`, and
   `manual_mode_rebinds_when_the_index_changes` cover the two-second poll as a
@@ -996,6 +1010,14 @@ cargo run -p fluxy-cli -- interfaces
   preference. `a_replaced_manual_choice_is_not_the_stale_one` pins the
   compare-and-set: a monitor tick only clears the manual choice it evaluated, so
   a newer manual selection is not overwritten by a stale fallback.
+- `ipv6_preference_changes_the_auto_pick_and_the_chooser_order` covers the same
+  preference through `choose_binding` and `interface_options` (IPv6 preference
+  moves the pick to another LAN adapter and puts its IPv6 address first),
+  `a_link_local_only_interface_is_not_a_candidate` rejects a table whose only
+  addresses are link-local, and `nearby_peer_address_follows_the_family_preference`
+  covers the dial address: it takes the preferred family first, skips link-local,
+  and `outbound_bind_matches_the_remote_family` pins the local wildcard family
+  for an IPv4 or IPv6 peer.
 - `pause_active_stops_every_moving_transfer` asserts the rebind hook: only moving
   transfers pause, and a second rebind finds nothing to do.
 
@@ -1071,7 +1093,10 @@ cargo test -p fluxy --lib network::tests
   rebind state) and copies the interface report (mode, source, interface, address,
   listen address, pinned, rebind count, one line per adapter). Automatic mode is
   marked **in use** and cannot be re-applied; both the chooser heading and the
-  Connection section say that a manual choice lasts only for this run.
+  Connection section say that a manual choice lasts only for this run. The same
+  test switches the automatic address family from the default IPv4 first to IPv6
+  first and checks the setting describes the link-local filter; the chooser
+  names the current family on its automatic option.
 - A snapshot tick that leaves the network alone (a transfer progress update) must
   not rebuild the option rows: the focused option keeps focus. While a switch is
   in flight the dialog cannot be dismissed and its options, confirm and revert are
@@ -1086,7 +1111,8 @@ cargo test -p fluxy --lib network::tests
 - `a_bad_network_selection_is_rejected_with_2003` pins the command's own contract,
   which the chooser's guidance depends on: an unknown mode, an unparsable address,
   a manual pick without an interface or without an address, and blank strings all
-  return 2003 with a message that names what is missing.
+  return 2003 with a message that names what is missing. `a_bad_ip_preference_is_rejected_with_2003`
+  covers an unknown address family.
 
 Manual check: open **Devices** on a machine with more than one adapter. The
 **Local network** footer must name the adapter Fluxy is using and its address.
@@ -1095,7 +1121,11 @@ the peers list repopulates through discovery within a few seconds, and an
 in-flight transfer shows **paused** and then resumes. Turn on **Show virtual and
 VPN adapters** under **Settings → Connection** and check the VPN adapter appears in
 the chooser; the same section shows whether the socket is pinned and rebind count.
-Pick a manual address, restart the app and confirm the footer is back on
+Switch **Automatic address family** to **IPv6 first** on a dual-stack LAN: the
+footer should move to an IPv6 address and a peer should still connect (dialling
+follows the same preference); switching back to **IPv4 first** returns to IPv4.
+No 169.254.x.x or fe80:: address should appear in the chooser. Pick a manual
+address, restart the app and confirm the footer is back on
 **Automatic** (the choice is session-only and never in `config.json`); a manual
 pick is also cleared when its network disappears - change Wi-Fi, or disable the
 chosen adapter, and the chooser should show the automatic pick within a couple of
