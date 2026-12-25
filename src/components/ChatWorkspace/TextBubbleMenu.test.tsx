@@ -9,8 +9,9 @@ import { ConversationPane } from "./ConversationPane";
 
 /**
  * A text message's desktop menu is a vertical @neut/ui ContextMenu at the
- * pointer; the shared long-press MessageActions panel stays for touch (and for
- * the web/mobile shells where the desktop menu is disabled).
+ * pointer; the shared long-press MessageActions panel stays for phones and for
+ * the web/mobile shells where the desktop menu is disabled. A desktop touch
+ * hold opens the same desktop menu.
  */
 function renderConversation(options: { message?: ChatMessageView; mobile?: boolean } = {}) {
   const peer = makePeer();
@@ -42,10 +43,12 @@ describe("TextBubbleMenu", () => {
     renderConversation();
     await openTextMenu();
 
-    expect(screen.getByRole("menuitem", { name: "复制" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "转发" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "选择文本" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "删除" })).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "复制",
+      "转发",
+      "选择文本",
+      "删除",
+    ]);
     // The floating long-press panel is not opened by a mouse right-click.
     expect(screen.queryByRole("menu", { name: "消息操作" })).toBeNull();
   });
@@ -62,6 +65,7 @@ describe("TextBubbleMenu", () => {
       await openTextMenu("copy this text");
       fireEvent.click(screen.getByRole("menuitem", { name: "复制" }));
       await waitFor(() => expect(writeText).toHaveBeenCalledWith("copy this text"));
+      await waitFor(() => expect(screen.queryByRole("menuitem", { name: "复制" })).toBeNull());
     } finally {
       if (original) Object.defineProperty(navigator, "clipboard", original);
       else delete (navigator as { clipboard?: unknown }).clipboard;
@@ -106,6 +110,22 @@ describe("TextBubbleMenu", () => {
 
     expect(await screen.findByRole("menu", { name: "消息操作" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "复制" })).toBeInTheDocument();
+  });
+
+  it("opens the desktop menu from the keyboard on the trigger", async () => {
+    renderConversation();
+    const trigger = document.querySelector<HTMLElement>('[data-slot="context-menu-trigger"]');
+    expect(trigger).not.toBeNull();
+    // A display: contents trigger is not focusable in Chromium and has no box
+    // to anchor a keyboard menu from; the flex wrapper must remain a real box.
+    expect(trigger?.className).not.toContain("contents");
+    trigger?.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.keyDown(trigger as HTMLElement, { key: "F10", shiftKey: true });
+
+    expect(await screen.findByRole("menuitem", { name: "复制" })).toBeInTheDocument();
+    expect(screen.queryByRole("menu", { name: "消息操作" })).toBeNull();
   });
 
   it("opens only the desktop menu on a desktop touch long press", async () => {

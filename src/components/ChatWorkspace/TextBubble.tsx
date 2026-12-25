@@ -42,7 +42,7 @@ export function TextBubble(props: {
             the desktop menu is disabled, so right-click and long press keep
             the floating MessageActions panel. */}
         <ContextMenu disabled={props.desktopMenuDisabled}>
-          <ContextMenuTrigger class="contents">
+          <ContextMenuTrigger class="flex w-full min-w-0 flex-col">
             <Bubble
               variant={sent() ? "default" : "muted"}
               data-message-id={props.message.message_id}

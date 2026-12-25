@@ -76,15 +76,15 @@ export function createChatMenu(input: {
       {
         label: input.t("chat.copy"),
         icon: Copy,
-        onSelect: () => input.onCopy(current.message),
+        onSelect: () => onTextAction("copy", current.message),
       },
-      forward(() => input.onForwardText(current.message.text)),
+      forward(() => onTextAction("forward", current.message)),
       {
         label: input.t("chat.selectText"),
         icon: TextSelect,
-        onSelect: () => input.onSelectText(current.message),
+        onSelect: () => onTextAction("select", current.message),
       },
-      remove(() => input.onHideMessage(current.message.message_id)),
+      remove(() => onTextAction("hide", current.message)),
     ];
   };
 
@@ -93,8 +93,8 @@ export function createChatMenu(input: {
     setTarget({ kind: "file", transfer });
   };
 
-  /// The desktop context menu's actions, shared with the long-press panel so
-  /// the two entrances cannot drift apart.
+  /// The text actions shared by the long-press panel and the desktop context
+  /// menu, so the two entrances cannot drift apart.
   const onTextAction = (action: TextMenuAction, message: ChatMessageView) => {
     switch (action) {
       case "copy":
