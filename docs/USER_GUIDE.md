@@ -116,12 +116,15 @@ confirm.
 
 Automatic selection prefers the adapter that carries the default route and avoids
 VPN and hypervisor adapters, re-checking every two seconds so a moved cable is
-followed. Manual selection pins one adapter and address; if that address
-disappears, Fluxy reports error 2003 and keeps waiting for it instead of moving to
-another interface - the network trigger turns into a warning and the chooser
-offers the other addresses. When the platform cannot pin the socket to the
-adapter, **Settings → Connection** says so, because traffic may still leave
-through a VPN.
+followed. A manual pick pins one adapter and address for the current run only: it
+is not saved to `config.json`, so a restart goes back to automatic selection. If
+the chosen address disappears - DHCP hands out a new one, or you move to another
+Wi-Fi - Fluxy falls back to the automatic pick and rebinds instead of waiting for
+an address that is gone. Only when no automatic candidate exists either does the
+network trigger turn into a warning with error 2003 and recovery steps; the
+chooser still offers the other addresses. When the platform cannot pin the socket
+to the adapter, **Settings → Connection** says so, because traffic may still
+leave through a VPN.
 
 ## Tray and background
 

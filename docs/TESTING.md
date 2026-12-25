@@ -976,16 +976,21 @@ cargo run -p fluxy-cli -- interfaces
   in **network byte order**, and a host-order value fails with WSAEADDRNOTAVAIL.
   The runtime treats any rejected pin as a warning (`interface_pinned: false`)
   rather than failing the listener, because routing can still deliver the packets.
-- `the_interface_selection_persists_and_rejects_a_bad_manual_pick` drives the
-  engine: a manual pick round-trips through `config.json`, an unparsable one is
-  refused with 2003 without changing the stored preference, and going back to
-  automatic clears both fields.
+- `the_interface_selection_is_session_only_and_rejects_a_bad_manual_pick` drives
+  the engine: a manual pick is kept for the session but is absent from
+  `config.json` (a fresh load returns to automatic), an unparsable one is refused
+  with 2003 without changing the session preference, and going back to automatic
+  clears both fields. `a_manual_network_preference_is_never_written` and
+  `a_legacy_network_preference_is_ignored_on_load` pin the serialisation: an
+  older config that stored a manual `network` loads as automatic.
 - `automatic_mode_follows_a_better_interface`, `automatic_mode_reports_a_missing_network`,
-  `manual_mode_never_downgrades_silently`, and `manual_mode_rebinds_when_the_index_changes`
-  cover the two-second poll as a pure decision function: keep, rebind, or report
-  the loss. The manual cases assert that a better interface appearing does *not*
-  move a manual choice, and that a disabled adapter (name kept, address gone)
-  counts as lost.
+  `manual_mode_falls_back_to_automatic_when_the_address_is_gone`, and
+  `manual_mode_rebinds_when_the_index_changes` cover the two-second poll as a
+  pure decision function: keep, rebind, fall back or report the loss. The manual
+  cases assert that a better interface appearing does *not* move a manual choice,
+  while a vanished address (a disabled adapter, or DHCP moving it) falls back to
+  the automatic pick; the loss is reported only when no automatic candidate
+  exists.
 - `pause_active_stops_every_moving_transfer` asserts the rebind hook: only moving
   transfers pause, and a second rebind finds nothing to do.
 
@@ -1021,9 +1026,10 @@ and reported `delivered=true`. What is still a two-machine check is moving a cab
 or joining a different network while a transfer is running.
 
 The serve line prints `selection=`, `listen=`, and `interface_pinned=`. Pull the
-cable (or disable the adapter) while a serve is running: an automatic selection
+cable (or disable the adapter) while a serve is running: automatic selection
 prints a new `listen=` line after the two-second poll, while a manual selection
-keeps the address and the desktop shell reports 2003 until it comes back.
+falls back to the automatic pick and prints the new address (or reports 2003 if
+no interface can be used).
 
 ## Network interface selection and diagnostics (M3-06)
 
@@ -1059,7 +1065,8 @@ cargo test -p fluxy --lib network::tests
   toggles the filter switch, reads the listener facts (current usage, pinned note,
   rebind state) and copies the interface report (mode, source, interface, address,
   listen address, pinned, rebind count, one line per adapter). Automatic mode is
-  marked **in use** and cannot be re-applied.
+  marked **in use** and cannot be re-applied; both the chooser heading and the
+  Connection section say that a manual choice lasts only for this run.
 - A snapshot tick that leaves the network alone (a transfer progress update) must
   not rebuild the option rows: the focused option keeps focus. While a switch is
   in flight the dialog cannot be dismissed and its options, confirm and revert are
@@ -1083,9 +1090,12 @@ the peers list repopulates through discovery within a few seconds, and an
 in-flight transfer shows **paused** and then resumes. Turn on **Show virtual and
 VPN adapters** under **Settings → Connection** and check the VPN adapter appears in
 the chooser; the same section shows whether the socket is pinned and rebind count.
-Then pick an adapter whose address does not exist (a manual config edit is the
-cheapest way) and confirm the footer and the chooser show the recovery block
-instead of a generic error.
+Pick a manual address, restart the app and confirm the footer is back on
+**Automatic** (the choice is session-only and never in `config.json`); a manual
+pick is also cleared when its network disappears - change Wi-Fi, or disable the
+chosen adapter, and the chooser should show the automatic pick within a couple of
+seconds instead of the old address. The recovery block is covered by the
+component tests with a runtime `unavailable` snapshot.
 
 ## Folder batches (M3-07)
 
@@ -1176,8 +1186,9 @@ call "must not regress": the automatic clipboard watcher stays off by default wi
 its 300 ms poll, a close request still hides to the tray unless a quit is
 deliberate, the window is still created hidden and shown unless `--hidden`, the
 login item still launches with `--hidden`, tray check items still revert when
-the platform refuses a write, the help entry still raises its shell event, and a
-manual network selection still reports 2003 instead of downgrading.
+the platform refuses a write, the help entry still raises its shell event, and a manual
+network selection whose address disappears falls back to automatic selection
+(reporting 2003 only when there is no automatic candidate).
 
 ## Throughput benchmark (M5-01)
 

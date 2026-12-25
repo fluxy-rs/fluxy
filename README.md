@@ -186,22 +186,27 @@ cargo run -p fluxy-cli -- serve --interface "Wi-Fi" --data-dir ./.fluxy-a
 cargo run -p fluxy-cli -- serve --address 192.168.1.20 --data-dir ./.fluxy-a
 ```
 
-In the desktop app the same choice is a persisted preference (`network` in
-`config.json`) and the **Local network** footer at the bottom of the **Devices**
-list (the settings list carries the same trigger) drives it through
-`set_network_selection`. The trigger always shows the adapter and address the
-listener is on; clicking it opens a chooser for the automatic pick or any
+In the desktop app the same choice is driven through `set_network_selection` by
+the **Local network** footer at the bottom of the **Devices** list (the settings
+list carries the same trigger). The trigger always shows the adapter and address
+the listener is on; clicking it opens a chooser for the automatic pick or any
 adapter address, with its kind, index, address marks and the recommended/
 default-route badges. Virtual and VPN adapters are hidden by default because
 they cannot carry a LAN transfer; **Settings → Connection** has the switch that
 shows them, plus why the current address was chosen, whether the socket is
 pinned, how often a network change has rebound the listener, and a copy button
-for the interface list. Choosing a different option shows the warning before
-applying, because a switch drops current sessions and pauses transfers in flight
-(they resume from their checkpoint). A manual pick that disappears is reported
-as error 2003 with the recovery steps - choose another address, or plug the
-network back in - and the app never downgrades to a different address on its
-own.
+for the interface list.
+
+Automatic selection is the only resting state. A manual pick is a session
+choice: it is kept in memory for this run only and never written to
+`config.json`, so a restart starts from automatic selection again, and an older
+config that still stored a manual address is ignored. If the chosen address
+disappears (a DHCP renewal, a moved cable, another Wi-Fi), the runtime falls
+back to the automatic pick and rebinds instead of holding a dead IP; error 2003
+with the recovery steps appears only when automatic selection has no usable
+interface either. Choosing a different option shows the warning before applying,
+because a switch drops current sessions and pauses transfers in flight (they
+resume from their checkpoint).
 
 Loopback is never advertised. A listener on a loopback address prints
 `discovery=disabled-loopback`; direct loopback pairing remains available only
