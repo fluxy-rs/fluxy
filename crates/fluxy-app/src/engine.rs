@@ -291,6 +291,20 @@ impl Engine {
         Ok(self.config.clone())
     }
 
+    /// Persist which address family automatic selection prefers. The caller
+    /// decides whether to rebind immediately (auto mode) or leave the current
+    /// manual selection alone.
+    pub fn set_ip_preference(
+        &mut self,
+        preference: fluxy_net::IpPreference,
+    ) -> Result<AppConfig, Error> {
+        let mut next = self.config.clone();
+        next.ip_preference = preference;
+        next.save(&self.paths.config_file)?;
+        self.config = next;
+        Ok(self.config.clone())
+    }
+
     pub fn rotate_identity(&mut self) -> Result<(), Error> {
         let identity = IdentityStore::reset(&self.paths.identity_file)?;
         self.identity = identity;
@@ -431,6 +445,23 @@ mod tests {
         assert_eq!(selection.mode, fluxy_net::interface::SelectionMode::Auto);
         assert_eq!(selection.address, None);
         assert_eq!(selection.interface_id, None);
+    }
+
+    #[test]
+    fn the_ip_preference_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::from_root(dir.path().to_path_buf());
+        let mut engine = Engine::load(paths.clone()).unwrap();
+        assert_eq!(engine.config().ip_preference, fluxy_net::IpPreference::Ipv4);
+        engine
+            .set_ip_preference(fluxy_net::IpPreference::Ipv6)
+            .unwrap();
+        assert_eq!(
+            AppConfig::load_or_default(&paths.config_file)
+                .unwrap()
+                .ip_preference,
+            fluxy_net::IpPreference::Ipv6
+        );
     }
 
     #[test]

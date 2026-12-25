@@ -109,6 +109,10 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
     setAutoClipboard: vi.fn(async (): Promise<SettingsSnapshot> => makeSettings()),
     setAutostart: vi.fn(async (): Promise<SettingsSnapshot> => makeSettings()),
     setNetworkSelection: vi.fn(async (): Promise<NetworkStatusView> => makeNetwork()),
+    setIpPreference: vi.fn(
+      async (preference: "ipv4" | "ipv6"): Promise<NetworkStatusView> =>
+        makeNetwork({ ip_preference: preference }),
+    ),
     clearDrop: vi.fn(),
     respondTransfer: vi.fn(async (): Promise<TransferSummary> => makeTransfer()),
     controlTransfer: vi.fn(async (): Promise<TransferSummary> => makeTransfer()),

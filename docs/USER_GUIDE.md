@@ -114,6 +114,15 @@ Changing the choice and applying it drops current sessions and pauses transfers
 in flight, which resume from their checkpoint; the chooser states that before you
 confirm.
 
+Automatic selection has an address-family preference: **IPv4 first** by default or
+**IPv6 first**, set under **Settings → Connection**. The adapter is chosen first
+by the default-route rules below; within that adapter the picker uses an address
+from the preferred family when there is one and falls back to the other family
+otherwise; dialling another device follows the same preference.
+Link-local addresses (169.254/16 and fe80::/10) are never offered or selected:
+they need a scope and rarely carry a LAN transfer. The IPv4-only UDP gateway
+fallback is off while an IPv6 listener is selected; mDNS discovery still runs.
+
 Automatic selection prefers the adapter that carries the default route and avoids
 VPN and hypervisor adapters, re-checking every two seconds so a moved cable is
 followed. A manual pick pins one adapter and address for the current run only: it

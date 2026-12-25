@@ -203,6 +203,37 @@ impl AppState {
         Ok(self.network.status())
     }
 
+    /// Persist which address family automatic selection prefers and apply it
+    /// immediately. In auto mode the listener is restarted so the new family is
+    /// picked at once; a manual choice is left alone and the next automatic
+    /// fallback uses the preference.
+    pub fn set_ip_preference(&self, preference: &str) -> Result<NetworkStatusView, IpcError> {
+        let Some(preference) = fluxy_net::interface::IpPreference::parse(preference) else {
+            return Err(IpcError {
+                code: "network_unavailable".into(),
+                code_number: 2003,
+                message: "the IP preference must be ipv4 or ipv6".into(),
+                retryable: false,
+            });
+        };
+        let (changed, mode) = {
+            let mut engine = self.lock_engine()?;
+            let previous = engine.config().ip_preference;
+            let config = engine.set_ip_preference(preference)?;
+            (previous != preference, config.network.mode)
+        };
+        if changed {
+            if mode == fluxy_net::interface::SelectionMode::Auto {
+                // The listener is about to move to another family; pause active
+                // transfers first so they resume from their checkpoints.
+                self.transfer.pause_active();
+                self.network.restart();
+            }
+            self.hub.bump_snapshot();
+        }
+        Ok(self.network.status())
+    }
+
     pub fn start_network(&self) {
         self.network.start();
         // The listener binds asynchronously; publish a snapshot once it has so
@@ -660,11 +691,19 @@ impl AppState {
                     .collect()
             })
             .unwrap_or_default();
+        let preference = self
+            .engine
+            .lock()
+            .map(|engine| engine.config().ip_preference)
+            .unwrap_or_default();
         self.network
             .nearby_snapshot()
             .into_iter()
             .map(|peer| {
                 let device_id = peer.device_id.to_string();
+                let address = peer
+                    .socket_addr_for(preference)
+                    .map(|address| address.ip().to_string());
                 NearbyPeerView {
                     trusted: trusted.contains(&device_id),
                     device_id,
@@ -673,14 +712,10 @@ impl AppState {
                     manufacturer: peer.manufacturer,
                     model: peer.model,
                     os_version: peer.os_version,
-                    // Sorted above, so this is stable across refreshes.
-                    address: peer
-                        .addresses
-                        .iter()
-                        .find(|address| address.is_ipv4() && !address.is_loopback())
-                        .or_else(|| peer.addresses.iter().find(|address| !address.is_loopback()))
-                        .or_else(|| peer.addresses.first())
-                        .map(ToString::to_string),
+                    // The same family preference as the listener and the dial
+                    // address; link-local addresses are not dialable without a
+                    // scope id.
+                    address,
                     port: peer.port,
                 }
             })
@@ -742,6 +777,14 @@ impl AppState {
             message: format!("the address is not usable: {error}"),
             retryable: true,
         })?;
+        if fluxy_net::interface::AddressInfo::new(ip).link_local {
+            return Err(IpcError {
+                code: "network_unavailable".into(),
+                code_number: 2003,
+                message: "link-local addresses are not used for LAN transfers".into(),
+                retryable: true,
+            });
+        }
         let Some(port) = port_text.and_then(|port| port.parse::<u16>().ok()) else {
             return Err(IpcError {
                 code: "network_unavailable".into(),
@@ -988,7 +1031,11 @@ fn resolve_chat_peer(
         message: "device is not currently reachable on the LAN".into(),
         retryable: true,
     })?;
-    let addr = nearby.socket_addr().ok_or_else(|| IpcError {
+    let preference = engine
+        .lock()
+        .map(|engine| engine.config().ip_preference)
+        .unwrap_or_default();
+    let addr = nearby.socket_addr_for(preference).ok_or_else(|| IpcError {
         code: "peer_offline".into(),
         code_number: 4201,
         message: "device has no usable LAN address".into(),
@@ -1291,6 +1338,28 @@ mod tests {
             .set_network_selection("manual", Some("  ".into()), Some("".into()))
             .expect_err("blank fields");
         assert_eq!(blank.code_number, 2003);
+    }
+
+    #[test]
+    fn a_bad_ip_preference_is_rejected_with_2003() {
+        let (_dir, state) = state_with_trust();
+        let error = state
+            .set_ip_preference("sometimes")
+            .expect_err("an unknown preference");
+        assert_eq!(error.code, "network_unavailable");
+        assert_eq!(error.code_number, 2003);
+        assert!(error.message.contains("ipv4 or ipv6"));
+    }
+
+    #[test]
+    fn a_link_local_pairing_address_is_rejected_with_2003() {
+        let (_dir, state) = state_with_trust();
+        let error = state
+            .pair_manual("fe80::1%Wi-Fi:42420".into(), "00".repeat(64))
+            .expect_err("a link-local pairing target");
+        assert_eq!(error.code, "network_unavailable");
+        assert_eq!(error.code_number, 2003);
+        assert!(error.message.contains("link-local"));
     }
 
     #[test]

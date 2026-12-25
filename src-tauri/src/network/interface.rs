@@ -7,8 +7,8 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use fluxy_app::AppConfig;
 use fluxy_net::interface::{
-    InterfaceInfo, Selection, SelectionError, SelectionMode, display_order, select_auto,
-    select_manual,
+    AddressInfo, InterfaceInfo, IpPreference, Selection, SelectionError, SelectionMode,
+    display_order, select_auto, select_manual,
 };
 
 use crate::contract::InterfaceOptionView;
@@ -67,9 +67,12 @@ pub(super) fn choose_binding(
                 config.network.address.as_deref().unwrap_or_default(),
                 config.dev_allow_loopback,
             )?,
-            SelectionMode::Auto => {
-                select_auto(interfaces, default_route, config.dev_allow_loopback)?
-            }
+            SelectionMode::Auto => select_auto(
+                interfaces,
+                default_route,
+                config.dev_allow_loopback,
+                config.ip_preference,
+            )?,
         };
         return Ok(Binding {
             selection,
@@ -90,31 +93,34 @@ pub(super) fn choose_binding(
             config.network.interface_id.clone().unwrap_or_default(),
         ));
     }
-    let parsed = mobile
+    let mut candidates = mobile
         .map(|info| {
             info.addresses
                 .iter()
                 .filter_map(|text| text.parse::<IpAddr>().ok())
+                .map(AddressInfo::new)
+                .filter(|address| address.is_selectable() && !address.address.is_loopback())
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    // A private IPv4 is the LAN path; anything else is a last resort.
-    let address = parsed
-        .iter()
-        .copied()
-        .find(|address| matches!(address, IpAddr::V4(v4) if v4.is_private()))
-        .or_else(|| {
-            parsed
-                .iter()
-                .copied()
-                .find(|address| !address.is_loopback())
-        })
+    // A private address of the preferred family is the LAN path; anything else
+    // is a last resort. Link-local candidates were filtered above.
+    candidates.sort_by_key(|address| {
+        (
+            u8::from(!config.ip_preference.matches(address.address)),
+            u8::from(!address.private),
+            address.address,
+        )
+    });
+    let address = candidates
+        .first()
+        .map(|address| address.address)
         .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
     let name = mobile
         .and_then(|info| info.interface.clone())
         .filter(|name| !name.trim().is_empty())
         .unwrap_or_else(|| "any".into());
-    tracing::info!(%address, %name, candidates = parsed.len(), "the listener binds the platform address");
+    tracing::info!(%address, %name, candidates = candidates.len(), "the listener binds the platform address");
     Ok(Binding {
         selection: Selection {
             interface: InterfaceInfo {
@@ -199,12 +205,20 @@ pub(super) fn reconcile(
     mode: SelectionMode,
     current: &Selection,
     allow_loopback: bool,
+    preference: IpPreference,
 ) -> Reconcile {
     // The Android listener is bound to the wildcard address and never moves;
     // there is no interface table to reconcile against.
     #[cfg(target_os = "android")]
     {
-        let _ = (interfaces, default_route, mode, current, allow_loopback);
+        let _ = (
+            interfaces,
+            default_route,
+            mode,
+            current,
+            allow_loopback,
+            preference,
+        );
         return Reconcile::Keep;
     }
     #[cfg(not(target_os = "android"))]
@@ -225,41 +239,47 @@ pub(super) fn reconcile(
                         address: current.address,
                         source: current.source,
                     })),
-                    None => match select_auto(interfaces, default_route, allow_loopback) {
-                        Ok(selection) => Reconcile::Fallback(Box::new(selection)),
-                        Err(error) => Reconcile::Lost(format!(
-                            "the chosen address {} on {} is gone ({error})",
-                            current.display_address(),
-                            current.interface.label
-                        )),
-                    },
+                    None => {
+                        match select_auto(interfaces, default_route, allow_loopback, preference) {
+                            Ok(selection) => Reconcile::Fallback(Box::new(selection)),
+                            Err(error) => Reconcile::Lost(format!(
+                                "the chosen address {} on {} is gone ({error})",
+                                current.display_address(),
+                                current.interface.label
+                            )),
+                        }
+                    }
                 }
             }
-            SelectionMode::Auto => match select_auto(interfaces, default_route, allow_loopback) {
-                Err(error) => Reconcile::Lost(error.to_string()),
-                Ok(selection)
-                    if selection.address == current.address
-                        && selection.interface.name == current.interface.name
-                        && selection.interface.index == current.interface.index =>
-                {
-                    Reconcile::Keep
+            SelectionMode::Auto => {
+                match select_auto(interfaces, default_route, allow_loopback, preference) {
+                    Err(error) => Reconcile::Lost(error.to_string()),
+                    Ok(selection)
+                        if selection.address == current.address
+                            && selection.interface.name == current.interface.name
+                            && selection.interface.index == current.interface.index =>
+                    {
+                        Reconcile::Keep
+                    }
+                    Ok(selection) => Reconcile::Rebind(Box::new(selection)),
                 }
-                Ok(selection) => Reconcile::Rebind(Box::new(selection)),
-            },
+            }
         }
     }
 }
-/// The interface list the settings page shows, best candidate first.
+/// The interface list the settings page shows, best candidate first. Link-local
+/// addresses are left out and the preferred family leads each adapter's list.
 pub(super) fn interface_options(
     interfaces: &[InterfaceInfo],
     default_route: Option<&str>,
     recommended: Option<&str>,
+    preference: IpPreference,
 ) -> Vec<InterfaceOptionView> {
-    display_order(interfaces, default_route)
+    display_order(interfaces, default_route, preference)
         .into_iter()
         .map(|interface| InterfaceOptionView {
             addresses: interface
-                .addresses
+                .selectable_addresses(preference)
                 .iter()
                 .map(|address| address.display(&interface.label))
                 .collect(),

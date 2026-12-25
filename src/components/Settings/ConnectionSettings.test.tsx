@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import type { NetworkStatusView } from "../../bindings";
 import { showVirtualAdapters } from "../../state/network-filter";
@@ -49,6 +50,32 @@ describe("ConnectionSettings", () => {
     expect(text).toContain("pinned=true");
     expect(text).toContain("Wi-Fi");
     expect(text).toContain("192.168.1.20");
+  });
+
+  it("offers IPv4-first by default and switches automatic selection to IPv6-first", async () => {
+    const [snapshot, setSnapshot] = createSignal(makeSnapshot());
+    const engine = createMockEngine({
+      snapshot,
+      setIpPreference: vi.fn(async (preference: "ipv4" | "ipv6") => {
+        const view = makeNetwork({ ip_preference: preference });
+        setSnapshot({ ...snapshot(), network: view });
+        return view;
+      }),
+    });
+    renderWithEngine(() => <ConnectionSettings />, engine);
+
+    const group = screen.getByRole("group", { name: "自动选择地址族" });
+    const ipv4 = within(group).getByRole("button", { name: "IPv4 优先" });
+    const ipv6 = within(group).getByRole("button", { name: "IPv6 优先" });
+    expect(ipv4).toHaveAttribute("aria-pressed", "true");
+    expect(ipv6).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText(/链路本地地址不参与自动选择/)).toBeInTheDocument();
+
+    fireEvent.click(ipv6);
+
+    await waitFor(() => expect(engine.setIpPreference).toHaveBeenCalledWith("ipv6"));
+    await waitFor(() => expect(ipv6).toHaveAttribute("aria-pressed", "true"));
+    expect(ipv4).toHaveAttribute("aria-pressed", "false");
   });
 
   it("shows the unpinned note when the platform cannot pin the socket", () => {

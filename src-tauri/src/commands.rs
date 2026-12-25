@@ -786,6 +786,18 @@ pub fn set_network_selection(
     state.set_network_selection(&mode, interface_id, address)
 }
 
+/// Choose which address family automatic selection prefers: "ipv4" or "ipv6".
+/// Persisted; in auto mode the listener re-picks its address immediately, while
+/// a manual choice stays bound and the next automatic fallback reads this.
+#[tauri::command]
+#[specta::specta]
+pub fn set_ip_preference(
+    state: State<'_, AppState>,
+    preference: String,
+) -> Result<NetworkStatusView, IpcError> {
+    state.set_ip_preference(&preference)
+}
+
 /// Register a local file and return the opaque handle used to send it.
 #[tauri::command]
 #[specta::specta]
@@ -946,6 +958,7 @@ pub fn specta_builder() -> Builder<Wry> {
             set_auto_clipboard,
             set_autostart,
             set_network_selection,
+            set_ip_preference,
             transfer_respond,
             transfer_control,
             transfer_open,

@@ -326,6 +326,10 @@ impl PeerTable {
 pub struct DiscoveryConfig {
     /// Restrict multicast to one interface by name.
     pub interface: Option<String>,
+    /// When set, advertise only this listener address instead of every address
+    /// of the interface. The listener binds one address, so advertising another
+    /// family sends peers to a socket nobody is listening on.
+    pub address: Option<IpAddr>,
     /// Required for loopback-only tests and desktop development.
     pub allow_loopback: bool,
     pub peer_ttl: Duration,
@@ -335,6 +339,7 @@ impl Default for DiscoveryConfig {
     fn default() -> Self {
         Self {
             interface: None,
+            address: None,
             allow_loopback: false,
             peer_ttl: DEFAULT_PEER_TTL,
         }
@@ -633,6 +638,9 @@ fn local_addresses(config: &DiscoveryConfig) -> Result<Vec<IpAddr>, DiscoveryErr
         }
         addresses.push(interface.ip());
     }
+    if let Some(selected) = config.address {
+        addresses.retain(|address| *address == selected);
+    }
     addresses.sort();
     addresses.dedup();
     if config.interface.is_some() && !selected_found {
@@ -839,6 +847,7 @@ mod tests {
     fn missing_interface_is_reported() {
         let config = DiscoveryConfig {
             interface: Some("fluxy-no-such-interface".into()),
+            address: None,
             allow_loopback: false,
             peer_ttl: Duration::from_secs(30),
         };
@@ -859,6 +868,7 @@ mod tests {
         };
         let config = DiscoveryConfig {
             interface: Some(selected.name.clone()),
+            address: None,
             allow_loopback: false,
             peer_ttl: Duration::from_secs(30),
         };
@@ -869,6 +879,24 @@ mod tests {
                 .iter()
                 .any(|interface| interface.name == selected.name && interface.ip() == *address)
         }));
+    }
+
+    #[test]
+    fn a_selected_address_is_the_only_one_advertised() {
+        let interfaces = get_if_addrs().unwrap();
+        let Some(selected) = interfaces
+            .iter()
+            .find(|interface| !interface.is_loopback() && interface.is_oper_up())
+        else {
+            return;
+        };
+        let config = DiscoveryConfig {
+            interface: Some(selected.name.clone()),
+            address: Some(selected.ip()),
+            allow_loopback: false,
+            peer_ttl: Duration::from_secs(30),
+        };
+        assert_eq!(local_addresses(&config).unwrap(), vec![selected.ip()]);
     }
 
     #[test]
@@ -887,6 +915,7 @@ mod tests {
         let second_id = Uuid::now_v7();
         let config = || DiscoveryConfig {
             interface: None,
+            address: None,
             allow_loopback: true,
             peer_ttl: Duration::from_secs(30),
         };

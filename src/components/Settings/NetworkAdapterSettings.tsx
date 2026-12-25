@@ -1,11 +1,14 @@
+import { createSignal } from "solid-js";
 import { Switch } from "@neut/ui/components/switch";
 import { useI18n } from "../../i18n";
+import { ariaBoolean } from "../../lib/aria";
 import { copyText } from "../../lib/format";
 import { Copy } from "../../lib/icons";
 import { useEngine } from "../../state/engine";
 import { setShowVirtualAdapters, showVirtualAdapters } from "../../state/network-filter";
 import { Button, toast } from "../../ui";
 import { Row, Section } from "../Section";
+import { Segmented } from "./GeneralSettings";
 import { interfaceReport, rebindReport, sourceKey } from "../../lib/network-report";
 
 /**
@@ -19,6 +22,19 @@ export function NetworkAdapterSettings() {
   const engine = useEngine();
   const { t, locale } = useI18n();
   const network = () => engine.snapshot()!.network;
+  const [saving, setSaving] = createSignal(false);
+
+  async function chooseIpPreference(value: string) {
+    if (value !== "ipv4" && value !== "ipv6") return;
+    setSaving(true);
+    try {
+      await engine.setIpPreference(value);
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function copyInterfaces() {
     if (await copyText(interfaceReport(network()))) {
@@ -34,6 +50,19 @@ export function NetworkAdapterSettings() {
       title={t("network.localNetwork")}
       description={t("network.selectionBody")}
     >
+      <Row label={t("network.ipPreferenceLabel")} description={t("network.ipPreferenceBody")}>
+        <div aria-busy={ariaBoolean(saving())}>
+          <Segmented
+            label={t("network.ipPreferenceLabel")}
+            value={network().ip_preference}
+            options={[
+              ["ipv4", t("network.ipPreferenceIpv4")],
+              ["ipv6", t("network.ipPreferenceIpv6")],
+            ]}
+            onSelect={(value) => void chooseIpPreference(value)}
+          />
+        </div>
+      </Row>
       <Row label={t("network.showVirtualLabel")} description={t("network.showVirtualBody")}>
         <Switch
           checked={showVirtualAdapters()}

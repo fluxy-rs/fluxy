@@ -184,6 +184,12 @@ export const commands = {
 	 *  only when no automatic candidate exists).
 	 */
 	setNetworkSelection: (mode: string, interfaceId: string | null, address: string | null) => typedError<NetworkStatusView, IpcError>(__TAURI_INVOKE("set_network_selection", { mode, interfaceId, address })),
+	/**
+	 *  Choose which address family automatic selection prefers: "ipv4" or "ipv6".
+	 *  Persisted; in auto mode the listener re-picks its address immediately, while
+	 *  a manual choice stays bound and the next automatic fallback reads this.
+	 */
+	setIpPreference: (preference: string) => typedError<NetworkStatusView, IpcError>(__TAURI_INVOKE("set_ip_preference", { preference })),
 	/**  Accept or reject an incoming transfer offer. */
 	transferRespond: (transferId: string, accepted: boolean) => typedError<TransferSummary, IpcError>(__TAURI_INVOKE("transfer_respond", { transferId, accepted })),
 	/**  Pause, resume, cancel, or retry one transfer. */
@@ -409,6 +415,8 @@ export type NetworkStatusView = {
 	 *  vanished, rather than because binding failed.
 	 */
 	address_lost: boolean,
+	/**  Which address family automatic selection prefers: "ipv4" or "ipv6". */
+	ip_preference: string,
 	interface_index: number | null,
 	/**
 	 *  False when the platform has no interface-pinning option (or refused it),

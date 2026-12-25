@@ -40,6 +40,43 @@ impl SelectionMode {
     }
 }
 
+/// Which address family automatic selection tries first.
+///
+/// Both families stay usable: the preference only changes which one the picker
+/// chooses when the machine has both. A manual pick ignores it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IpPreference {
+    #[default]
+    Ipv4,
+    Ipv6,
+}
+
+impl IpPreference {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ipv4 => "ipv4",
+            Self::Ipv6 => "ipv6",
+        }
+    }
+
+    /// Parse the spelling used by the config file and the command.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "ipv4" => Some(Self::Ipv4),
+            "ipv6" => Some(Self::Ipv6),
+            _ => None,
+        }
+    }
+
+    pub fn matches(self, address: IpAddr) -> bool {
+        matches!(
+            (self, address),
+            (Self::Ipv4, IpAddr::V4(_)) | (Self::Ipv6, IpAddr::V6(_))
+        )
+    }
+}
+
 /// Why the picker chose this address. Shown in the UI so a surprising choice is
 /// explainable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,7 +84,8 @@ impl SelectionMode {
 pub enum SelectionSource {
     /// The interface that owns the default route.
     DefaultRoute,
-    /// A private IPv4 address on an interface without the default route.
+    /// A private address (IPv4 or unique-local IPv6) on an interface without
+    /// the default route.
     PrivateAddress,
     /// Nothing better was available.
     FirstAvailable,
@@ -126,6 +164,13 @@ impl AddressInfo {
     pub fn display(&self, interface: &str) -> String {
         format_address(self.address, self.link_local.then_some(interface))
     }
+
+    /// Whether automatic selection may offer this address. Link-local addresses
+    /// are scope-tied APIPA/fe80 values that almost never carry a LAN transfer,
+    /// and an unspecified address is not a destination at all.
+    pub fn is_selectable(&self) -> bool {
+        !self.link_local && !self.address.is_unspecified()
+    }
 }
 
 /// One local interface.
@@ -187,22 +232,31 @@ impl InterfaceInfo {
             .any(|hint| name.starts_with(hint) || description.contains(hint))
     }
 
-    /// The address this interface would contribute to an automatic pick:
-    /// a private IPv4 address first, then a unique-local or global IPv6
-    /// address, then a link-local address, then whatever is left.
-    pub fn preferred_address(&self) -> Option<AddressInfo> {
-        let rank = |address: &AddressInfo| match address.address {
-            IpAddr::V4(address) if address.is_private() || address.is_loopback() => 0,
-            IpAddr::V4(_) => 3,
-            IpAddr::V6(address) if address.is_loopback() => 1,
-            IpAddr::V6(address) if is_link_local_v6(address) => 2,
-            IpAddr::V6(_) => 1,
-        };
-        self.addresses
+    /// The addresses automatic selection may offer on this interface, in
+    /// preference order: the preferred family first, a private or loopback
+    /// address before a global one inside the family, then by address for a
+    /// stable order. Link-local and unspecified addresses are left out.
+    pub fn selectable_addresses(&self, preference: IpPreference) -> Vec<AddressInfo> {
+        let mut addresses = self
+            .addresses
             .iter()
             .copied()
-            .filter(|address| !address.address.is_unspecified())
-            .min_by_key(|address| rank(address))
+            .filter(AddressInfo::is_selectable)
+            .collect::<Vec<_>>();
+        addresses.sort_by_key(|address| {
+            (
+                u8::from(!preference.matches(address.address)),
+                u8::from(!(address.private || address.address.is_loopback())),
+                address.address,
+            )
+        });
+        addresses
+    }
+
+    /// The address this interface would contribute to an automatic pick under
+    /// the family preference.
+    pub fn preferred_address(&self, preference: IpPreference) -> Option<AddressInfo> {
+        self.selectable_addresses(preference).into_iter().next()
     }
 
     /// The name the mDNS layer (mdns-sd over if-addrs) uses for this
@@ -310,6 +364,8 @@ pub enum SelectionError {
     MissingAddress { address: String, interface: String },
     #[error("loopback addresses require the development loopback switch")]
     LoopbackNotAllowed,
+    #[error("link-local addresses are not used for LAN transfers")]
+    LinkLocalNotAllowed,
 }
 
 impl From<SelectionError> for Error {
@@ -385,13 +441,16 @@ fn convert(interface: default_net::interface::Interface) -> InterfaceInfo {
 pub fn display_order(
     interfaces: &[InterfaceInfo],
     default_route: Option<&str>,
+    preference: IpPreference,
 ) -> Vec<InterfaceInfo> {
     let mut ordered = interfaces
         .iter()
-        .filter(|interface| interface.up && !interface.addresses.is_empty())
+        .filter(|interface| {
+            interface.up && interface.addresses.iter().any(AddressInfo::is_selectable)
+        })
         .cloned()
         .collect::<Vec<_>>();
-    ordered.sort_by_key(|interface| candidate_rank(interface, default_route));
+    ordered.sort_by_key(|interface| candidate_rank(interface, default_route, preference));
     ordered
 }
 
@@ -438,14 +497,15 @@ const VIRTUAL_HINTS: &[&str] = &[
 ];
 
 /// The smallest key wins: a real adapter before a virtual one, then a
-/// LAN-capable kind, then the default route, then a private address, then the
-/// platform index for a stable order.
+/// LAN-capable kind, then the default route, the preferred address family, a
+/// private address, and finally the platform index for a stable order.
 fn candidate_rank(
     interface: &InterfaceInfo,
     default_route: Option<&str>,
-) -> (u8, u8, u8, u8, u32, String) {
+    preference: IpPreference,
+) -> (u8, u8, u8, u8, u8, u32, String) {
     let is_default = default_route.is_some_and(|name| name.eq_ignore_ascii_case(&interface.name));
-    let preferred = interface.preferred_address();
+    let preferred = interface.preferred_address(preference);
     let kind_rank = match interface.kind {
         InterfaceKind::Ethernet | InterfaceKind::Wireless => 0,
         InterfaceKind::Other => 1,
@@ -453,31 +513,36 @@ fn candidate_rank(
         InterfaceKind::Tunnel => 3,
         InterfaceKind::Loopback => 4,
     };
+    let family_rank =
+        u8::from(preferred.is_some_and(|address| !preference.matches(address.address)));
     let address_rank = match preferred {
-        Some(address) if address.private && address.address.is_ipv4() => 0,
-        Some(address) if address.private => 1,
-        Some(_) => 2,
-        None => 3,
+        Some(address) if address.private || address.address.is_loopback() => 0,
+        Some(_) => 1,
+        None => 2,
     };
     (
         u8::from(interface.is_virtual()),
         kind_rank,
         u8::from(!is_default),
+        family_rank,
         address_rank,
         interface.index,
         interface.name.clone(),
     )
 }
 
-/// The automatic pick from the plan: the default-route interface first, then a
-/// private IPv4 address, Ethernet and Wi-Fi ranked equally, and a tunnel only
-/// when nothing else is usable.
+/// The automatic pick from the plan: a real LAN interface first, the family
+/// preferred by `preference` before the other one, the default route before a
+/// non-default one, then a private address, Ethernet and Wi-Fi ranked equally,
+/// and a tunnel only when nothing else is usable. Link-local addresses are not
+/// candidates.
 pub fn select_auto(
     interfaces: &[InterfaceInfo],
     default_route: Option<&str>,
     allow_loopback: bool,
+    preference: IpPreference,
 ) -> Result<Selection, SelectionError> {
-    let ordered = display_order(interfaces, default_route);
+    let ordered = display_order(interfaces, default_route, preference);
     let lan = ordered
         .iter()
         .find(|interface| {
@@ -490,13 +555,13 @@ pub fn select_auto(
         });
 
     if let Some(interface) = lan
-        && let Some(address) = interface.preferred_address()
+        && let Some(address) = interface.preferred_address(preference)
     {
         let is_default =
             default_route.is_some_and(|name| name.eq_ignore_ascii_case(&interface.name));
         let source = if is_default {
             SelectionSource::DefaultRoute
-        } else if address.private && address.address.is_ipv4() {
+        } else if address.private {
             SelectionSource::PrivateAddress
         } else {
             SelectionSource::FirstAvailable
@@ -513,7 +578,7 @@ pub fn select_auto(
     // run two instances.
     if allow_loopback
         && let Some(interface) = ordered.iter().find(|interface| interface.is_loopback())
-        && let Some(address) = interface.preferred_address()
+        && let Some(address) = interface.preferred_address(preference)
     {
         return Ok(Selection {
             interface: interface.clone(),
@@ -549,6 +614,9 @@ pub fn select_manual(
             address: address.to_string(),
             interface: interface.name.clone(),
         })?;
+    if address.link_local {
+        return Err(SelectionError::LinkLocalNotAllowed);
+    }
     Ok(Selection {
         interface: interface.clone(),
         address: address.address,
@@ -737,6 +805,9 @@ fn is_unique_local_v6(address: Ipv6Addr) -> bool {
 mod tests {
     use super::*;
 
+    const IPV4: IpPreference = IpPreference::Ipv4;
+    const IPV6: IpPreference = IpPreference::Ipv6;
+
     fn address(text: &str) -> AddressInfo {
         AddressInfo::new(text.parse().expect("test address"))
     }
@@ -811,7 +882,7 @@ mod tests {
     #[test]
     fn the_default_route_interface_wins() {
         let interfaces = vec![ethernet(), wifi(), vpn()];
-        let selection = select_auto(&interfaces, Some("Wi-Fi"), false).expect("a selection");
+        let selection = select_auto(&interfaces, Some("Wi-Fi"), false, IPV4).expect("a selection");
         assert_eq!(selection.interface.name, "Wi-Fi");
         assert_eq!(selection.address, "192.168.1.20".parse::<IpAddr>().unwrap());
         assert_eq!(selection.source, SelectionSource::DefaultRoute);
@@ -819,9 +890,79 @@ mod tests {
     }
 
     #[test]
+    fn ipv4_is_the_default_and_ipv6_preference_picks_the_v6_address() {
+        assert_eq!(IpPreference::default(), IpPreference::Ipv4);
+        let dual = interface(
+            "Wi-Fi",
+            12,
+            InterfaceKind::Wireless,
+            true,
+            &["192.168.1.20", "2001:db8::20"],
+        );
+        let v4 = select_auto(
+            std::slice::from_ref(&dual),
+            Some("Wi-Fi"),
+            false,
+            IpPreference::default(),
+        )
+        .expect("the default picks IPv4");
+        assert_eq!(v4.address, "192.168.1.20".parse::<IpAddr>().unwrap());
+        assert_eq!(v4.source, SelectionSource::DefaultRoute);
+
+        let v6 = select_auto(std::slice::from_ref(&dual), Some("Wi-Fi"), false, IPV6)
+            .expect("IPv6 preference");
+        assert_eq!(v6.address, "2001:db8::20".parse::<IpAddr>().unwrap());
+        assert_eq!(v6.interface.name, "Wi-Fi");
+        assert_eq!(v6.source, SelectionSource::DefaultRoute);
+
+        // The default-route interface keeps winning across adapters: IPv6 first
+        // does not jump to a non-default adapter that happens to have IPv6; the
+        // preference chooses the address on that adapter.
+        let wifi6 = interface(
+            "Wi-Fi",
+            12,
+            InterfaceKind::Wireless,
+            true,
+            &["192.168.1.20", "fd00::20"],
+        );
+        let default_wins = select_auto(&[ethernet(), wifi6.clone()], Some("Ethernet"), false, IPV6)
+            .expect("default route");
+        assert_eq!(default_wins.interface.name, "Ethernet");
+        assert_eq!(default_wins.address, "10.0.0.5".parse::<IpAddr>().unwrap());
+        assert_eq!(default_wins.source, SelectionSource::DefaultRoute);
+        let picked = select_auto(&[ethernet(), wifi6.clone()], Some("Wi-Fi"), false, IPV6)
+            .expect("IPv6 on the default route");
+        assert_eq!(picked.interface.name, "Wi-Fi");
+        assert_eq!(picked.address, "fd00::20".parse::<IpAddr>().unwrap());
+        assert_eq!(picked.source, SelectionSource::DefaultRoute);
+
+        // A non-default adapter with a unique-local IPv6 address reports it as
+        // private, and IPv6 first falls back to IPv4 when no IPv6 exists.
+        let private = select_auto(std::slice::from_ref(&wifi6), None, false, IPV6).expect("ULA");
+        assert_eq!(private.source, SelectionSource::PrivateAddress);
+        let fallback = select_auto(&[ethernet()], None, false, IPV6).expect("fallback");
+        assert_eq!(fallback.address, "10.0.0.5".parse::<IpAddr>().unwrap());
+        // Without a default route the chooser order follows the preference.
+        assert_eq!(
+            display_order(&[ethernet(), wifi6], None, IPV6)[0].name,
+            "Wi-Fi"
+        );
+    }
+
+    #[test]
+    fn the_family_preference_also_applies_to_the_loopback_fallback() {
+        let interfaces = [loopback()];
+        let v4 = select_auto(&interfaces, None, true, IPV4).expect("IPv4 loopback");
+        assert_eq!(v4.address, "127.0.0.1".parse::<IpAddr>().unwrap());
+        let v6 = select_auto(&interfaces, None, true, IPV6).expect("IPv6 loopback");
+        assert_eq!(v6.address, "::1".parse::<IpAddr>().unwrap());
+        assert_eq!(v6.source, SelectionSource::Loopback);
+    }
+
+    #[test]
     fn ethernet_and_wifi_rank_equally_without_a_default_route() {
         let interfaces = vec![wifi(), ethernet()];
-        let selection = select_auto(&interfaces, None, false).expect("a selection");
+        let selection = select_auto(&interfaces, None, false, IPV4).expect("a selection");
         // Both are private IPv4 addresses; the platform index keeps the order
         // stable instead of preferring one medium.
         assert_eq!(selection.interface.name, "Ethernet");
@@ -831,11 +972,11 @@ mod tests {
     #[test]
     fn a_tunnel_is_only_used_when_nothing_else_is_up() {
         let with_lan = vec![vpn(), hyperv(), ethernet()];
-        let selection = select_auto(&with_lan, None, false).expect("a selection");
+        let selection = select_auto(&with_lan, None, false, IPV4).expect("a selection");
         assert_eq!(selection.interface.name, "Ethernet");
 
         let tunnel_only = vec![vpn(), loopback()];
-        let selection = select_auto(&tunnel_only, None, false).expect("a selection");
+        let selection = select_auto(&tunnel_only, None, false, IPV4).expect("a selection");
         assert_eq!(selection.interface.name, "WireGuard");
         assert_eq!(selection.source, SelectionSource::PrivateAddress);
     }
@@ -844,7 +985,7 @@ mod tests {
     fn a_down_interface_is_not_a_candidate() {
         let mut down = ethernet();
         down.up = false;
-        let selection = select_auto(&[down, wifi()], None, false).expect("a selection");
+        let selection = select_auto(&[down, wifi()], None, false, IPV4).expect("a selection");
         assert_eq!(selection.interface.name, "Wi-Fi");
     }
 
@@ -852,17 +993,18 @@ mod tests {
     fn loopback_needs_the_development_switch_and_never_wins_on_its_own() {
         let interfaces = vec![loopback()];
         assert_eq!(
-            select_auto(&interfaces, None, false),
+            select_auto(&interfaces, None, false, IPV4),
             Err(SelectionError::Unavailable(
                 "connect Ethernet or Wi-Fi, or pick an interface manually".into()
             ))
         );
-        let selection = select_auto(&interfaces, None, true).expect("a selection");
+        let selection = select_auto(&interfaces, None, true, IPV4).expect("a selection");
         assert_eq!(selection.address, "127.0.0.1".parse::<IpAddr>().unwrap());
         assert_eq!(selection.source, SelectionSource::Loopback);
 
         // A LAN interface always beats the loopback fallback.
-        let selection = select_auto(&[loopback(), ethernet()], None, true).expect("a selection");
+        let selection =
+            select_auto(&[loopback(), ethernet()], None, true, IPV4).expect("a selection");
         assert_eq!(selection.interface.name, "Ethernet");
     }
 
@@ -913,22 +1055,56 @@ mod tests {
     }
 
     #[test]
-    fn a_link_local_address_carries_its_scope() {
-        let interfaces = vec![wifi()];
+    fn link_local_addresses_are_filtered_from_every_pick() {
+        let only_link_local = interface(
+            "Wi-Fi",
+            12,
+            InterfaceKind::Wireless,
+            true,
+            &["fe80::20", "169.254.12.3"],
+        );
+        assert!(only_link_local.selectable_addresses(IPV4).is_empty());
+        assert_eq!(
+            select_auto(std::slice::from_ref(&only_link_local), None, false, IPV4),
+            Err(SelectionError::Unavailable(
+                "connect Ethernet or Wi-Fi, or pick an interface manually".into()
+            ))
+        );
+        assert_eq!(
+            select_manual(
+                std::slice::from_ref(&only_link_local),
+                "Wi-Fi",
+                "fe80::20%Wi-Fi",
+                false
+            ),
+            Err(SelectionError::LinkLocalNotAllowed)
+        );
+        assert_eq!(
+            select_manual(
+                std::slice::from_ref(&only_link_local),
+                "Wi-Fi",
+                "169.254.12.3",
+                false
+            ),
+            Err(SelectionError::LinkLocalNotAllowed)
+        );
+
+        // The usual Wi-Fi fixture still has a routable IPv4 next to its fe80::,
+        // so the IPv6 preference falls back to the other family instead of the
+        // link-local address.
+        let selection = select_auto(&[wifi()], Some("Wi-Fi"), false, IPV6).expect("a selection");
+        assert_eq!(selection.address, "192.168.1.20".parse::<IpAddr>().unwrap());
+        assert_eq!(
+            wifi()
+                .preferred_address(IPV6)
+                .map(|address| address.address),
+            Some("192.168.1.20".parse::<IpAddr>().unwrap())
+        );
+
+        // A routable address needs no scope; the scoped form still parses and
+        // formats for diagnostics.
         let selection =
-            select_manual(&interfaces, "Wi-Fi", "fe80::20%Wi-Fi", false).expect("a selection");
-        assert_eq!(selection.scope_id(), 12);
-        assert_eq!(selection.display_address(), "fe80::20%Wi-Fi");
-        match selection.socket_addr(42420) {
-            SocketAddr::V6(address) => {
-                assert_eq!(address.port(), 42420);
-                assert_eq!(address.scope_id(), 12);
-            }
-            SocketAddr::V4(_) => panic!("expected an IPv6 socket address"),
-        }
-        // A global address needs no scope.
-        let selection =
-            select_manual(&interfaces, "Wi-Fi", "192.168.1.20", false).expect("a selection");
+            select_manual(&[wifi()], "Wi-Fi", "192.168.1.20", false).expect("a selection");
         assert_eq!(selection.scope_id(), 0);
         assert_eq!(selection.socket_addr(1).to_string(), "192.168.1.20:1");
     }
@@ -977,6 +1153,7 @@ mod tests {
             &[hyperv.clone(), wifi()],
             Some("vEthernet (Default Switch)"),
             false,
+            IPV4,
         )
         .expect("a selection");
         assert_eq!(selection.interface.name, "Wi-Fi");
@@ -985,14 +1162,14 @@ mod tests {
         assert!(!ethernet().is_virtual());
 
         // A host whose only path is virtual still gets a listener.
-        let selection = select_auto(&[hyperv], None, false).expect("a selection");
+        let selection = select_auto(&[hyperv], None, false, IPV4).expect("a selection");
         assert_eq!(selection.interface.name, "vEthernet (Default Switch)");
     }
 
     #[test]
     fn the_display_order_puts_the_best_candidate_first() {
         let interfaces = vec![loopback(), hyperv(), vpn(), wifi(), ethernet()];
-        let ordered = display_order(&interfaces, Some("Ethernet"));
+        let ordered = display_order(&interfaces, Some("Ethernet"), IPV4);
         assert_eq!(
             ordered.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
             vec![
@@ -1026,10 +1203,14 @@ mod tests {
         // A real unicast interface, not loopback: Windows rejects
         // IP_UNICAST_IF for the loopback adapter with WSAEADDRNOTAVAIL, which is
         // exactly why the runtime treats a rejected pin as a warning.
-        let Some(candidate) = select_auto(&interfaces, default_route_interface().as_deref(), false)
-            .ok()
-            .filter(|selection| selection.address.is_ipv4())
-        else {
+        let Some(candidate) = select_auto(
+            &interfaces,
+            default_route_interface().as_deref(),
+            false,
+            IPV4,
+        )
+        .ok()
+        .filter(|selection| selection.address.is_ipv4()) else {
             return;
         };
         let binding = candidate.binding();

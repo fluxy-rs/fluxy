@@ -67,6 +67,7 @@ export function makeNetwork(overrides: Partial<NetworkStatusView> = {}): Network
     selection_mode: "auto",
     selection_source: "default_route",
     address_lost: false,
+    ip_preference: "ipv4",
     interface_index: 7,
     interface_pinned: true,
     rebind_count: 0,

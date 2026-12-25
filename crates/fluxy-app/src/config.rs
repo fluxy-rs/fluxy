@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use fluxy_net::NetworkSelection;
-use fluxy_net::interface::{SelectionMode, parse_address};
+use fluxy_net::interface::{IpPreference, SelectionMode, parse_address};
 
 use crate::{Error, ErrorCode};
 
@@ -107,6 +107,10 @@ pub struct AppConfig {
     /// that still carry a `network` key load because unknown fields are ignored.
     #[serde(skip)]
     pub network: NetworkPreference,
+    /// Which address family automatic selection prefers: IPv4 first by default,
+    /// or IPv6 first. Persisted, unlike the per-run manual selection above.
+    #[serde(default)]
+    pub ip_preference: IpPreference,
     /// Where received files land. None means the default
     /// <data_dir>/received, which is what every earlier version used.
     #[serde(default)]
@@ -188,6 +192,7 @@ impl Default for AppConfig {
             debug_logging: false,
             autostart: false,
             network: NetworkPreference::default(),
+            ip_preference: IpPreference::default(),
             receive_dir: None,
             dev_allow_loopback: false,
         }
@@ -385,6 +390,35 @@ mod tests {
         assert_eq!(selection.mode, SelectionMode::Auto);
         assert_eq!(selection.address, None);
         assert_eq!(selection.port, 42420);
+    }
+
+    #[test]
+    fn the_ip_preference_defaults_to_ipv4_and_round_trips() {
+        assert_eq!(AppConfig::default().ip_preference, IpPreference::Ipv4);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let config = AppConfig {
+            ip_preference: IpPreference::Ipv6,
+            ..AppConfig::default()
+        };
+        config.save(&path).unwrap();
+        assert_eq!(
+            AppConfig::load_or_default(&path).unwrap().ip_preference,
+            IpPreference::Ipv6
+        );
+    }
+
+    #[test]
+    fn a_config_without_the_ip_preference_still_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(
+            &path,
+            br#"{"version":1,"device_name":"Old","listen_port":0,"discovery_port":42420,"clipboard_max_bytes":1048576,"auto_clipboard":false,"dev_allow_loopback":false}"#,
+        )
+        .unwrap();
+        let config = AppConfig::load_or_default(&path).unwrap();
+        assert_eq!(config.ip_preference, IpPreference::Ipv4);
     }
 
     #[test]

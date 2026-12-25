@@ -111,6 +111,7 @@ export type EngineContextValue = {
     interfaceId: string | null,
     address: string | null,
   ) => Promise<NetworkStatusView>;
+  setIpPreference: (preference: "ipv4" | "ipv6") => Promise<NetworkStatusView>;
   clearDrop: () => void;
   openReceivedTransfer: (transferId: string) => Promise<void>;
   respondTransfer: (transferId: string, accepted: boolean) => Promise<TransferSummary>;

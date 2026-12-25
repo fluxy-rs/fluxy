@@ -178,6 +178,8 @@ pub struct NetworkStatusView {
     /// True when `state` is `unavailable` because a manually chosen address
     /// vanished, rather than because binding failed.
     pub address_lost: bool,
+    /// Which address family automatic selection prefers: "ipv4" or "ipv6".
+    pub ip_preference: String,
     pub interface_index: Option<u32>,
     /// False when the platform has no interface-pinning option (or refused it),
     /// so routing may still send traffic elsewhere.

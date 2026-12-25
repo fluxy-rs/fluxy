@@ -2,7 +2,7 @@
 //! idle detection over one bidirectional QUIC stream.
 
 use std::collections::{HashSet, VecDeque};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use getrandom::SysRng;
@@ -1490,6 +1490,18 @@ impl Backoff {
     }
 }
 
+/// The local wildcard an outbound session binds: it must match the remote
+/// address family, because an IPv4-bound endpoint cannot connect to an IPv6
+/// peer.
+pub fn client_bind_address(remote: SocketAddr) -> SocketAddr {
+    let local_ip: IpAddr = if remote.is_ipv4() {
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+    } else {
+        IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+    };
+    SocketAddr::new(local_ip, 0)
+}
+
 /// Connect to an already-paired server, resume the authenticated session, and
 /// open its multiplexed control stream.
 pub async fn connect_trusted(
@@ -1503,12 +1515,7 @@ pub async fn connect_trusted(
         .get(&server_device_id)
         .ok_or_else(|| SessionError::Untrusted(format!("{server_device_id} is not trusted")))?
         .cert_fingerprint;
-    let endpoint = client_endpoint(
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
-        tls,
-        fingerprint,
-    )
-    .await?;
+    let endpoint = client_endpoint(client_bind_address(addr), tls, fingerprint).await?;
     tracing::info!(%addr, "dialling the peer");
     let connection = connect(&endpoint, addr).await?;
     tracing::info!(%addr, "quic handshake completed");
@@ -1726,6 +1733,18 @@ mod tests {
             max_clipboard_bytes: MAX_CLIPBOARD_BYTES,
             seen_limit: 32,
         }
+    }
+
+    #[test]
+    fn outbound_bind_matches_the_remote_family() {
+        assert_eq!(
+            client_bind_address("192.168.1.20:49784".parse().unwrap()).to_string(),
+            "0.0.0.0:0"
+        );
+        assert_eq!(
+            client_bind_address("[2001:db8::20]:49784".parse().unwrap()).to_string(),
+            "[::]:0"
+        );
     }
 
     #[test]

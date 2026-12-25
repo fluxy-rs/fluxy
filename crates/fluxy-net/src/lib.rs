@@ -28,14 +28,14 @@ pub use handshake::{
     client_resume, server_pair, server_pair_async, set_local_device_name,
 };
 pub use interface::{
-    AddressInfo, InterfaceBinding, InterfaceInfo, InterfaceKind, Selection, SelectionError,
-    SelectionMode, SelectionSource, default_route_interface, display_order, enumerate,
-    format_address, parse_address, select_auto, select_manual,
+    AddressInfo, InterfaceBinding, InterfaceInfo, InterfaceKind, IpPreference, Selection,
+    SelectionError, SelectionMode, SelectionSource, default_route_interface, display_order,
+    enumerate, format_address, parse_address, select_auto, select_manual,
 };
 pub use session::{
     Backoff, ClipboardShareOffer, ControlSender, ControlSession, MAX_CLIPBOARD_BYTES,
     MAX_CLIPBOARD_HOP, PersistentSession, SessionConfig, SessionError, SessionEvent,
-    TransferMessage, TransferOfferDraft, accept_session, connect_trusted,
+    TransferMessage, TransferOfferDraft, accept_session, client_bind_address, connect_trusted,
     connect_trusted_with_retry,
 };
 pub use tls::{TlsIdentity, client_config, server_config};

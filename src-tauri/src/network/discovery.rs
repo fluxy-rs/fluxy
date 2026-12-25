@@ -6,6 +6,25 @@
 
 use super::*;
 
+/// Merge an announcement's addresses with the previous record for the same peer.
+///
+/// Only the gateway probe reports a partial set (its UDP source address), so it
+/// keeps the previous addresses. mDNS and Android's Nsd report the peer's
+/// current addresses; keeping an old family there would let a peer that switched
+/// families be dialled at an address it no longer has.
+fn merged_addresses(
+    mut addresses: Vec<IpAddr>,
+    previous: &[IpAddr],
+    source: DiscoverySource,
+) -> Vec<IpAddr> {
+    if source == DiscoverySource::Gateway {
+        addresses.extend(previous.iter().copied());
+    }
+    addresses.sort();
+    addresses.dedup();
+    addresses
+}
+
 impl NetworkRuntime {
     pub(super) fn spawn_discovery(
         self: &Arc<Self>,
@@ -174,6 +193,11 @@ impl NetworkRuntime {
 
     fn upsert_nearby(&self, record: PeerRecord, source: DiscoverySource) {
         let now = now_ms();
+        let preference = self
+            .engine
+            .lock()
+            .map(|engine| engine.config().ip_preference)
+            .unwrap_or_default();
         let peer = NearbyPeer {
             device_id: record.device_id,
             name: record.name,
@@ -220,11 +244,7 @@ impl NetworkRuntime {
                     {
                         peer.port = previous.port;
                     }
-                    // Union, then sort, so the first address is the same one on
-                    // every refresh instead of whichever channel reported last.
-                    peer.addresses.extend(previous.addresses.iter().copied());
-                    peer.addresses.sort();
-                    peer.addresses.dedup();
+                    peer.addresses = merged_addresses(peer.addresses, &previous.addresses, source);
                     // A resolver can hold an advertisement from before the
                     // hardware fields existed, and an empty value must never
                     // erase one that is already known.
@@ -236,10 +256,10 @@ impl NetworkRuntime {
                 }
                 // Discovery is the only thing that knows where the peer lives
                 // right now, and a chat session may still hold the address from
-                // before the peer restarted and rebound its socket.
-                if let Some(first) = peer.addresses.first().copied() {
-                    self.chat
-                        .update_peer_addr(peer.device_id, SocketAddr::new(first, peer.port));
+                // before the peer restarted and rebound its socket. Pick the
+                // same family preference the listener uses.
+                if let Some(addr) = peer.socket_addr_for(preference) {
+                    self.chat.update_peer_addr(peer.device_id, addr);
                 }
                 // An announcement that changes nothing the device list can show
                 // is not news. Emitting it cost a Peer::Updated event and, in
@@ -307,5 +327,31 @@ impl NetworkRuntime {
                 },
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_gateway_probe_unions_old_addresses() {
+        let old: Vec<IpAddr> = vec!["192.168.1.20".parse().unwrap()];
+        let new: Vec<IpAddr> = vec!["2001:db8::20".parse().unwrap()];
+        assert_eq!(
+            merged_addresses(new.clone(), &old, DiscoverySource::Mdns),
+            new
+        );
+        assert_eq!(
+            merged_addresses(new.clone(), &old, DiscoverySource::Nsd),
+            new
+        );
+        assert_eq!(
+            merged_addresses(new.clone(), &old, DiscoverySource::Gateway),
+            vec![
+                "192.168.1.20".parse::<IpAddr>().unwrap(),
+                "2001:db8::20".parse::<IpAddr>().unwrap(),
+            ]
+        );
     }
 }

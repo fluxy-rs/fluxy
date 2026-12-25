@@ -12,6 +12,7 @@ import {
   setChromeColor as setChromeColorCommand,
   setDeviceAutoAccept as setDeviceAutoAcceptCommand,
   setDeviceName as setDeviceNameCommand,
+  setIpPreference as setIpPreferenceCommand,
   setNetworkSelection as setNetworkSelectionCommand,
   setReceiveDir as setReceiveDirCommand,
   systemInsets as systemInsetsCommand,
@@ -49,6 +50,7 @@ export interface DeviceCommands {
     interfaceId: string | null,
     address: string | null,
   ) => Promise<NetworkStatusView>;
+  setIpPreference: (preference: "ipv4" | "ipv6") => Promise<NetworkStatusView>;
 }
 
 /** Device, network and settings commands: the ones that write the snapshot. */
@@ -96,6 +98,12 @@ export function createDeviceCommands({ setSnapshot, refresh }: DeviceCommandsDep
       const view = await setNetworkSelectionCommand(mode, interfaceId, address);
       // Show the new selection immediately; the rebind that follows publishes
       // its own state through the snapshot.
+      setSnapshot((previous) => (previous ? { ...previous, network: view } : previous));
+      await refresh();
+      return view;
+    },
+    async setIpPreference(preference) {
+      const view = await setIpPreferenceCommand(preference);
       setSnapshot((previous) => (previous ? { ...previous, network: view } : previous));
       await refresh();
       return view;
