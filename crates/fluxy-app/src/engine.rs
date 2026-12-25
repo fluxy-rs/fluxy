@@ -277,16 +277,17 @@ impl Engine {
             .to_selection(self.config.listen_port, self.config.dev_allow_loopback)
     }
 
-    /// Persist the interface selection. Only the cheap checks happen here: a
-    /// selection that cannot even be parsed is rejected, while "that interface is
-    /// gone" is decided at bind time by the runtime, which answers with 2003.
+    /// Change the interface selection for this run. Only the cheap checks happen
+    /// here: a selection that cannot even be parsed is rejected, while "that
+    /// interface is gone" is decided at bind time by the runtime, which answers
+    /// with 2003. The choice is session-only - `network` is skipped when the
+    /// config is saved - so a restart goes back to automatic selection.
     pub fn set_network_selection(
         &mut self,
         preference: crate::config::NetworkPreference,
     ) -> Result<AppConfig, Error> {
         preference.to_selection(self.config.listen_port, self.config.dev_allow_loopback)?;
         self.config.network = preference;
-        self.config.save(&self.paths.config_file)?;
         Ok(self.config.clone())
     }
 
@@ -389,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn the_interface_selection_persists_and_rejects_a_bad_manual_pick() {
+    fn the_interface_selection_is_session_only_and_rejects_a_bad_manual_pick() {
         let dir = tempfile::tempdir().unwrap();
         let paths = AppPaths::from_root(dir.path().to_path_buf());
         let mut engine = Engine::load(paths.clone()).unwrap();
@@ -399,24 +400,27 @@ mod tests {
 
         let preference = crate::config::NetworkPreference::manual("Wi-Fi", "192.168.1.20");
         engine.set_network_selection(preference.clone()).unwrap();
-        let reloaded = AppConfig::load_or_default(&paths.config_file).unwrap();
-        assert_eq!(reloaded.network, preference);
         let selection = engine.network_selection().unwrap();
         assert_eq!(selection.mode, fluxy_net::interface::SelectionMode::Manual);
         assert_eq!(selection.address, Some("192.168.1.20".parse().unwrap()));
         assert_eq!(selection.interface_id.as_deref(), Some("Wi-Fi"));
+        // The choice is kept for this session but never written: a restart
+        // (a fresh Engine on the same paths) goes back to automatic selection.
+        let written = std::fs::read_to_string(&paths.config_file).unwrap();
+        assert!(!written.contains("\"network\""), "{written}");
+        let reloaded = AppConfig::load_or_default(&paths.config_file).unwrap();
+        assert!(reloaded.network.is_auto());
+        assert_eq!(reloaded.network.address, None);
 
         // A manual pick that cannot even be parsed is refused with 2003 and the
-        // stored preference stays as it was.
+        // session preference stays as it was.
         let error = engine
             .set_network_selection(crate::config::NetworkPreference::manual("Wi-Fi", "nope"))
             .expect_err("an invalid address");
         assert_eq!(error.code_number, 2003);
         assert_eq!(
-            AppConfig::load_or_default(&paths.config_file)
-                .unwrap()
-                .network,
-            preference
+            engine.network_selection().unwrap().mode,
+            fluxy_net::interface::SelectionMode::Manual
         );
 
         // Going back to automatic clears both fields.
