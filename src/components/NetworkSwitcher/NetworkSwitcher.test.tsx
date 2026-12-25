@@ -78,6 +78,7 @@ describe("NetworkSwitcher", () => {
     const dialog = openChooser();
     const current = within(dialog).getByRole("button", { name: /Ethernet.*192\.168\.1\.20/ });
 
+    expect(within(dialog).getByText("手动仅本次运行有效")).toBeInTheDocument();
     expect(current).toHaveAttribute("aria-pressed", "true");
     expect(within(dialog).getByRole("button", { name: "切换并重绑" })).toBeDisabled();
 

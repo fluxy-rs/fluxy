@@ -255,6 +255,8 @@ const zh: Messages = {
   "network.modeAuto": "自动",
   "network.modeManual": "手动",
   "network.modeAutoHint": "优先默认路由接口，网络变化时自动重选。",
+  "network.sessionNoteShort": "手动仅本次运行有效",
+  "network.sessionNote": "手动选择只在本次运行中有效；所选地址消失或重启应用后，会重新自动选择。",
   "network.interfaceList": "本机网卡",
   "network.interfaceRecommended": "推荐",
   "network.interfaceDefaultRoute": "默认路由",
@@ -285,7 +287,7 @@ const zh: Messages = {
   "network.copyInterfaces": "复制接口与地址",
   "network.copiedInterfaces": "已复制接口与地址。",
   "network.guidanceManualLost":
-    "所选地址已不存在。请重新选择网卡与地址，或把网络接回后等待自动恢复。",
+    "所选地址已不存在，自动选择也未能接替。请选择另一块网卡与地址，或确认网线、Wi-Fi 已连接。",
   "network.guidanceUnavailable": "监听未就绪。请选择另一块网卡，或确认网线、Wi-Fi 已连接。",
   "network.guidanceError": "最近一次错误：{message}",
   "network.pinnedNote": "已把套接字绑定到该网卡。",
@@ -855,6 +857,9 @@ const en: Messages = {
   "network.modeManual": "Manual",
   "network.modeAutoHint":
     "Prefers the default-route interface and re-selects when the network changes.",
+  "network.sessionNoteShort": "manual lasts this run only",
+  "network.sessionNote":
+    "A manual choice lasts for this run only. If its address disappears or you restart, Fluxy picks an interface automatically again.",
   "network.interfaceList": "Local adapters",
   "network.interfaceRecommended": "Recommended",
   "network.interfaceDefaultRoute": "Default route",
@@ -887,7 +892,7 @@ const en: Messages = {
   "network.copyInterfaces": "Copy interfaces and addresses",
   "network.copiedInterfaces": "Interfaces and addresses copied.",
   "network.guidanceManualLost":
-    "The chosen address is gone. Pick another adapter and address, or plug the network back in and wait for it to return.",
+    "The chosen address is gone and automatic selection could not take over. Pick another adapter and address, or check that the cable or Wi-Fi is connected.",
   "network.guidanceUnavailable":
     "The listener is not ready. Pick another adapter, or check that the cable or Wi-Fi is connected.",
   "network.guidanceError": "Most recent error: {message}",

@@ -114,7 +114,10 @@ export function NetworkChoiceList(props: { state: NetworkSwitchState }) {
         <span class="text-label text-muted-foreground">{t("network.modeAutoHint")}</span>
       </ChoiceButton>
 
-      <span class="pt-1 text-sm font-medium">{t("network.interfaceList")}</span>
+      <div class="flex flex-wrap items-baseline gap-x-2 pt-1">
+        <span class="text-sm font-medium">{t("network.interfaceList")}</span>
+        <span class="text-label text-muted-foreground">{t("network.sessionNoteShort")}</span>
+      </div>
       <ul class="flex min-h-24 flex-auto flex-col gap-1.5 overflow-y-auto">
         <For each={props.state.choices()} keyed={false}>
           {(choice) => (
