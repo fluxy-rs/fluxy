@@ -72,7 +72,7 @@ export function NetworkSwitcher() {
         <p class="flex items-start gap-1.5 px-3 pb-2 text-label text-warning" role="alert">
           <ShieldAlert size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            {network().selection_mode === "manual"
+            {network().address_lost && network().selection_mode === "manual"
               ? t("network.guidanceManualLost")
               : t("network.guidanceUnavailable")}
           </span>

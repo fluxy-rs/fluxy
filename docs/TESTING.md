@@ -993,7 +993,9 @@ cargo run -p fluxy-cli -- interfaces
   exists. `a_stale_manual_choice_falls_back_to_automatic_at_startup` covers the
   same choice between `apply_selection` and the rebind: a manual address that is
   already gone at startup binds the automatic pick and clears the session
-  preference.
+  preference. `a_replaced_manual_choice_is_not_the_stale_one` pins the
+  compare-and-set: a monitor tick only clears the manual choice it evaluated, so
+  a newer manual selection is not overwritten by a stale fallback.
 - `pause_active_stops_every_moving_transfer` asserts the rebind hook: only moving
   transfers pause, and a second rebind finds nothing to do.
 
@@ -1028,11 +1030,11 @@ against the LAN address; and `chat` resumed the trust without a second SAS promp
 and reported `delivered=true`. What is still a two-machine check is moving a cable
 or joining a different network while a transfer is running.
 
-The serve line prints `selection=`, `listen=`, and `interface_pinned=`. Pull the
-cable (or disable the adapter) while a serve is running: automatic selection
-prints a new `listen=` line after the two-second poll, while a manual selection
-falls back to the automatic pick and prints the new address (or reports 2003 if
-no interface can be used).
+The CLI `serve` line prints `selection=`, `listen=`, and `interface_pinned=` and
+binds once - the two-second monitor is in the desktop `NetworkRuntime`. On the
+desktop, pulling the cable (or disabling the adapter) makes automatic selection
+follow the new address; a manual selection falls back to the automatic pick (and
+reports 2003 only if no interface can be used).
 
 ## Network interface selection and diagnostics (M3-06)
 

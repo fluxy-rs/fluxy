@@ -14,7 +14,7 @@ export function NetworkSwitchGuidance(props: { state: NetworkSwitchState }) {
         <ShieldAlert size={16} class="shrink-0" aria-hidden="true" />
         <div class="flex min-w-0 flex-col gap-0.5">
           <p class="text-body-sm">
-            {network().selection_mode === "manual"
+            {network().address_lost && network().selection_mode === "manual"
               ? t("network.guidanceManualLost")
               : t("network.guidanceUnavailable")}
           </p>

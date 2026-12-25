@@ -33,11 +33,11 @@ impl Binding {
     }
 }
 
-/// Pick the local address from the session preference. A manual selection that
-/// no longer exists when the listener is asked to bind it is an error (the
-/// plan's 2003); once bound, `reconcile` falls back to automatic selection when
-/// its address vanishes, because the choice is only valid for the network it
-/// was made on.
+/// Pick the local address from the session preference. This is the raw binder:
+/// `choose_startup_binding` wraps it so a stale manual choice is retried with
+/// the automatic pick instead of surfaced as 2003, and `reconcile` does the same
+/// when its address vanishes while bound, because the choice is only valid for
+/// the network it was made on.
 ///
 /// The interface table answers whenever it exists, on every platform. Android
 /// used to skip it on the belief that SELinux always hides the interfaces; a

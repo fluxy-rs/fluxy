@@ -146,10 +146,11 @@ impl AppState {
         }
     }
 
-    /// Validate, persist, and apply a new interface selection. A selection that
-    /// cannot be parsed or that violates the loopback rule is rejected here with
-    /// 2003; an interface that is merely missing is reported by the runtime once
-    /// it tries to bind, so the message can name the address.
+    /// Validate and apply a new interface selection for this run; the choice is
+    /// never persisted. A selection that cannot be parsed or that violates the
+    /// loopback rule is rejected here with 2003. An interface that is merely
+    /// missing is handled by the runtime's automatic fallback once it tries to
+    /// bind, and 2003 is reported only when nothing usable is left.
     pub fn set_network_selection(
         &self,
         mode: &str,

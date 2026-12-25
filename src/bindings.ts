@@ -177,10 +177,11 @@ export const commands = {
 	 */
 	setAutostart: (enabled: boolean) => typedError<SettingsSnapshot, IpcError>(__TAURI_INVOKE("set_autostart", { enabled })),
 	/**
-	 *  Choose the local interface and address, persist the choice, and rebind the
-	 *  LAN listener immediately. Automatic mode lets the picker follow the network;
-	 *  manual mode pins one address and reports 2003 when it disappears instead of
-	 *  falling back silently.
+	 *  Choose the local interface and address for this run, and rebind the LAN
+	 *  listener immediately. The choice is session-only and is never written to the
+	 *  config. Automatic mode follows the network; a manual pick pins one address
+	 *  until it disappears, then falls back to the automatic pick (2003 is reported
+	 *  only when no automatic candidate exists).
 	 */
 	setNetworkSelection: (mode: string, interfaceId: string | null, address: string | null) => typedError<NetworkStatusView, IpcError>(__TAURI_INVOKE("set_network_selection", { mode, interfaceId, address })),
 	/**  Accept or reject an incoming transfer offer. */
@@ -403,6 +404,11 @@ export type NetworkStatusView = {
 	 *  first_available, loopback, or manual.
 	 */
 	selection_source: string,
+	/**
+	 *  True when `state` is `unavailable` because a manually chosen address
+	 *  vanished, rather than because binding failed.
+	 */
+	address_lost: boolean,
 	interface_index: number | null,
 	/**
 	 *  False when the platform has no interface-pinning option (or refused it),
