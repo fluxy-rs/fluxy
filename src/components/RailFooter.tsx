@@ -35,7 +35,7 @@ export function RailFooter() {
         <Show when={moving()}>
           <button
             type="button"
-            class="flex flex-col gap-1.5 rounded-lg px-0 py-2 transition-colors hover:bg-sidebar-accent/60 xl:px-2.5"
+            class="flex w-16 flex-col gap-1 rounded-lg px-0 py-1.5 transition-colors hover:bg-sidebar-accent/60 xl:w-full xl:px-2.5 xl:py-2"
             onClick={() => {
               // A transfer belongs to a conversation, so watching it means
               // opening that conversation, not a queue page.
@@ -44,8 +44,8 @@ export function RailFooter() {
             }}
             title={t("transfers.queueHint", { count: queue().active })}
           >
-            <span class="flex items-center justify-center gap-2 text-meta text-(--fx-spine-muted) xl:justify-between">
-              <span class="hidden truncate xl:inline">{t("transfers.inFlight")}</span>
+            <span class="flex flex-col items-center gap-0.5 text-meta text-(--fx-spine-muted) xl:flex-row xl:justify-between xl:gap-2">
+              <span class="block truncate">{t("transfers.inFlight")}</span>
               <span class="font-mono">{queue().percent}%</span>
             </span>
             <span class="mx-auto h-0.75 w-8 overflow-hidden rounded-full bg-white/15 xl:mx-0 xl:w-full">
@@ -66,15 +66,15 @@ export function RailFooter() {
         <Show when={stalled()}>
           <button
             type="button"
-            class="flex flex-col gap-1.5 rounded-lg px-0 py-2 transition-colors hover:bg-sidebar-accent/60 xl:px-2.5"
+            class="flex w-16 flex-col gap-1 rounded-lg px-0 py-1.5 transition-colors hover:bg-sidebar-accent/60 xl:w-full xl:px-2.5 xl:py-2"
             onClick={() => {
               const deviceId = queue().focusDeviceId;
               navigate(deviceId ? `/devices/${encodeURIComponent(deviceId)}` : "/devices");
             }}
             title={t("transfers.stalledHint", { count: queue().active })}
           >
-            <span class="flex items-center justify-center gap-2 text-meta text-(--fx-spine-muted) xl:justify-between">
-              <span class="hidden truncate xl:inline">{t("transfers.stalled")}</span>
+            <span class="flex flex-col items-center gap-0.5 text-meta text-(--fx-spine-muted) xl:flex-row xl:justify-between xl:gap-2">
+              <span class="block truncate">{t("transfers.stalled")}</span>
               <span class="font-mono">{queue().percent}%</span>
             </span>
             <span class="mx-auto h-0.75 w-8 overflow-hidden rounded-full bg-white/15 xl:mx-0 xl:w-full">
@@ -88,7 +88,7 @@ export function RailFooter() {
 
         <button
           type="button"
-          class="flex items-center justify-center gap-3 rounded-lg py-2 text-(--fx-spine-muted) transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-foreground xl:justify-start xl:px-2.5"
+          class="flex w-16 flex-col items-center gap-1 rounded-lg py-1.5 text-(--fx-spine-muted) transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-foreground xl:w-full xl:flex-row xl:justify-start xl:gap-3 xl:px-2.5 xl:py-2"
           aria-label={t("pairing.myQrTitle")}
           title={t("pairing.myQrTitle")}
           onClick={() => setQrOpen(true)}
@@ -96,39 +96,65 @@ export function RailFooter() {
           <span class="grid w-full place-items-center xl:w-5 xl:place-items-start">
             <QrCode size={19} aria-hidden="true" />
           </span>
-          <span class="hidden flex-1 truncate text-sm xl:block">{t("pairing.myQrTitle")}</span>
+          <span class="block max-w-full truncate text-meta leading-4 xl:text-sm xl:leading-normal">
+            {t("pairing.myQrShort")}
+          </span>
         </button>
 
-        <div
-          class="flex items-center justify-center gap-2 rounded-lg py-1.5 xl:justify-start xl:px-2.5"
-          title={`${status()?.device_name ?? ""} · ${status()?.listen_port ?? ""}`}
-        >
-          <span class="grid w-full place-items-center xl:w-5 xl:place-items-start">
-            <span
-              class={[
-                "size-2 rounded-full",
-                state() === "ready"
-                  ? "bg-(--flow-a)"
-                  : state() === "loading"
-                    ? "bg-warning"
-                    : "bg-destructive",
-              ]}
-              aria-hidden="true"
-            />
-          </span>
-          <span class="hidden flex-1 truncate text-meta text-(--fx-spine-muted) xl:block">
-            {state() === "ready"
-              ? t("status.readyWith", { port: status()?.listen_port ?? 0 })
-              : state() === "loading"
-                ? t("status.connecting")
-                : t("status.offline")}
-          </span>
-        </div>
+        <RailStatus
+          state={state()}
+          port={status()?.listen_port ?? 0}
+          owner={`${status()?.device_name ?? ""} · ${status()?.listen_port ?? ""}`}
+        />
       </div>
 
       <Show when={qrOpen()}>
         <PairingQrDialog open={qrOpen()} onOpenChange={setQrOpen} />
       </Show>
     </>
+  );
+}
+
+/** The dot-and-word at the bottom: short under the icon, details beside it at xl. */
+function RailStatus(props: {
+  state: "loading" | "ready" | "offline";
+  port: number;
+  owner: string;
+}) {
+  const { t } = useI18n();
+  const word = (short: boolean) =>
+    props.state === "ready"
+      ? short
+        ? t("status.ready")
+        : t("status.readyWith", { port: props.port })
+      : props.state === "loading"
+        ? t("status.connecting")
+        : t("status.offline");
+
+  return (
+    <div
+      class="flex w-16 flex-col items-center gap-1 rounded-lg py-1.5 xl:w-full xl:flex-row xl:justify-start xl:gap-2 xl:px-2.5"
+      title={props.owner}
+    >
+      <span class="grid w-full place-items-center xl:w-5 xl:place-items-start">
+        <span
+          class={[
+            "size-2 rounded-full",
+            props.state === "ready"
+              ? "bg-(--flow-a)"
+              : props.state === "loading"
+                ? "bg-warning"
+                : "bg-destructive",
+          ]}
+          aria-hidden="true"
+        />
+      </span>
+      <span class="hidden flex-1 truncate text-meta text-(--fx-spine-muted) xl:block">
+        {word(false)}
+      </span>
+      <span class="block max-w-full truncate text-meta leading-4 text-(--fx-spine-muted) xl:hidden">
+        {word(true)}
+      </span>
+    </div>
   );
 }

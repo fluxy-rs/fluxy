@@ -39,12 +39,13 @@ export function RailNav() {
             <button
               type="button"
               class={[
-                // A rail item is a square centred in the column, not a bar
-                // spanning it. A full-width fill in a 72px rail touched both
-                // edges and read as a slab; the icon is the target, so the
-                // highlight is the size of the icon's hit area.
-                "group relative mx-auto flex size-11 items-center justify-center rounded-lg text-left transition-colors",
-                "xl:mx-0 xl:h-auto xl:w-full xl:justify-start xl:gap-3 xl:px-2.5 xl:py-2.5",
+                // Always carry the word with the icon: at the default 1080px
+                // window the rail is the only navigation, and an icon whose
+                // name appears only after a 420ms hover is a guessing game.
+                // Below xl the label sits under the icon; at xl it moves beside
+                // it and the item becomes a full-width navigation row.
+                "group relative mx-auto flex w-16 flex-col items-center justify-center gap-1 rounded-lg px-0.5 py-1.5 text-left transition-colors",
+                "xl:mx-0 xl:w-full xl:flex-row xl:justify-start xl:gap-3 xl:px-2.5 xl:py-2.5",
                 current()
                   ? "bg-sidebar-accent text-sidebar-accent-foreground"
                   : "text-(--fx-spine-muted) hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
@@ -68,7 +69,9 @@ export function RailNav() {
                   </Show>
                 </span>
               </span>
-              <span class="hidden flex-1 truncate text-sm font-medium xl:block">{t(item.key)}</span>
+              <span class="block max-w-full truncate text-meta leading-4 font-medium xl:text-sm xl:leading-normal">
+                {t(item.key)}
+              </span>
               <Show when={current()}>
                 {/*
                   The flow rule marks the current destination, and it belongs to
@@ -76,9 +79,9 @@ export function RailNav() {
                   square would drift with the square. Both offsets put it at 4px
                   from the window edge, which is where the eye reads the spine's
                   own margin.
-                  */}
+                */}
                 <span
-                  class="absolute inset-y-2.5 -left-2.5 w-0.75 rounded-full flow-rule xl:inset-y-1.5 xl:-left-2"
+                  class="absolute inset-x-3 -bottom-0.5 h-0.5 rounded-full flow-rule xl:inset-x-auto xl:inset-y-1.5 xl:-left-2 xl:bottom-auto xl:h-auto xl:w-0.75"
                   aria-hidden="true"
                 />
               </Show>

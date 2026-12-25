@@ -81,7 +81,7 @@ export function PaneHeader(props: {
       </Show>
       <div class="flex min-w-0 flex-1 flex-col">
         <div class="flex min-w-0 items-center gap-2">
-          <h2 class="truncate text-title font-semibold tracking-[-0.01em]">{props.title}</h2>
+          <h2 class="truncate text-heading font-semibold tracking-[-0.01em]">{props.title}</h2>
           <Show when={props.count !== undefined}>
             <span class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-meta text-muted-foreground">
               {props.count}

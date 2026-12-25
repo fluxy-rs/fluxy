@@ -16,15 +16,7 @@ export function ClipboardPage() {
     <div class="flex min-h-0 flex-1 flex-col">
       <div class="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col overflow-hidden p-3">
         <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
-          <PaneHeader
-            title={t("clipboard.title")}
-            subtitle={t("clipboard.subtitle")}
-            aside={
-              <span class="flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-micro text-muted-foreground">
-                {t("clipboard.manualSend")}
-              </span>
-            }
-          />
+          <PaneHeader title={t("clipboard.title")} subtitle={t("clipboard.subtitle")} />
           <ClipboardPane />
         </div>
       </div>

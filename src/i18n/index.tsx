@@ -67,6 +67,11 @@ const zh: Messages = {
   "settings.navFiles": "文件与接收",
   "settings.navDiagnostics": "诊断",
   "settings.navAbout": "关于与帮助",
+  "settings.navGeneralHint": "设备名、外观、语言与启动",
+  "settings.navConnectionHint": "网卡、地址族与已配对设备",
+  "settings.navFilesHint": "接收位置与传输方式",
+  "settings.navDiagnosticsHint": "身份、运行日志与排错",
+  "settings.navAboutHint": "更新、端口与常见问题",
   "settings.backToList": "返回设置列表",
   "settings.themeLabel": "外观",
   "settings.themeBody": "跟着系统走，或固定为浅色、深色。",
@@ -133,11 +138,13 @@ const zh: Messages = {
 
   "status.connecting": "正在连接",
   "status.offline": "离线",
+  "status.ready": "就绪",
   "home.waitingEvent": "等待第一条事件",
   "home.copyId": "复制设备标识",
 
   "pairing.pairWith": "与 {name} 配对",
   "pairing.myQrTitle": "我的二维码",
+  "pairing.myQrShort": "二维码",
   "pairing.myQrBody":
     "用另一台设备扫描这个码即可发起配对。双方仍需核对六位码，确认后才会保存信任。",
   "pairing.myQrUnavailable": "暂时拿不到本机地址，稍后再试。",
@@ -365,7 +372,6 @@ const zh: Messages = {
   "notification.transferFailedTitle": "传输失败",
   "notification.transferFailedBody": "{file} · 与 {name} 的传输失败",
   "clipboard.incomingTitle": "接收邀约",
-  "clipboard.manualSend": "手动发送",
   "clipboard.sendTitle": "发送当前剪贴板",
   "clipboard.sendBody": "读取本机剪贴板中的文字，先发送只含预览、大小和摘要的邀约。",
   "clipboard.noOnlineBody": "让已配对设备打开 Fluxy，并接入同一个 Wi-Fi、热点或以太网。",
@@ -662,6 +668,11 @@ const en: Messages = {
   "settings.navFiles": "Files and receiving",
   "settings.navDiagnostics": "Diagnostics",
   "settings.navAbout": "About and help",
+  "settings.navGeneralHint": "Name, appearance, language and startup",
+  "settings.navConnectionHint": "Adapter, address family and trust",
+  "settings.navFilesHint": "Where files land and how they travel",
+  "settings.navDiagnosticsHint": "Identity, logs and troubleshooting",
+  "settings.navAboutHint": "Updates, ports and common questions",
   "settings.backToList": "Back to the settings list",
   "settings.themeLabel": "Appearance",
   "settings.themeBody": "Follow the system, or pin light or dark.",
@@ -733,11 +744,13 @@ const en: Messages = {
 
   "status.connecting": "Connecting",
   "status.offline": "Offline",
+  "status.ready": "Ready",
   "home.waitingEvent": "Waiting for the first event",
   "home.copyId": "Copy device ID",
 
   "pairing.pairWith": "Pair with {name}",
   "pairing.myQrTitle": "My code",
+  "pairing.myQrShort": "My code",
   "pairing.myQrBody":
     "Scan this from the other device to start pairing. Both screens still compare a six-digit code before trust is saved.",
   "pairing.myQrUnavailable": "This device has no address to share yet. Try again in a moment.",
@@ -989,7 +1002,6 @@ const en: Messages = {
   "notification.transferFailedTitle": "Transfer failed",
   "notification.transferFailedBody": "{file} · failed with {name}",
   "clipboard.incomingTitle": "Incoming offers",
-  "clipboard.manualSend": "Manual send",
   "clipboard.sendTitle": "Send current clipboard",
   "clipboard.sendBody":
     "Read text from this device and first send an offer containing only a preview, size, and digest.",

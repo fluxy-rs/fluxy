@@ -51,10 +51,11 @@ export function SettingsPage() {
                   <button
                     type="button"
                     class={[
-                      "relative flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors",
+                      "relative flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors",
                       active() ? "bg-accent/60" : "hover:bg-muted/50",
                     ]}
                     aria-current={active() ? "page" : undefined}
+                    aria-describedby={`settings-hint-${item.href.replace(/\//g, "-")}`}
                     onClick={() => navigate(item.href)}
                   >
                     <Show when={active()}>
@@ -63,8 +64,20 @@ export function SettingsPage() {
                         aria-hidden="true"
                       />
                     </Show>
-                    <Icon size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span class="truncate text-body font-medium">{t(item.key)}</span>
+                    <Icon
+                      size={16}
+                      class="mt-0.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span class="flex min-w-0 flex-col gap-0.5">
+                      <span class="truncate text-body font-medium">{t(item.key)}</span>
+                      <span
+                        id={`settings-hint-${item.href.replace(/\//g, "-")}`}
+                        class="truncate text-meta text-muted-foreground"
+                      >
+                        {t(item.hint)}
+                      </span>
+                    </span>
                   </button>
                 );
               }}
