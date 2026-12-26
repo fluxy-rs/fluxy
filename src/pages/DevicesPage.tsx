@@ -87,6 +87,7 @@ export function DevicesPage() {
           <DeviceWorkspace
             peer={selected()}
             onBack={() => navigate("/devices")}
+            onAdd={() => setAddOpen(true)}
             onAttach={(deviceId) => void attach(deviceId)}
             onSendClipboard={(deviceId) => void sendClipboard(deviceId)}
           />

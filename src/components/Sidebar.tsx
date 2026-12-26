@@ -25,7 +25,7 @@ export function Sidebar(props: { visible: boolean }) {
   return (
     <Show when={props.visible}>
       <aside
-        class="flex h-full w-18 shrink-0 flex-col gap-1 overflow-y-auto bg-sidebar py-3 text-sidebar-foreground xl:w-54 xl:items-stretch xl:px-3"
+        class="flex h-full w-20 shrink-0 flex-col gap-1 overflow-y-auto bg-sidebar py-3 text-sidebar-foreground xl:w-54 xl:items-stretch xl:px-3"
         aria-label={t("nav.primary")}
       >
         <a

@@ -54,16 +54,43 @@ export const navItems: NavItem[] = [
 export type SettingsSection = {
   href: string;
   key: string;
+  /** One line saying what decisions live there, so the label is not a riddle. */
+  hint: string;
   icon: NavIcon;
 };
 
 /** The settings section list: one screen per group of decisions. */
 export const settingsSections: SettingsSection[] = [
-  { href: "/settings", key: "settings.navGeneral", icon: Settings },
-  { href: "/settings/connection", key: "settings.navConnection", icon: Network },
-  { href: "/settings/files", key: "settings.navFiles", icon: Folder },
-  { href: "/settings/diagnostics", key: "settings.navDiagnostics", icon: Activity },
-  { href: "/settings/about", key: "settings.navAbout", icon: Info },
+  {
+    href: "/settings/general",
+    key: "settings.navGeneral",
+    hint: "settings.navGeneralHint",
+    icon: Settings,
+  },
+  {
+    href: "/settings/connection",
+    key: "settings.navConnection",
+    hint: "settings.navConnectionHint",
+    icon: Network,
+  },
+  {
+    href: "/settings/files",
+    key: "settings.navFiles",
+    hint: "settings.navFilesHint",
+    icon: Folder,
+  },
+  {
+    href: "/settings/diagnostics",
+    key: "settings.navDiagnostics",
+    hint: "settings.navDiagnosticsHint",
+    icon: Activity,
+  },
+  {
+    href: "/settings/about",
+    key: "settings.navAbout",
+    hint: "settings.navAboutHint",
+    icon: Info,
+  },
 ];
 
 export function isActivePath(current: string, prefix: string): boolean {

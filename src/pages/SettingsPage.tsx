@@ -35,7 +35,10 @@ export function SettingsPage() {
   return (
     <Workspace
       label={t("settings.title")}
-      detailOpen={compact()}
+      // `/settings` is the list at compact widths; a section URL opens the
+      // detail. Without this, 908px settings had no way back to the list:
+      // the back button only led to `/settings`, which is the General detail.
+      detailOpen={compact() && Boolean(params.section)}
       list={
         <>
           <PaneHeader
@@ -46,15 +49,21 @@ export function SettingsPage() {
             <For each={settingsSections}>
               {(item) => {
                 const Icon = item.icon;
-                const active = () => section().href === item.href;
+                // At a compact width /settings is the list, not the General
+                // screen; nothing there is the current page until a section is open.
+                const active = () =>
+                  (!compact() || Boolean(params.section)) && section().href === item.href;
+                const slug = item.href.replace(/\//g, "-");
                 return (
                   <button
                     type="button"
                     class={[
-                      "relative flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors",
+                      "relative flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors",
                       active() ? "bg-accent/60" : "hover:bg-muted/50",
                     ]}
                     aria-current={active() ? "page" : undefined}
+                    aria-labelledby={`settings-label-${slug}`}
+                    aria-describedby={`settings-hint-${slug}`}
                     onClick={() => navigate(item.href)}
                   >
                     <Show when={active()}>
@@ -63,8 +72,22 @@ export function SettingsPage() {
                         aria-hidden="true"
                       />
                     </Show>
-                    <Icon size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span class="truncate text-body font-medium">{t(item.key)}</span>
+                    <Icon
+                      size={16}
+                      class="mt-0.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span class="flex min-w-0 flex-col gap-0.5">
+                      <span id={`settings-label-${slug}`} class="truncate text-body font-medium">
+                        {t(item.key)}
+                      </span>
+                      <span
+                        id={`settings-hint-${slug}`}
+                        class="truncate text-meta text-muted-foreground"
+                      >
+                        {t(item.hint)}
+                      </span>
+                    </span>
                   </button>
                 );
               }}
@@ -82,7 +105,7 @@ export function SettingsPage() {
           />
           <div class="min-h-0 flex-1 overflow-y-auto">
             <div class="flex flex-col gap-3 p-3">
-              <Show when={section().href === "/settings"}>
+              <Show when={section().href === "/settings/general"}>
                 <GeneralSettings />
               </Show>
               <Show when={section().href === "/settings/connection"}>

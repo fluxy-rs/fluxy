@@ -8,7 +8,7 @@ import { DeviceDetailsPane } from "./DeviceDetailsPane";
 import { ConversationPane } from "../ChatWorkspace";
 import { EmptyPane } from "../EmptyPane";
 import { Button, Dialog } from "../../ui";
-import { ShieldCheck, Users } from "../../lib/icons";
+import { Plus, ShieldCheck, Users } from "../../lib/icons";
 import { formatClock } from "../../lib/format";
 
 /**
@@ -26,6 +26,7 @@ import { formatClock } from "../../lib/format";
 export function DeviceWorkspace(props: {
   peer: PeerSummary | undefined;
   onBack: () => void;
+  onAdd: () => void;
   onAttach: (deviceId: string) => void;
   onSendClipboard: (deviceId: string) => void;
 }) {
@@ -56,16 +57,7 @@ export function DeviceWorkspace(props: {
   });
 
   return (
-    <Show
-      when={props.peer}
-      fallback={
-        <EmptyPane
-          icon={<Users size={20} aria-hidden="true" />}
-          title={t("devices.selectTitle")}
-          body={t("devices.selectBody")}
-        />
-      }
-    >
+    <Show when={props.peer} fallback={<NoDevice onAdd={() => props.onAdd()} />}>
       {(current) => (
         <>
           <DeviceHeader
@@ -145,5 +137,27 @@ export function DeviceWorkspace(props: {
         </>
       )}
     </Show>
+  );
+}
+
+/** Nothing selected: say where the list is, and offer the way to add one. */
+function NoDevice(props: { onAdd: () => void }) {
+  const { t } = useI18n();
+  return (
+    <EmptyPane
+      icon={<Users size={20} aria-hidden="true" />}
+      title={t("devices.selectTitle")}
+      body={t("devices.selectBody")}
+      action={
+        <Button
+          size="sm"
+          variant="outline"
+          icon={<Plus size={14} aria-hidden="true" />}
+          onClick={() => props.onAdd()}
+        >
+          {t("devices.addAction")}
+        </Button>
+      }
+    />
   );
 }
