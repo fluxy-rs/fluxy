@@ -1,5 +1,7 @@
 import { createSignal } from "solid-js";
 import { useEngine } from "../state/engine";
+import { toFailure } from "../state/engine/failure";
+import type { EngineFailure } from "../state/engine/types";
 import { useI18n } from "../i18n";
 import { Button, Dialog, Input } from "../ui";
 import { Field, FieldLabel } from "@neut/ui/components/field";
@@ -17,7 +19,7 @@ export function ManualPairDialog(props: { open: boolean; onOpenChange: (open: bo
   const [address, setAddress] = createSignal("");
   const [fingerprint, setFingerprint] = createSignal("");
   const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
+  const [error, setError] = createSignal<EngineFailure | null>(null);
 
   async function pair() {
     if (busy()) return;
@@ -27,7 +29,7 @@ export function ManualPairDialog(props: { open: boolean; onOpenChange: (open: bo
       await engine.pairManual(address().trim(), fingerprint().trim());
       props.onOpenChange(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(toFailure(cause));
     } finally {
       setBusy(false);
     }
@@ -73,7 +75,8 @@ export function ManualPairDialog(props: { open: boolean; onOpenChange: (open: bo
       </Field>
       {error() ? (
         <p class="text-label text-destructive" role="alert">
-          {error()}
+          {error()!.message}
+          {error()!.detail ? <span class="mt-1 block">{error()!.detail}</span> : null}
         </p>
       ) : null}
     </Dialog>

@@ -7,6 +7,7 @@ export function toFailure(cause: unknown): EngineFailure {
     return {
       code: cause.code,
       message: cause.message,
+      detail: cause.originalMessage === cause.message ? undefined : cause.originalMessage,
       retryable: cause.retryable,
     };
   }

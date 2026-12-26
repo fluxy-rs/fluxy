@@ -43,7 +43,11 @@ export function createPairingCommands(store: PairingStore): PairingCommands {
       try {
         await confirmPairingCommand(current.challenge_id, true);
       } catch (cause) {
-        store.setPairingError(toFailure(cause));
+        // A failed/cancelled event may already have cleared this challenge.
+        // Its stale confirmation error must not turn into a second toast.
+        if (store.pairing()?.challenge_id === current.challenge_id) {
+          store.setPairingError(toFailure(cause));
+        }
       } finally {
         store.setPairingBusy(false);
       }

@@ -42,9 +42,7 @@ export function PairingDialog() {
 
   createEffect(
     () => pairing()?.challenge_id,
-    () => {
-      setAcknowledged(false);
-    },
+    () => void setAcknowledged(false),
   );
 
   onSettled(() => {

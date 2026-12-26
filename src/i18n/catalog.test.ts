@@ -78,6 +78,8 @@ function errorCodes(): string[] {
 }
 
 const dynamicKeys = [
+  // Built as `error.code.${code}` by the EngineApiError constructor.
+  ...Object.keys(zh).filter((key) => key.startsWith("error.code.")),
   ...errorCodes().map((code) => `transfers.reason.${code}`),
   // Reject codes the shell sends that have no ErrorCode variant: a transfer
   // message can carry its own reason, and failureReason still looks it up.
@@ -133,6 +135,13 @@ describe("i18n catalog", () => {
 
   it("covers the state keys built from the binding unions", () => {
     const missing = dynamicKeys.filter((key) => !(key in zh) || !(key in en));
+    expect(missing).toEqual([]);
+  });
+
+  it("has an error.code translation for every protocol error code", () => {
+    const missing = errorCodes().filter(
+      (code) => !(`error.code.${code}` in zh) || !(`error.code.${code}` in en),
+    );
     expect(missing).toEqual([]);
   });
 

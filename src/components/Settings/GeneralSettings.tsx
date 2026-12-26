@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import { Switch } from "@neut/ui/components/switch";
 import { useEngine } from "../../state/engine";
 import { useI18n, type Locale } from "../../i18n";
@@ -86,21 +86,16 @@ export function GeneralSettings() {
             onCheckedChange={() => void toggle("notifications")}
           />
         </Row>
-        <Row
-          label={t("settings.autostartToggle")}
-          description={
-            <span class="block max-w-88 truncate font-mono" title={settings().autostart_location}>
-              {settings().autostart_location || t("settings.autostartBody")}
-            </span>
-          }
-        >
-          <Switch
-            checked={settings().autostart}
-            aria-label={t("settings.autostartToggle")}
-            disabled={saving() === "autostart"}
-            onCheckedChange={() => void toggle("autostart")}
-          />
-        </Row>
+        <Show when={!engine.mobile()}>
+          <Row label={t("settings.autostartToggle")} description={t("settings.autostartBody")}>
+            <Switch
+              checked={settings().autostart}
+              aria-label={t("settings.autostartToggle")}
+              disabled={saving() === "autostart"}
+              onCheckedChange={() => void toggle("autostart")}
+            />
+          </Row>
+        </Show>
         <Row label={t("settings.debugLoggingToggle")} description={t("settings.debugLoggingBody")}>
           <Switch
             checked={settings().debug_logging}

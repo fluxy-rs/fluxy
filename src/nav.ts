@@ -93,8 +93,22 @@ export const settingsSections: SettingsSection[] = [
   },
 ];
 
+/**
+ * `/` (fresh start) and the legacy chat/transfer aliases all render the devices
+ * page. Without this mapping the first screen had no current navigation item.
+ */
 export function isActivePath(current: string, prefix: string): boolean {
+  if (prefix === "/devices" && isDevicesAlias(current)) return true;
   return current === prefix || current.startsWith(`${prefix}/`);
+}
+
+function isDevicesAlias(current: string): boolean {
+  return (
+    current === "/" ||
+    current === "/transfers" ||
+    current === "/chat" ||
+    current.startsWith("/chat/")
+  );
 }
 
 /** Which settings screen a path belongs to, ignoring any selected sub-row. */

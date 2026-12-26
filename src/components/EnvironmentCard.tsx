@@ -1,4 +1,4 @@
-import { For, createMemo, createSignal } from "solid-js";
+import { For, createMemo, createSignal, onCleanup } from "solid-js";
 import { Button, toast } from "../ui";
 import { useI18n } from "../i18n";
 import { useEngine } from "../state/engine";
@@ -18,6 +18,8 @@ export function EnvironmentCard() {
   const engine = useEngine();
   const { t } = useI18n();
   const [copied, setCopied] = createSignal(false);
+  let copiedTimer: number | undefined;
+  onCleanup(() => window.clearTimeout(copiedTimer));
 
   const supports = (feature: string) => (CSS.supports(feature) ? "✓" : "✗");
 
@@ -63,6 +65,8 @@ export function EnvironmentCard() {
   async function copy() {
     if (await writeClipboard(report())) {
       setCopied(true);
+      window.clearTimeout(copiedTimer);
+      copiedTimer = window.setTimeout(() => setCopied(false), 2000);
       toast.success(t("help.envCopied"));
       return;
     }

@@ -49,6 +49,7 @@ export function applyPairingEvent(store: PairingStore, data: PairingEventData) {
       store.clearTimer();
       store.setPairing(null);
       store.setPairingBusy(false);
+      store.setPairingError(null);
       store.setPairingNotice({ kind: "succeeded", device_name: data.device_name });
       store.refresh();
       break;
@@ -57,6 +58,7 @@ export function applyPairingEvent(store: PairingStore, data: PairingEventData) {
       store.clearTimer();
       store.setPairing(null);
       store.setPairingBusy(false);
+      store.setPairingError(null);
       store.setPairingNotice({ kind: "failed", code: data.code, message: data.message });
       store.refresh();
       break;
@@ -65,6 +67,7 @@ export function applyPairingEvent(store: PairingStore, data: PairingEventData) {
       store.clearTimer();
       store.setPairing(null);
       store.setPairingBusy(false);
+      store.setPairingError(null);
       break;
     }
   }

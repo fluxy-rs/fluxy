@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { EngineApiError } from "../api/client";
 import {
   checkUpdate,
   installUpdate,
@@ -17,7 +18,12 @@ export type UpdatePhase =
   | "installed"
   | "error";
 
-export type UpdateFailure = { message: string; missingRelease: boolean };
+export type UpdateFailure = {
+  code?: string;
+  message: string;
+  detail?: string;
+  missingRelease: boolean;
+};
 
 function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
@@ -49,7 +55,15 @@ export function useSettingsUpdate() {
   }
 
   function fail(cause: unknown) {
-    setFailure({ message: reason(cause), missingRelease: isMissingReleaseError(cause) });
+    setFailure({
+      code: cause instanceof EngineApiError ? cause.code : undefined,
+      message: reason(cause),
+      detail:
+        cause instanceof EngineApiError && cause.originalMessage !== cause.message
+          ? cause.originalMessage
+          : undefined,
+      missingRelease: isMissingReleaseError(cause),
+    });
     setPhase("error");
   }
 

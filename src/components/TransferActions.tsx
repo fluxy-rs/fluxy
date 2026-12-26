@@ -30,7 +30,11 @@ export function TransferActions(props: {
     state() === "queued" ||
     state() === "offered" ||
     state() === "interrupted";
-  const retryable = () => state() === "failed" || state() === "cancelled";
+  // A receive row cannot restart the sender's stream by itself; only the
+  // sender has the manifest to re-offer. Showing Retry here used to enqueue a
+  // pull that timed out after 30 seconds. The sender retries, we accept.
+  const retryable = () =>
+    props.transfer.direction === "send" && (state() === "failed" || state() === "cancelled");
 
   const button = (label: string, action: TransferAction, destructive = false) => (
     <button

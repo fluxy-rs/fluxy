@@ -5,7 +5,7 @@ import { releasesPageUrl } from "../api/update";
 import { useI18n } from "../i18n";
 import { useEngine } from "../state/engine";
 import { Button, Progress, toast } from "../ui";
-import type { SettingsUpdate } from "./useSettingsUpdate";
+import type { SettingsUpdate, UpdateFailure } from "../state/settings-update";
 import { useUpdate } from "../state/update";
 import { Section } from "./Section";
 
@@ -80,6 +80,13 @@ function UpdateStatus(props: { update: SettingsUpdate; openReleasePage: () => vo
   const { t } = useI18n();
   const phase = () => props.update.phase();
 
+  function failureMessage(failure: UpdateFailure): string {
+    const key = failure.code ? `error.code.${failure.code}` : "";
+    const localized = key ? t(key) : key;
+    const summary = localized && localized !== key ? localized : failure.message;
+    return failure.detail ? `${summary}: ${failure.detail}` : summary;
+  }
+
   return (
     <>
       <Show when={phase() === "upToDate"}>
@@ -153,7 +160,7 @@ function UpdateStatus(props: { update: SettingsUpdate; openReleasePage: () => vo
             <p class="text-xs text-destructive" role="alert">
               {failure().missingRelease
                 ? t("settings.update.noRelease")
-                : t("settings.update.error", { message: failure().message })}
+                : t("settings.update.error", { message: failureMessage(failure()) })}
             </p>
             <button
               type="button"

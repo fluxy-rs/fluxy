@@ -133,6 +133,24 @@ export function redactLogLine(line: string): string {
   return start === -1 ? line : `${line.slice(0, start)}<path>`;
 }
 
+/** The RFC3339 UTC prefix tracing writes at the start of every line. */
+const LOG_TIMESTAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/;
+
+/**
+ * Show the log timestamp in the reader's local clock. The file itself stays
+ * UTC for support; a user comparing 03:03Z with their 11:03 clock cannot. A
+ * line without the standard prefix is returned untouched.
+ */
+export function localizeLogTimestamp(line: string): string {
+  const match = LOG_TIMESTAMP.exec(line);
+  if (!match) return line;
+  const date = new Date(match[1]);
+  if (Number.isNaN(date.getTime())) return line;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const local = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return `${local}${line.slice(match[0].length)}`;
+}
+
 export function redactLogs(lines: string[]): string[] {
   return lines.filter((line) => !/\b(TRACE|DEBUG)\b/.test(line)).map(redactLogLine);
 }

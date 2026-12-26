@@ -3,7 +3,8 @@ import { renderSVG } from "uqr";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
 import { pairingPayload } from "../lib/pairing";
-import { Dialog } from "../ui";
+import { Button, Dialog } from "../ui";
+import { usePairingQrCopy } from "./usePairingQrCopy";
 
 /**
  * "Show my code" - the half of pairing a desktop needs.
@@ -15,6 +16,7 @@ import { Dialog } from "../ui";
 export function PairingQrDialog(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const engine = useEngine();
   const { t } = useI18n();
+  const copyFingerprint = usePairingQrCopy();
   const [svg, setSvg] = createSignal("");
 
   const renderPayload = (payload: string) => {
@@ -26,7 +28,10 @@ export function PairingQrDialog(props: { open: boolean; onOpenChange: (open: boo
       // renderSVG is synchronous and returns a complete <svg> string. The
       // previous library mutated Object.prototype.toString on import and
       // crashed the whole bundle under strict mode.
-      setSvg(renderSVG(payload, { border: 2 }));
+      // WebKit gives an inline <svg> with only a viewBox a 0×0 layout box in
+      // the dialog flex; the QR area was a white rectangle. Give the root
+      // intrinsic dimensions and let the stylesheet scale it to the panel.
+      setSvg(renderSVG(payload, { border: 2 }).replace("<svg ", '<svg width="320" height="320" '));
     } catch {
       setSvg("");
     }
@@ -79,6 +84,23 @@ export function PairingQrDialog(props: { open: boolean; onOpenChange: (open: boo
         <p class="mt-3 text-center font-mono text-xs text-muted-foreground">
           {status()?.device_name} · {address()}
         </p>
+        <Show when={status()?.identity_fingerprint}>
+          {(fingerprint) => (
+            <div class="rounded-lg border border-border bg-muted/30 p-3">
+              <p class="text-label font-medium">{t("pairing.fingerprintLabel")}</p>
+              <p class="mt-1 text-label text-muted-foreground">{t("pairing.fingerprintBody")}</p>
+              <code class="mt-2 block break-all font-mono text-meta">{fingerprint()}</code>
+              <Button
+                class="mt-2"
+                size="sm"
+                variant="outline"
+                onClick={() => void copyFingerprint(fingerprint())}
+              >
+                {t("pairing.copyFingerprint")}
+              </Button>
+            </div>
+          )}
+        </Show>
       </Show>
     </Dialog>
   );
