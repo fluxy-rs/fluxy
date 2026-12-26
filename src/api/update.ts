@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { commands, type IpcError } from "../bindings";
+import { EngineApiError } from "./client";
 
 /** One update the backend found, as returned by `check_update`. */
 export type UpdateInfo = {
@@ -59,13 +60,13 @@ export function releasesPageUrl(timeZone: string | null = currentTimeZone()): st
 }
 
 /**
- * Unwrap a fallible command. The backend message is kept as the thrown message
- * because that is what the section shows and what `isMissingReleaseError`
- * inspects.
+ * Unwrap a fallible command through the same EngineApiError as the main bridge,
+ * so update failures also get the code-based localized message. The original
+ * backend text remains available for `isMissingReleaseError`.
  */
 function unwrap<T>(result: { status: "ok"; data: T } | { status: "error"; error: IpcError }): T {
   if (result.status === "error") {
-    throw new Error(result.error.message);
+    throw new EngineApiError(result.error);
   }
   return result.data;
 }
@@ -126,5 +127,6 @@ function errorMessage(error: unknown): string {
  * failure worth alarming a user about, so callers can soften the message.
  */
 export function isMissingReleaseError(error: unknown): boolean {
+  if (error instanceof EngineApiError) return MISSING_RELEASE.test(error.originalMessage);
   return MISSING_RELEASE.test(errorMessage(error));
 }

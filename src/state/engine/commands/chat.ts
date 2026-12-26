@@ -1,4 +1,5 @@
 import {
+  deleteChatMessage as deleteChatCommand,
   openChat as openChatCommand,
   retryChatMessage as retryChatCommand,
   sendChatMessage as sendChatCommand,
@@ -10,6 +11,7 @@ export interface ChatCommands {
   openChat: (deviceId: string) => Promise<void>;
   sendChat: (deviceId: string, text: string) => Promise<ChatMessageView>;
   retryChat: (deviceId: string, messageId: string) => Promise<ChatMessageView>;
+  deleteChat: (messageId: string) => Promise<boolean>;
 }
 
 export function createChatCommands(store: ChatStore): ChatCommands {
@@ -24,6 +26,9 @@ export function createChatCommands(store: ChatStore): ChatCommands {
       const message = await retryChatCommand(deviceId, messageId);
       upsertMessage(store, message);
       return message;
+    },
+    async deleteChat(messageId) {
+      return deleteChatCommand(messageId);
     },
   };
 }

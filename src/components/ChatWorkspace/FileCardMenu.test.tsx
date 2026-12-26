@@ -39,6 +39,15 @@ async function openFileMenu() {
 }
 
 describe("FileCardMenu", () => {
+  it("is reachable with the keyboard and opens the file menu", async () => {
+    renderConversation();
+    const trigger = screen.getByLabelText("文件操作");
+    expect(trigger.tabIndex).toBe(0);
+    expect(trigger.className).not.toContain("contents");
+    fireEvent.keyDown(trigger, { key: "ContextMenu" });
+    expect(await screen.findByRole("menuitem", { name: "在目录中显示" })).toBeInTheDocument();
+  });
+
   it("reveals the file when its menu item is clicked", async () => {
     const engine = renderConversation();
     await openFileMenu();

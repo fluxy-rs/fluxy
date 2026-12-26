@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../bindings";
+import { EngineApiError } from "./client";
 import {
   checkUpdate,
   needsLegacyStylesheet,
@@ -71,6 +72,16 @@ describe("update source", () => {
       isMissingReleaseError(new Error("Could not fetch a valid release JSON from the API")),
     ).toBe(true);
     expect(isMissingReleaseError("Request failed: not valid release JSON")).toBe(true);
+    expect(
+      isMissingReleaseError(
+        new EngineApiError({
+          code: "internal",
+          code_number: 9001,
+          message: "Could not fetch a valid release JSON from the API",
+          retryable: false,
+        }),
+      ),
+    ).toBe(true);
     expect(isMissingReleaseError(new Error("network unreachable"))).toBe(false);
     expect(isMissingReleaseError(undefined)).toBe(false);
   });
@@ -110,7 +121,10 @@ describe("update commands", () => {
       error: { code: "internal", message: "download failed", retryable: false },
     });
 
-    await expect(installUpdate(() => {})).rejects.toThrow("download failed");
+    await expect(installUpdate(() => {})).rejects.toMatchObject({
+      code: "internal",
+      originalMessage: "download failed",
+    });
     expect(unlisten).toHaveBeenCalledTimes(1);
   });
 

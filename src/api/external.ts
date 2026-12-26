@@ -1,4 +1,5 @@
 import { commands } from "../bindings";
+import { EngineApiError } from "./client";
 
 /**
  * Send a link to the system browser.
@@ -14,6 +15,6 @@ import { commands } from "../bindings";
 export async function openExternal(url: string): Promise<void> {
   const result = await commands.openExternal(url);
   if (result.status === "error") {
-    throw new Error(result.error.message);
+    throw new EngineApiError(result.error);
   }
 }

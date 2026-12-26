@@ -22,8 +22,7 @@ export function IncomingShareBridge() {
   const [files, setFiles] = createSignal<RegisteredFileView[] | null>(null);
   const [busy, setBusy] = createSignal(false);
 
-  async function sendTo(deviceId: string) {
-    const shared = files();
+  async function sendTo(deviceId: string, shared = files()) {
     if (!shared || busy()) return;
     setBusy(true);
     try {
@@ -52,12 +51,13 @@ export function IncomingShareBridge() {
       // was looking at.
       if (device) {
         setFiles(shared);
-        void sendTo(device);
+        // Solid 2 batches signal writes: files() is still the old value here,
+        // so pass the just-arrived share explicitly instead of reading it.
+        void sendTo(device, shared);
         return;
       }
       setFiles(shared);
     },
-    onNearby: () => {},
   });
 
   return (

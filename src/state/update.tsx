@@ -2,7 +2,7 @@ import { createContext, useContext, onSettled, type ParentProps } from "solid-js
 import { useI18n } from "../i18n";
 import { useEngine } from "./engine";
 import { toast } from "../ui";
-import { useSettingsUpdate, type SettingsUpdate } from "../components/useSettingsUpdate";
+import { useSettingsUpdate, type SettingsUpdate } from "./settings-update";
 
 // Optional context: tests render the button on its own, so the default is
 // `null` (Solid 2 throws on a missing provider otherwise) and useUpdate falls
