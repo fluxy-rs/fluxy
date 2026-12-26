@@ -292,6 +292,51 @@ pub enum TransferState {
     Cancelled,
 }
 
+impl TransferState {
+    /// The one transition table for the interface-level transfer lifecycle.
+    /// The durable checkpoint has its own smaller state machine in fluxy-core;
+    /// this is the state the UI and the runtime record actually display.
+    pub fn can_transition(self, next: Self) -> bool {
+        use TransferState::*;
+        if self == next {
+            return true;
+        }
+        if self == Completed {
+            return false;
+        }
+        match (self, next) {
+            // Paused after the last block is a legitimate completion: all bytes are
+            // there and the root hash was already checked.
+            (_, Completed) => matches!(self, Preparing | Transferring | Paused),
+            (Offered, _) => matches!(next, Queued | Cancelled | Failed | Interrupted),
+            (Queued, _) => matches!(next, Preparing | Cancelled | Failed | Interrupted),
+            (Preparing, _) => matches!(
+                next,
+                Offered
+                    | Queued
+                    | Transferring
+                    | Paused
+                    | Completed
+                    | Failed
+                    | Interrupted
+                    | Cancelled
+            ),
+            (Transferring, _) => {
+                matches!(next, Paused | Failed | Interrupted | Cancelled | Completed)
+            }
+            (Paused, _) => matches!(next, Transferring | Failed | Interrupted | Cancelled),
+            (Interrupted, _) => matches!(next, Queued | Transferring | Failed | Cancelled),
+            (Failed, _) => matches!(next, Queued | Cancelled),
+            (Cancelled, _) => matches!(next, Queued | Offered),
+            _ => false,
+        }
+    }
+
+    pub const fn is_terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Cancelled)
+    }
+}
+
 /// One user action from the transfer center. Retry is a new attempt that
 /// reuses the same transfer id so a receiver can resume from its checkpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -776,4 +821,47 @@ pub struct AppSnapshot {
     pub network: NetworkStatusView,
     pub chat: ChatSnapshot,
     pub clipboard: ClipboardSnapshot,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completed_is_absorbing_and_cancelled_only_leaves_for_a_retry() {
+        let all = [
+            TransferState::Offered,
+            TransferState::Queued,
+            TransferState::Interrupted,
+            TransferState::Preparing,
+            TransferState::Transferring,
+            TransferState::Paused,
+            TransferState::Completed,
+            TransferState::Failed,
+            TransferState::Cancelled,
+        ];
+        for next in all {
+            assert_eq!(
+                TransferState::Completed.can_transition(next),
+                next == TransferState::Completed
+            );
+            assert_eq!(
+                TransferState::Cancelled.can_transition(next),
+                matches!(
+                    next,
+                    TransferState::Cancelled | TransferState::Queued | TransferState::Offered
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_retry_can_leave_cancelled_and_failed_but_never_completed() {
+        assert!(TransferState::Cancelled.can_transition(TransferState::Queued));
+        assert!(TransferState::Cancelled.can_transition(TransferState::Offered));
+        assert!(TransferState::Failed.can_transition(TransferState::Queued));
+        assert!(TransferState::Paused.can_transition(TransferState::Completed));
+        assert!(!TransferState::Completed.can_transition(TransferState::Queued));
+        assert!(!TransferState::Transferring.can_transition(TransferState::Offered));
+    }
 }

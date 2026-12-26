@@ -4,7 +4,52 @@
 
 use super::*;
 
+/// Restore the sender's declared modification time after the file exists at its
+/// final name. Failing to set it is a warning, never a failed completed transfer.
+fn restore_file_mtime(path: &std::path::Path, mtime_ms: i64) -> std::io::Result<()> {
+    if mtime_ms < 0 {
+        return Ok(());
+    }
+    let Some(time) = UNIX_EPOCH.checked_add(Duration::from_millis(mtime_ms as u64)) else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "mtime is outside the range of SystemTime",
+        ));
+    };
+    let file = std::fs::OpenOptions::new().write(true).open(path)?;
+    file.set_times(std::fs::FileTimes::new().set_modified(time))?;
+    Ok(())
+}
+
 impl TransferRuntime {
+    /// Keep the per-batch root/mtime map bounded. A batch still referenced by
+    /// any record (group or placement tag) is retained; only old unreferenced
+    /// roots are evicted.
+    pub(super) fn prune_batch_roots(&self) {
+        if lock(&self.batches).len() <= MAX_BATCH_ROOTS {
+            return;
+        }
+        let referenced: std::collections::HashSet<Uuid> = lock(&self.records)
+            .values()
+            .flat_map(|record| {
+                record
+                    .group
+                    .into_iter()
+                    .chain(record.batch.as_ref().map(|tag| tag.batch_id))
+            })
+            .collect();
+        let mut batches = lock(&self.batches);
+        while batches.len() > MAX_BATCH_ROOTS {
+            let oldest = batches
+                .keys()
+                .filter(|id| !referenced.contains(id))
+                .min()
+                .copied();
+            let Some(oldest) = oldest else { break };
+            batches.remove(&oldest);
+        }
+    }
+
     /// Accept or reject an incoming offer.
     pub fn respond(
         self: &Arc<Self>,
@@ -51,7 +96,9 @@ impl TransferRuntime {
 
     /// Decline one offer and tell the sender, without a prompt.
     fn reject(self: &Arc<Self>, record: Arc<TransferRecord>, code: &str, message: &str) {
-        record.set_state(TransferState::Cancelled);
+        if !record.set_state(TransferState::Cancelled) {
+            return;
+        }
         if let Some(session) = lock(&record.session).clone() {
             let transfer_id = record.transfer_id;
             let code = code.to_string();
@@ -91,7 +138,9 @@ impl TransferRuntime {
         // so every file of it is accepted here; the pull itself waits for a
         // free slot, which is what keeps the transfers at the configured
         // concurrency instead of starting one per file.
-        record.set_state(TransferState::Queued);
+        if !record.set_state(TransferState::Queued) {
+            return;
+        }
         self.emit_transfer(TransferEvent::Queued {
             transfer_id: record.transfer_id.to_string(),
             direction: TransferDirection::Receive,
@@ -180,7 +229,7 @@ impl TransferRuntime {
                         &record,
                         TransferFailure {
                             code: code.clone(),
-                            code_number: 3001,
+                            code_number: code_number_for(&code),
                             message: message.clone(),
                             retryable: true,
                         },
@@ -194,10 +243,19 @@ impl TransferRuntime {
                 bytes_total,
             } => self.on_progress(transfer_id, bytes_done, bytes_total),
             SessionEvent::TransferComplete { transfer_id } => {
-                if let Some(record) = self.get(transfer_id)
-                    && record.state() == TransferState::Transferring
-                {
-                    self.complete(&record);
+                if let Some(record) = self.get(transfer_id) {
+                    // For a sender this is the receiver finalize verdict; it may
+                    // arrive after a pause, so use the transition table rather
+                    // than the old state==Transferring check. A receiver still
+                    // ignores the sender's frame (its state is Preparing).
+                    let sender_verdict = record.direction == TransferDirection::Send
+                        && matches!(
+                            record.state(),
+                            TransferState::Transferring | TransferState::Paused
+                        );
+                    if sender_verdict {
+                        self.complete(&record);
+                    }
                 }
             }
             SessionEvent::TransferError {
@@ -210,12 +268,20 @@ impl TransferRuntime {
                     self.fail_with(
                         &record,
                         TransferFailure {
+                            code_number: code_number_for(&code),
                             code,
-                            code_number: 3001,
                             message,
                             retryable,
                         },
                     );
+                    if record.state() == TransferState::Failed {
+                        // Wake a sender sitting in claim()/wait_for_decision():
+                        // fail_with only painted the state and left its await
+                        // untouched, so the row could stay Failed and the task
+                        // run forever.
+                        record.control().cancel();
+                        self.resolve(transfer_id, PeerDecision::Reject);
+                    }
                 }
             }
             SessionEvent::TransferPause { transfer_id } => {
@@ -224,19 +290,24 @@ impl TransferRuntime {
                     // take it out of the queue with nothing left to resume it.
                     if record.state() == TransferState::Queued {
                         tracing::info!(%transfer_id, "ignoring a pause for a transfer that has not started");
-                    } else {
+                    } else if record.state() != TransferState::Paused
+                        && record.state().can_transition(TransferState::Paused)
+                    {
                         record.control().pause();
-                        record.set_state(TransferState::Paused);
-                        self.emit_transfer(TransferEvent::Paused {
-                            transfer_id: transfer_id.to_string(),
-                        });
+                        if record.set_state(TransferState::Paused) {
+                            self.emit_transfer(TransferEvent::Paused {
+                                transfer_id: transfer_id.to_string(),
+                            });
+                        }
                     }
                 }
             }
             SessionEvent::TransferCancel { transfer_id } => {
-                if let Some(record) = self.get(transfer_id) {
+                if let Some(record) = self.get(transfer_id)
+                    && record.state() != TransferState::Cancelled
+                    && record.set_state(TransferState::Cancelled)
+                {
                     record.control().cancel();
-                    record.set_state(TransferState::Cancelled);
                     self.emit_transfer(TransferEvent::Cancelled {
                         transfer_id: transfer_id.to_string(),
                     });
@@ -248,9 +319,10 @@ impl TransferRuntime {
                 if let Some(record) = self.get(transfer_id) {
                     if record.state() == TransferState::Queued {
                         tracing::info!(%transfer_id, "ignoring a resume for a transfer that has not started");
-                    } else {
-                        record.control().resume();
-                        record.set_state(TransferState::Transferring);
+                    } else if record.state() == TransferState::Paused
+                        && record.control().resume()
+                        && record.set_state(TransferState::Transferring)
+                    {
                         self.emit_transfer(TransferEvent::Resumed {
                             transfer_id: transfer_id.to_string(),
                         });
@@ -354,11 +426,40 @@ impl TransferRuntime {
                             }
                         }
                     }
-                    batches.insert(batch_id, BatchRoot { root: root.clone() });
+                    let mtimes = declared
+                        .as_ref()
+                        .map(|plan| {
+                            plan.entries
+                                .iter()
+                                .filter(|entry| !entry.is_dir)
+                                .map(|entry| (entry.relative_path.clone(), entry.mtime_ms))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    batches.insert(
+                        batch_id,
+                        BatchRoot {
+                            root: root.clone(),
+                            mtimes,
+                        },
+                    );
                     root
                 }
             }
         };
+        // Folder send tasks run concurrently, so the entry-list offer can land
+        // after an earlier file offer created the batch root. Retain the mtimes
+        // the late list declared for the files that are still to arrive.
+        if let Some(plan) = &declared
+            && let Some(existing) = lock(&self.batches).get_mut(&batch_id)
+        {
+            existing.mtimes = plan
+                .entries
+                .iter()
+                .filter(|entry| !entry.is_dir)
+                .map(|entry| (entry.relative_path.clone(), entry.mtime_ms))
+                .collect();
+        }
 
         let (parent, name) = match relative_path.rsplit_once('/') {
             Some((parent, name)) => (parent, name),
@@ -450,8 +551,15 @@ impl TransferRuntime {
         };
         let (batch_tag, sink_dir, file_name) = match placement {
             Some((tag, dir, name)) => (Some(tag), Some(dir), name),
-            None => (None, None, file_name),
+            // Freeze the destination now. received_path() must not start
+            // looking in a later receive-dir after the setting changes.
+            None => (None, Some(self.receive_root()), file_name),
         };
+        let mtime_ms = batch_tag.as_ref().and_then(|tag| {
+            lock(&self.batches)
+                .get(&tag.batch_id)
+                .and_then(|root| root.mtimes.get(&tag.relative_path).copied())
+        });
         // The gesture this offer belongs to. A folder and a plain multi-file
         // selection alike name it; only a folder also has a placement tag.
         let group = batch.batch_id;
@@ -492,7 +600,7 @@ impl TransferRuntime {
         // without a prompt, and without a transfer stream. Otherwise the pull
         // discovers the duplicate only after the user answered, and the sender
         // is already waiting for a stream a duplicate never opens.
-        if lock(&self.received_hashes).contains(&manifest.root_hash) {
+        if self.has_received_content(&manifest.root_hash) {
             tracing::info!(file = %file_name, "content already present; answering the offer as a duplicate");
             let message = TransferMessage::Duplicate { transfer_id };
             async_runtime::spawn(async move {
@@ -510,8 +618,17 @@ impl TransferRuntime {
             sink_dir,
         };
         if let Some(existing) = self.get(transfer_id) {
+            *lock(&existing.mtime_ms) = mtime_ms;
             *lock(&existing.session) = Some(session);
             *lock(&existing.offer) = Some(offer);
+            // This is a new attempt on the same id. Clear whatever ended the
+            // previous attempt: a stale Cancel/Pause control would otherwise
+            // abort the retry immediately, and the old failure message would
+            // still be shown on the Queued row.
+            *lock(&existing.control) = TransferControl::new();
+            *lock(&existing.failure) = None;
+            *lock(&existing.decision) = None;
+            existing.deduplicated.store(false, Ordering::SeqCst);
             if matches!(
                 existing.state(),
                 TransferState::Failed | TransferState::Preparing | TransferState::Interrupted
@@ -523,8 +640,22 @@ impl TransferRuntime {
                 // retry affordance in the UI - routing it through emit_offer
                 // left the offer waiting for a button that does not exist.
                 self.accept(existing);
-            } else {
+            } else if matches!(
+                existing.state(),
+                TransferState::Cancelled | TransferState::Offered
+            ) && existing.set_state(TransferState::Offered)
+            {
+                // The receiver declined the previous attempt (or merely still
+                // has a stale offer). Ask again, and re-arm the expiry that the
+                // first offer had: otherwise this second prompt hangs forever.
                 self.emit_offer(&existing);
+                self.arm_offer_expiry(&existing);
+            } else {
+                tracing::warn!(
+                    state = ?existing.state(),
+                    %transfer_id,
+                    "new offer for a transfer in a state that cannot be retried"
+                );
             }
             return;
         }
@@ -559,12 +690,16 @@ impl TransferRuntime {
             device_name.to_string(),
             TransferDirection::Receive,
             file_name,
-            file_size.max(total_bytes),
+            // One record is one file. total_bytes is a whole-batch value (and
+            // only on the first offer), so using max() inflated that row and
+            // made the incoming dialog sum the batch size twice.
+            file_size,
             total_files.max(1),
         );
         if let Some(group) = group {
             record = record.with_group(group);
         }
+        *lock(&record.mtime_ms) = mtime_ms;
         if let Some(tag) = batch_tag {
             record = record.with_batch(tag);
         }
@@ -573,6 +708,7 @@ impl TransferRuntime {
         *lock(&record.offer) = Some(offer);
         record.set_state(TransferState::Offered);
         self.insert(record.clone());
+        self.prune_batch_roots();
         // A file of a gesture the user already answered follows that answer.
         // Without this a batch whose offers arrive in two waves - one file
         // slower to hash, a reordered frame - raised a second prompt after the
@@ -604,11 +740,18 @@ impl TransferRuntime {
 
         // A sender that gives up never tells us, so an unanswered offer must
         // release its slot on its own.
+        self.arm_offer_expiry(&record);
+    }
+
+    fn arm_offer_expiry(self: &Arc<Self>, record: &Arc<TransferRecord>) {
+        let attempt = record.offer_expiry_attempt.fetch_add(1, Ordering::SeqCst) + 1;
         let runtime = self.clone();
         let pending = record.clone();
         async_runtime::spawn(async move {
             tokio::time::sleep(OFFER_TIMEOUT).await;
-            runtime.expire_offer(&pending);
+            if pending.offer_expiry_attempt.load(Ordering::SeqCst) == attempt {
+                runtime.expire_offer(&pending);
+            }
         });
     }
 
@@ -662,15 +805,40 @@ impl TransferRuntime {
         }
     }
 
+    #[tracing::instrument(skip_all, fields(transfer_id = %record.transfer_id, file = %record.file_name))]
     pub(super) async fn run_receiver(self: Arc<Self>, record: Arc<TransferRecord>) {
         self.enter_transfer();
         let outcome = self.receive_inner(&record).await;
         self.leave_transfer();
+        // Every receiver error now reaches the sender, including failures from
+        // prepare_sink/finalize before or after receive_file_resumable. Only
+        // the receive_file_resumable error path used to send this frame; the
+        // sender then sat in claim() or announced Completed with no file.
+        if let Err(error) = &outcome
+            && !matches!(error, TransferError::Remote { .. })
+        {
+            self.report_receiver_error(&record, error).await;
+        }
         match outcome {
             Ok(()) => self.complete(&record),
             Err(TransferError::Canceled) => self.cancelled(&record),
             Err(error) => self.fail(&record, error),
         }
+    }
+
+    async fn report_receiver_error(&self, record: &Arc<TransferRecord>, error: &TransferError) {
+        let Some(session) = lock(&record.session).clone() else {
+            return;
+        };
+        let _ = session
+            .sender
+            .send_transfer(TransferMessage::Error {
+                transfer_id: record.transfer_id,
+                code: code_name(error.code()).into(),
+                message: error.to_string(),
+                retryable: error.is_retryable(),
+            })
+            .await;
     }
 
     async fn receive_inner(
@@ -689,7 +857,7 @@ impl TransferRuntime {
         // sink. The index is memory-only, so a file deleted outside the app
         // between two sends simply transfers as usual.
         if let Ok(hash) = <[u8; 32]>::try_from(manifest.root_hash.as_slice())
-            && lock(&self.received_hashes).contains(&hash)
+            && self.has_received_content(&hash)
         {
             record.deduplicated.store(true, Ordering::SeqCst);
             tracing::info!(file = %record.file_name, "content already present; telling the sender");
@@ -724,19 +892,27 @@ impl TransferRuntime {
         // mints a new transfer id, so the plan is found by content. Keep the id
         // that actually owns the directory - the completion cleanup has to
         // remove that one, not the id this attempt happens to use.
+        // The protocol says an unadvertised feature is disabled, not assumed.
+        // Without "resume" this is a plain one-shot receive: ignore any old
+        // checkpoint and do not create another one.
+        let resume_enabled = supports_feature(session.capabilities.as_ref(), "resume");
         let mut checkpoint_id = record.transfer_id;
-        let plan = match self
-            .checkpoints
-            .resume_plan(record.transfer_id, &manifest)?
-        {
-            Some(plan) => Some(plan),
-            None => self
+        let plan = if resume_enabled {
+            match self
                 .checkpoints
-                .resume_plan_for(&offer.file_name, &manifest)?
-                .map(|(id, plan)| {
-                    checkpoint_id = id;
-                    plan
-                }),
+                .resume_plan(record.transfer_id, &manifest)?
+            {
+                Some(plan) => Some(plan),
+                None => self
+                    .checkpoints
+                    .resume_plan_for(&offer.file_name, &manifest)?
+                    .map(|(id, plan)| {
+                        checkpoint_id = id;
+                        plan
+                    }),
+            }
+        } else {
+            None
         };
         // A batch file lands under its root; a single file lands in the current
         // receive directory, which can change between transfers.
@@ -756,14 +932,14 @@ impl TransferRuntime {
             plan = plan.is_some(),
             "receiver: preparing the sink"
         );
-        let mut sink = prepare_sink(
+        let (mut sink, restarted) = prepare_sink_for_attempt(
             manager,
             record.transfer_id,
             &offer.file_name,
             &manifest,
             plan.as_ref(),
         )?;
-        tracing::debug!(transfer_id = %record.transfer_id, "receiver: sink ready");
+        tracing::debug!(transfer_id = %record.transfer_id, restarted, "receiver: sink ready");
         let identity = self
             .identity()
             .map_err(|error| TransferError::Control(error.message))?;
@@ -775,63 +951,79 @@ impl TransferRuntime {
         // Hand the plan to the resume object, not just to the sink. Without this
         // the stored bitmap reaches the file but never the checkpoint, so the
         // transfer still starts from zero.
-        let resume = match plan {
-            Some(plan) => {
-                CheckpointResume::from_plan(&self.checkpoints, offer.file_name.clone(), Some(plan))
+        let resume = if restarted {
+            // The .part was gone but the old bitmap was not. Reusing it would
+            // skip every block it marked and fail the root hash at the end.
+            // Drop the stale checkpoint and start this attempt from zero.
+            let _ = self.checkpoints.remove(checkpoint_id);
+            checkpoint_id = record.transfer_id;
+            CheckpointResume::new(&self.checkpoints, offer.file_name.clone())
+        } else {
+            match plan {
+                Some(plan) => CheckpointResume::from_plan(
+                    &self.checkpoints,
+                    offer.file_name.clone(),
+                    Some(plan),
+                ),
+                None => CheckpointResume::new(&self.checkpoints, offer.file_name.clone()),
             }
-            None => CheckpointResume::new(&self.checkpoints, offer.file_name.clone()),
         }
         .for_device(record.device_id);
         let progress = |done: u64, total: u64| self.on_progress(record.transfer_id, done, total);
         let control = record.control();
         let options = TransferOptions {
-            resume: Some(&resume),
+            resume: resume_enabled.then_some(&resume),
             control: Some(&control),
             keep_checkpoint_on_cancel: false,
             progress: Some(&progress),
         };
-        let result = receive_file_resumable(
+        let transfer_config = effective_transfer_config(self.config, session.capabilities.as_ref());
+        receive_file_resumable(
             &session.connection,
             &identity,
             session.session_id,
             record.transfer_id,
             manifest,
             sink.as_mut(),
-            self.config,
+            transfer_config,
             options,
         )
-        .await;
-        match result {
-            Ok(_) => {
-                sink.finalize()?;
-                // Only now is there nothing left to resume. Removing it before
-                // the rename would leave a retry with no plan and a partial
-                // file that create_new refuses to reopen.
-                let _ = self.checkpoints.remove(record.transfer_id);
-                if checkpoint_id != record.transfer_id {
-                    let _ = self.checkpoints.remove(checkpoint_id);
-                }
-                let _ = session
-                    .sender
-                    .send_transfer(TransferMessage::Complete {
-                        transfer_id: record.transfer_id,
-                    })
-                    .await;
-                Ok(())
-            }
-            Err(error) => {
-                let code = code_name(error.code());
-                let _ = session
-                    .sender
-                    .send_transfer(TransferMessage::Error {
-                        transfer_id: record.transfer_id,
-                        code: code.into(),
-                        message: error.to_string(),
-                        retryable: error.is_retryable(),
-                    })
-                    .await;
-                Err(error)
-            }
+        .await?;
+        let final_path = sink.finalize()?;
+        // A record created before its folder's entry-list offer has no mtime
+        // of its own yet; read the (possibly late) declaration from the root.
+        let mtime_ms = (*lock(&record.mtime_ms)).or_else(|| {
+            let tag = record.batch.as_ref()?;
+            let batches = lock(&self.batches);
+            batches
+                .get(&tag.batch_id)?
+                .mtimes
+                .get(&tag.relative_path)
+                .copied()
+        });
+        if let Some(mtime_ms) = mtime_ms
+            && let Err(error) = restore_file_mtime(&final_path.0, mtime_ms)
+        {
+            tracing::warn!(%error, path = %final_path.0.display(), "could not restore the file modification time");
         }
+        *lock(&record.final_path) = Some(final_path.0);
+        // Only now is there nothing left to resume. Removing it before
+        // the rename would leave a retry with no plan and a partial
+        // file that create_new refuses to reopen.
+        let _ = self.checkpoints.remove(record.transfer_id);
+        if checkpoint_id != record.transfer_id {
+            let _ = self.checkpoints.remove(checkpoint_id);
+        }
+        let _ = session
+            .sender
+            .send_transfer(TransferMessage::Complete {
+                transfer_id: record.transfer_id,
+            })
+            .await;
+        Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "receiver_tests.rs"]
+mod tests;

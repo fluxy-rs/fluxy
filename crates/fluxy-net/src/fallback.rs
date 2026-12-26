@@ -21,6 +21,7 @@ use fluxy_proto::PROTOCOL_VERSION;
 
 use crate::DISCOVERY_PORT;
 use crate::discovery::{PeerAdvertisement, PeerRecord, sanitize_text};
+use crate::interface::{InterfaceBinding, bind_socket_to_interface};
 
 pub const FALLBACK_MAGIC: &[u8] = b"FLXYUDP1";
 /// Bumped when the packet carries hardware hints. A v2 packet still parses as
@@ -309,6 +310,10 @@ pub struct FallbackConfig {
     /// UDP port to bind. Zero asks the OS for an ephemeral test port.
     pub bind_port: u16,
     pub interface: Option<String>,
+    /// The exact socket binding behind `interface`, when known. Used to pin the
+    /// fallback UDP socket to the selected adapter (manual Wi-Fi must not go out
+    /// through the default-route Ethernet).
+    pub binding: Option<InterfaceBinding>,
     pub allow_loopback: bool,
     pub peer_ttl: Duration,
     pub probe_interval: Duration,
@@ -325,6 +330,7 @@ impl Default for FallbackConfig {
         Self {
             bind_port: DISCOVERY_PORT,
             interface: None,
+            binding: None,
             allow_loopback: false,
             peer_ttl: FALLBACK_PEER_TTL,
             probe_interval: FALLBACK_PROBE_INTERVAL,
@@ -369,6 +375,8 @@ pub struct FallbackDiscovery {
     broadcast_targets: Vec<SocketAddr>,
     unicast_targets: Vec<SocketAddr>,
     next_probe: Instant,
+    /// Persistent across recv events; see MdnsDiscovery::next_prune.
+    next_prune: Instant,
     table: HashMap<Uuid, TableEntry>,
     pending: HashMap<[u8; 16], Instant>,
     responses: HashMap<IpAddr, Instant>,
@@ -395,9 +403,28 @@ impl FallbackDiscovery {
         }
         let bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), config.bind_port);
         let mut attempts = 0;
-        let socket = loop {
-            match UdpSocket::bind(bind).await {
-                Ok(socket) => break socket,
+        let std_socket = loop {
+            let candidate = socket2::Socket::new(
+                socket2::Domain::IPV4,
+                socket2::Type::DGRAM,
+                Some(socket2::Protocol::UDP),
+            )?;
+            if let Some(binding) = config.binding.as_ref() {
+                match bind_socket_to_interface(&candidate, binding) {
+                    Ok(true) => {
+                        tracing::debug!(interface = %binding.name, "fallback UDP socket pinned")
+                    }
+                    Ok(false) => {
+                        tracing::warn!(interface = %binding.name, "fallback UDP socket cannot be pinned on this platform");
+                    }
+                    Err(error) => {
+                        tracing::warn!(interface = %binding.name, %error, "could not pin the fallback UDP socket");
+                    }
+                }
+            }
+            candidate.set_nonblocking(true)?;
+            match candidate.bind(&bind.into()) {
+                Ok(()) => break candidate,
                 Err(error) if error.kind() == std::io::ErrorKind::AddrInUse && attempts < 10 => {
                     attempts += 1;
                     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -405,6 +432,7 @@ impl FallbackDiscovery {
                 Err(error) => return Err(error.into()),
             }
         };
+        let socket = UdpSocket::from_std(std_socket.into())?;
         socket.set_broadcast(true)?;
         let local = socket.local_addr()?;
 
@@ -451,6 +479,7 @@ impl FallbackDiscovery {
             broadcast_targets,
             unicast_targets,
             next_probe: Instant::now(),
+            next_prune: Instant::now() + PRUNE_INTERVAL,
             table: HashMap::new(),
             pending: HashMap::new(),
             responses: HashMap::new(),
@@ -475,7 +504,8 @@ impl FallbackDiscovery {
         loop {
             let now = Instant::now();
             let until_probe = self.next_probe.saturating_duration_since(now);
-            let wait = until_probe.min(PRUNE_INTERVAL);
+            let until_prune = self.next_prune.saturating_duration_since(now);
+            let wait = until_probe.min(until_prune);
             tokio::select! {
                 received = self.receive_one() => {
                     if let Some(event) = received {
@@ -483,11 +513,15 @@ impl FallbackDiscovery {
                     }
                 }
                 _ = tokio::time::sleep(wait) => {
-                    if Instant::now() >= self.next_probe {
+                    let now = Instant::now();
+                    if now >= self.next_probe {
                         self.send_round().await;
                     }
-                    if let Some(device_id) = self.prune() {
-                        return Some(FallbackEvent::Lost(device_id));
+                    if now >= self.next_prune {
+                        self.next_prune = Instant::now() + PRUNE_INTERVAL;
+                        if let Some(device_id) = self.prune() {
+                            return Some(FallbackEvent::Lost(device_id));
+                        }
                     }
                 }
             }
@@ -520,9 +554,15 @@ impl FallbackDiscovery {
         if packet.device_id == self.own_id {
             return None;
         }
-        if packet.kind == PacketKind::Response && self.pending.remove(&packet.nonce).is_none() {
-            self.increment(|stats| stats.rejected += 1);
-            return None;
+        if packet.kind == PacketKind::Response {
+            let fresh = self
+                .pending
+                .remove(&packet.nonce)
+                .is_some_and(|sent| sent.elapsed() <= PENDING_NONCE_TTL);
+            if !fresh {
+                self.increment(|stats| stats.rejected += 1);
+                return None;
+            }
         }
         let advertisement =
             match packet.to_advertisement(source.ip(), self.allow_loopback, self.interface.clone())
@@ -599,12 +639,13 @@ impl FallbackDiscovery {
         let nonce = *Uuid::now_v7().as_bytes();
         let probe = self.own_packet(PacketKind::Probe, nonce);
         let bytes = probe.encode();
-        self.pending.insert(nonce, Instant::now());
-        if self.pending.len() > MAX_PENDING_NONCES {
-            let now = Instant::now();
-            self.pending
-                .retain(|_, sent| now.duration_since(*sent) < PENDING_NONCE_TTL);
+        let now = Instant::now();
+        self.pending
+            .retain(|_, sent| now.duration_since(*sent) < PENDING_NONCE_TTL);
+        if self.pending.len() >= MAX_PENDING_NONCES {
+            self.pending.clear();
         }
+        self.pending.insert(nonce, now);
         for target in self.unicast_targets.clone() {
             match self.socket.send_to(&bytes, target).await {
                 Ok(_) => self.increment(|stats| stats.probes_sent += 1),
@@ -728,7 +769,9 @@ fn collect_broadcast_targets(
     }
     targets.sort();
     targets.dedup();
-    if config.broadcast && !targets.is_empty() {
+    // 255.255.255.255 ignores the selected interface on Windows; when a
+    // specific interface is chosen rely on its directed subnet broadcast only.
+    if config.broadcast && config.interface.is_none() && !targets.is_empty() {
         targets.push(SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), port));
     }
     Ok(targets)

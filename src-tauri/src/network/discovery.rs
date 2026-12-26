@@ -49,7 +49,7 @@ impl NetworkRuntime {
                                     addresses = ?record.addresses,
                                     "mDNS discovered a peer"
                                 );
-                                runtime.upsert_nearby(*record, DiscoverySource::Mdns)
+                                let _ = runtime.upsert_nearby(*record, DiscoverySource::Mdns);
                             }
                             Some(DiscoveryEvent::Lost(device_id)) => {
                                 runtime.remove_nearby_from(device_id, DiscoverySource::Mdns)
@@ -173,12 +173,18 @@ impl NetworkRuntime {
                     event = discovery.next_event() => {
                         match event {
                             Some(FallbackEvent::Found(record)) => {
-                                tracing::info!(
-                                    peer = %record.name,
-                                    platform = %record.platform,
-                                    "UDP fallback discovered a peer"
-                                );
-                                runtime.upsert_nearby(*record, DiscoverySource::Gateway)
+                                let name = record.name.clone();
+                                let platform = record.platform.clone();
+                                // Every probe round hears the same peer again. Log
+                                // only actual changes: 98.5% of the release log was
+                                // this one line repeated every ~5 seconds.
+                                if runtime.upsert_nearby(*record, DiscoverySource::Gateway) {
+                                    tracing::info!(
+                                        peer = %name,
+                                        platform = %platform,
+                                        "UDP fallback discovered a peer"
+                                    );
+                                }
                             }
                             Some(FallbackEvent::Lost(device_id)) => {
                                 runtime.remove_nearby_from(device_id, DiscoverySource::Gateway)
@@ -191,7 +197,9 @@ impl NetworkRuntime {
         });
     }
 
-    fn upsert_nearby(&self, record: PeerRecord, source: DiscoverySource) {
+    /// Returns whether a Peer event was emitted (the discovery log can then be
+    /// emitted only for news instead of once per probe round).
+    fn upsert_nearby(&self, record: PeerRecord, source: DiscoverySource) -> bool {
         let now = now_ms();
         let preference = self
             .engine
@@ -212,7 +220,6 @@ impl NetworkRuntime {
             interface: record.interface,
             source,
         };
-        let mut keep_mdns = false;
         let mut existed = false;
         let mut summary = None;
         if let Ok(mut peers) = self.nearby.lock() {
@@ -230,8 +237,8 @@ impl NetworkRuntime {
                     existing.model.clone_from(&peer.model);
                     existing.os_version.clone_from(&peer.os_version);
                     summary = Some(existing.summary());
+                    existed = true;
                 }
-                keep_mdns = true;
             } else {
                 let mut peer = peer;
                 let previous = peers.get(&peer.device_id).cloned();
@@ -272,18 +279,15 @@ impl NetworkRuntime {
                 existed = previous.is_some();
                 peers.insert(peer.device_id, peer);
                 if !changed {
-                    return;
+                    return false;
                 }
             }
         }
-        if keep_mdns {
-            // mDNS is preferred when both channels see the same device. A
-            // fallback advertisement must not replace its addresses or prove
-            // liveness after the mDNS record expires.
-            return;
-        }
+        // In the keeps_mdns branch only a hardware-field backfill produces a
+        // summary (mDNS stays the address owner). It used to return above and
+        // never emit that update, which is why the phone kept saying "windows".
         let Some(summary) = summary else {
-            return;
+            return false;
         };
         self.hub.emit(AppEvent::Peer {
             data: if existed {
@@ -292,6 +296,7 @@ impl NetworkRuntime {
                 PeerEvent::Discovered { peer: summary }
             },
         });
+        true
     }
 
     fn remove_nearby_from(&self, device_id: Uuid, source: DiscoverySource) {

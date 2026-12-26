@@ -36,7 +36,7 @@ pub use session::{
     Backoff, ClipboardShareOffer, ControlSender, ControlSession, MAX_CLIPBOARD_BYTES,
     MAX_CLIPBOARD_HOP, PersistentSession, SessionConfig, SessionError, SessionEvent,
     TransferMessage, TransferOfferDraft, accept_session, client_bind_address, connect_trusted,
-    connect_trusted_with_retry,
+    connect_trusted_bound, connect_trusted_with_retry,
 };
 pub use tls::{TlsIdentity, client_config, server_config};
 pub use transfer::{
@@ -45,8 +45,8 @@ pub use transfer::{
     receive_file_resumable, send_file,
 };
 pub use transport::{
-    TransportError, accept, client_endpoint, connect, read_envelope, server_endpoint,
-    server_endpoint_bound, write_envelope,
+    TransportError, accept, client_endpoint, client_endpoint_bound, connect, read_envelope,
+    server_endpoint, server_endpoint_bound, write_envelope,
 };
 
 pub const DISCOVERY_PORT: u16 = 42420;

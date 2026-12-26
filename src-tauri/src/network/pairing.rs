@@ -19,6 +19,20 @@ pub(super) struct PendingPairing {
 }
 
 impl NetworkRuntime {
+    /// Release the busy flag only if no newer challenge owns it. A late
+    /// fail/success callback after cancel used to clear the flag for the next
+    /// pairing, allowing two pairings at once.
+    fn release_pairing_active_if_idle(&self) {
+        if self
+            .challenges
+            .lock()
+            .map(|c| c.is_empty())
+            .unwrap_or(false)
+        {
+            self.pairing_active.store(false, Ordering::SeqCst);
+        }
+    }
+
     pub fn begin_outbound(
         &self,
         peer: &NearbyPeer,
@@ -47,10 +61,13 @@ impl NetworkRuntime {
             expires_at: None,
             sender: Some(sender),
         };
-        let mut challenges = self
-            .challenges
-            .lock()
-            .map_err(|_| IpcError::internal("pairing registry unavailable"))?;
+        let mut challenges = match self.challenges.lock() {
+            Ok(challenges) => challenges,
+            Err(_) => {
+                self.pairing_active.store(false, Ordering::SeqCst);
+                return Err(IpcError::internal("pairing registry unavailable"));
+            }
+        };
         challenges.insert(challenge_id.clone(), pending);
         Ok((challenge_id, receiver))
     }
@@ -103,7 +120,7 @@ impl NetworkRuntime {
         if let Some(sender) = pending.sender.take() {
             let _ = sender.send(false);
         }
-        self.pairing_active.store(false, Ordering::SeqCst);
+        self.release_pairing_active_if_idle();
         self.hub.bump_snapshot();
         self.hub.emit(AppEvent::Pairing {
             data: PairingEvent::Cancelled {
@@ -133,9 +150,15 @@ impl NetworkRuntime {
         } else {
             IpAddr::V6(Ipv6Addr::UNSPECIFIED)
         };
-        let endpoint = client_endpoint(SocketAddr::new(local_ip, 0), &tls, peer.cert_fingerprint)
-            .await
-            .map_err(|error| ("connect_failed".into(), error.to_string()))?;
+        let binding = self.chat.outbound_binding();
+        let endpoint = client_endpoint_bound(
+            SocketAddr::new(local_ip, 0),
+            &tls,
+            peer.cert_fingerprint,
+            binding.as_ref(),
+        )
+        .await
+        .map_err(|error| ("connect_failed".into(), error.to_string()))?;
         tracing::info!(%address, "dialling a peer for pairing");
         let connection = connect(&endpoint, address).await.map_err(|error| {
             tracing::warn!(%address, %error, "pairing connection failed");
@@ -213,7 +236,7 @@ impl NetworkRuntime {
             .ok()
             .and_then(|mut challenges| challenges.remove(challenge_id));
         let Some(pending) = pending else {
-            self.pairing_active.store(false, Ordering::SeqCst);
+            self.release_pairing_active_if_idle();
             return;
         };
         let entry = session.trust_entry();
@@ -229,7 +252,7 @@ impl NetworkRuntime {
                     .insert_trust(entry.clone())
                     .map_err(|error| error.message)
             });
-        self.pairing_active.store(false, Ordering::SeqCst);
+        self.release_pairing_active_if_idle();
         match result {
             Ok(()) => {
                 self.hub.bump_snapshot();
@@ -274,7 +297,7 @@ impl NetworkRuntime {
             .lock()
             .ok()
             .and_then(|mut challenges| challenges.remove(challenge_id));
-        self.pairing_active.store(false, Ordering::SeqCst);
+        self.release_pairing_active_if_idle();
         let Some(pending) = pending else {
             return;
         };

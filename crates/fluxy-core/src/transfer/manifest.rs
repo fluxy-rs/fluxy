@@ -10,8 +10,10 @@ use crate::files::{FileError, FileSource, SourceIdentity};
 
 /// Default 4 MiB chunk size from the transfer plan.
 pub const DEFAULT_BLOCK_SIZE: u32 = 4 * 1024 * 1024;
-/// Largest accepted chunk size.
-pub const MAX_BLOCK_SIZE: u32 = 64 * 1024 * 1024;
+/// Largest accepted block size. A manifest block becomes one chunk, and the
+/// chunk header caps payload at MAX_CHUNK_BYTES, so accepting more here could
+/// only fail later at the first chunk with an unrelated error.
+pub const MAX_BLOCK_SIZE: u32 = super::MAX_CHUNK_BYTES as u32;
 /// Manifest limit: 32768 block hashes fit the 4 MiB control-frame cap.
 pub const MAX_MANIFEST_BLOCKS: usize = 32_768;
 /// Default read window for parallel hashing.
@@ -366,6 +368,7 @@ struct CacheEntry {
 /// The cache never replaces verification: a hit is only used when the stored
 /// identity, block size, block count, and manifest digest all match. A source
 /// change invalidates the entry.
+#[derive(Clone)]
 pub struct ManifestCache {
     root: PathBuf,
 }
@@ -625,6 +628,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_block_sizes() {
+        assert_eq!(MAX_BLOCK_SIZE as usize, crate::transfer::MAX_CHUNK_BYTES);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("x.bin");
         std::fs::write(&path, b"x").unwrap();

@@ -17,6 +17,7 @@ fn test_config() -> SessionConfig {
     SessionConfig {
         heartbeat_interval: Duration::from_millis(100),
         idle_timeout: Duration::from_secs(2),
+        max_control_frame: 8 * 1024 * 1024,
         max_text_bytes: 32 * 1024,
         max_clipboard_bytes: fluxy_net::MAX_CLIPBOARD_BYTES,
         seen_limit: 32,

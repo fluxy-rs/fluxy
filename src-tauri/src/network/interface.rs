@@ -207,10 +207,11 @@ pub(super) fn reconcile(
     allow_loopback: bool,
     preference: IpPreference,
 ) -> Reconcile {
-    // The Android listener is bound to the wildcard address and never moves;
-    // there is no interface table to reconcile against.
+    // Old Android builds bound the wildcard and had no interface table. Newer
+    // Android reads the real table (choose_binding uses it), so only keep the
+    // wildcard when the table is actually empty; otherwise reconcile normally.
     #[cfg(target_os = "android")]
-    {
+    if interfaces.is_empty() {
         let _ = (
             interfaces,
             default_route,
@@ -221,7 +222,6 @@ pub(super) fn reconcile(
         );
         return Reconcile::Keep;
     }
-    #[cfg(not(target_os = "android"))]
     {
         match mode {
             SelectionMode::Manual => {
