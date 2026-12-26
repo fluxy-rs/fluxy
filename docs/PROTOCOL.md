@@ -173,8 +173,8 @@ transfer opens its own bidirectional stream and names it (section 8.2).
   later clipboard/transfer control messages.
 - Each side sends `PING` every **10 seconds**. A valid inbound control frame
   refreshes the receive timestamp. If no valid frame (including `PONG`) arrives
-  for **30 seconds**, the peer is treated as half-open, the stream is closed,
-  and a disconnect is reported.
+  for **60 seconds** (six missed 10-second heartbeats), the peer is treated as half-open,
+  the stream is closed, and a disconnect is reported.
 - `CHAT_TEXT` carries UTF-8 in `text` (maximum **32 KiB**), an optional
   `copy_hint`, and a per-session `sequence` starting at 1. Chat is held in
   memory only and is never written to disk.

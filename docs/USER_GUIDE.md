@@ -167,5 +167,8 @@ standalone version.
 Fluxy has no server, no account, and no telemetry. Traffic stays on the local
 network and is encrypted with TLS 1.3 using keys exchanged during pairing.
 Interface names, addresses, and peer names are local data; the interface list never
-travels over the protocol. Logs redact message bodies and file paths, and the
-support payload is what you copy yourself - nothing is uploaded.
+travels over the protocol. Logs do not contain message or clipboard bodies, but
+startup diagnostics may include local data paths. The support payload is what you
+copy yourself: copied log text has paths replaced, but the diagnostics payload
+itself can include the local data directory and other local paths. Nothing is
+uploaded.

@@ -55,10 +55,6 @@ Fluxy 是一个本地优先、仅限局域网使用的桌面与移动传输工�
   0.2 要求两台设备都装 Fluxy，而 Android 客户端仍在 0.3.0 这条线上，所以客人用
   手机给你发文件，得先装个应用。
 
-- **它会自己更新。** 0.1.x 带了 Tauri 的 updater，有发布端点和 minisign 公钥，
-  新版本会自己装进来。0.2 目前没有 updater 插件：升级意味着重新下载安装，而且
-  安装包未签名。
-
 - **它可以用 `curl` 戳。** 0.1.x 暴露的是 `GET /connect`、`GET /files`、
   `GET /download/<path>` 和 `POST /upload`，外面包一层 JSON，一条 shell 命令就能
   试，第三方客户端一个下午就能写出来。0.2 的线缆是承载 protobuf 的加密 QUIC：

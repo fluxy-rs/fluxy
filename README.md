@@ -70,11 +70,6 @@ neither transport nor framing, so both ends must be on the same line.
   Android client is still on the 0.3.0 track, so a guest's phone cannot send
   you a file without installing an app first.
 
-- **It updates itself.** 0.1.x shipped Tauri's updater, with a release
-  endpoint and a minisign key, so a new version arrived by itself. 0.2 has no
-  updater plugin: upgrading means downloading and installing again, over
-  unsigned installers.
-
 - **It could be poked with `curl`.** The 0.1.x surface was `GET /connect`,
   `GET /files`, `GET /download/<path>` and `POST /upload`, with JSON around it,
   so a shell could exercise it and a third-party client was an afternoon's
