@@ -69,7 +69,11 @@ export function useShellEffects() {
       } else if (notice.code === "pairing_rejected" || notice.code === "sas_mismatch") {
         toast.error(t("pairing.rejectedToast"));
       } else {
-        toast.error(t("pairing.failedToast", { message: notice.message }));
+        const key = `error.code.${notice.code}`;
+        const localized = t(key);
+        toast.error(
+          localized === key ? t("pairing.failedToast", { message: notice.message }) : localized,
+        );
       }
       engine.clearPairingNotice();
     },

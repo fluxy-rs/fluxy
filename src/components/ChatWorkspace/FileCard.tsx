@@ -30,7 +30,7 @@ export function FileCard(props: {
   onLongPress: (event: PointerEvent) => void;
   onControl: (action: TransferAction) => void;
 }) {
-  const { locale } = useI18n();
+  const { t, locale } = useI18n();
   const press = createLongPress((event) => props.onLongPress(event));
   const sent = () => props.transfer.direction === "send";
 
@@ -41,7 +41,12 @@ export function FileCard(props: {
             reveal or forward while a file is still moving. */}
         <ContextMenu disabled={props.desktopMenuDisabled || props.transfer.state !== "completed"}>
           <ContextMenuTrigger
-            class="contents"
+            // "contents" has no box, so keyboard focus/Tab skipped the trigger.
+            // An inline-flex wrapper keeps the old shrink-wrapped layout and
+            // lets Shift+F10 / the context-menu key open the file actions.
+            class="inline-flex min-w-0 max-w-full flex-col"
+            aria-haspopup="menu"
+            aria-label={t("chat.fileActions")}
             // v0.1.0 runs this handler first and gives up when the event is
             // already default-prevented. The veto therefore belongs here, not
             // on the attachment inside: an inner handler runs first and would

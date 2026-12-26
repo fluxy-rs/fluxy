@@ -65,7 +65,11 @@ export function ChatComposer(props: {
         aria-label={t("chat.placeholder")}
         title={t("chat.enterHint")}
         rows={1}
-        disabled={props.sending}
+        // `disabled` moves focus out of the textarea, so pressing Enter to send
+        // dropped the cursor and the next keys went nowhere. readOnly blocks
+        // edits without taking the focus away.
+        readonly={props.sending}
+        aria-busy={props.sending ? "true" : "false"}
       />
 
       <Button

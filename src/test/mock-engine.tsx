@@ -1,5 +1,6 @@
 import type { ParentProps } from "solid-js";
 import { vi } from "vitest";
+import { summarizeTransfers } from "../lib/transfers";
 import type {
   AppSnapshot,
   ChatMessageView,
@@ -46,6 +47,7 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
     chatMessages: () => snapshot()?.chat.messages ?? [],
     clipboardShares: () => snapshot()?.clipboard.shares ?? [],
     transfers: () => snapshot()?.transfers ?? [],
+    transferSummary: () => summarizeTransfers(snapshot()?.transfers ?? []),
     shellRequest: () => null,
     clearShellRequest: vi.fn(),
     incomingOffer: () => null,
@@ -53,7 +55,6 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
     openReceivedTransfer: vi.fn(),
     setDeviceAutoAccept: vi.fn(),
     transferBusy: () => null,
-    transferError: () => null,
     dragActive: () => false,
     drop: () => null,
     refresh: vi.fn(async () => {}),
@@ -65,6 +66,7 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
     openChat: vi.fn(async () => {}),
     sendChat: vi.fn(async (): Promise<ChatMessageView> => makeMessage()),
     retryChat: vi.fn(async (): Promise<ChatMessageView> => makeMessage()),
+    deleteChat: vi.fn(async () => true),
     shareClipboard: vi.fn(async (): Promise<ClipboardShareView> => makeShare()),
     setClipboardPolicy: vi.fn(async () => {}),
     acceptClipboard: vi.fn(async (): Promise<ClipboardShareView> => makeShare()),
@@ -119,7 +121,6 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
     revealTransfer: vi.fn(async () => {}),
     deleteTransferFile: vi.fn(async () => {}),
     forwardTransfer: vi.fn(async (): Promise<TransferSummary[]> => [makeTransfer()]),
-    clearTransferError: vi.fn(),
     clearPairingNotice: vi.fn(),
   };
   return { ...base, ...options };

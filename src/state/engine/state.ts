@@ -3,6 +3,7 @@ import { createMemo, createSignal } from "solid-js";
 import type { AppEventEnvelope, AppSnapshot } from "../../bindings";
 import { cancelPairing as cancelPairingCommand, isDesktopRuntime } from "../../api/engine";
 import { pendingOffers } from "../../lib/offers";
+import { summarizeTransfers } from "../../lib/transfers";
 import type { ChatBuffer } from "../chat-buffers";
 import { createChatCommands } from "./commands/chat";
 import { createClipboardCommands } from "./commands/clipboard";
@@ -29,7 +30,6 @@ function createEngineSignals() {
   const [pairingError, setPairingError] = createSignal<EngineFailure | null>(null);
   const [shellRequest, setShellRequest] = createSignal<ShellRequest | null>(null);
   const [transferBusy, setTransferBusy] = createSignal<string | null>(null);
-  const [transferError, setTransferError] = createSignal<EngineFailure | null>(null);
   const [dragActive, setDragActive] = createSignal(false);
   const [drop, setDrop] = createSignal<TransferDrop | null>(null);
   return {
@@ -55,8 +55,6 @@ function createEngineSignals() {
     setShellRequest,
     transferBusy,
     setTransferBusy,
-    transferError,
-    setTransferError,
     dragActive,
     setDragActive,
     drop,
@@ -78,6 +76,7 @@ function createEngineMemos(snapshot: Signals["snapshot"]) {
     chatMessages: createMemo(() => snapshot()?.chat.messages ?? []),
     clipboardShares: createMemo(() => snapshot()?.clipboard.shares ?? []),
     transfers,
+    transferSummary: createMemo(() => summarizeTransfers(transfers())),
     incomingOffers,
     incomingOffer: createMemo(() => incomingOffers()[0] ?? null),
   };
@@ -136,7 +135,6 @@ function createEngineCommands(
     ...createTransferCommands({
       store: stores.transferStore,
       setTransferBusy: signals.setTransferBusy,
-      setTransferError: signals.setTransferError,
     }),
     ...createSettingsCommands({ setSnapshot: signals.setSnapshot }),
     ...createFileCommands(),
@@ -176,11 +174,11 @@ export function useEngineState(refresh: () => Promise<void>) {
     chatMessages: memos.chatMessages,
     clipboardShares: memos.clipboardShares,
     transfers: memos.transfers,
+    transferSummary: memos.transferSummary,
     shellRequest: signals.shellRequest,
     incomingOffer: memos.incomingOffer,
     incomingOffers: memos.incomingOffers,
     transferBusy: signals.transferBusy,
-    transferError: signals.transferError,
     dragActive: signals.dragActive,
     drop: signals.drop,
   };

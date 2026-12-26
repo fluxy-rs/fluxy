@@ -41,6 +41,9 @@ interface PipelineState {
   /** Callers waiting for the refresh that will run after the in-flight one. */
   waiters: Array<() => void>;
   disposed: boolean;
+  /** The event channel is live. Failed attempts stay false so a refresh retries. */
+  subscribed: boolean;
+  subscribing: boolean;
 }
 
 async function refreshSnapshot(
@@ -90,6 +93,12 @@ async function refreshSnapshot(
       state.expectedSeq = Math.max(state.expectedSeq, next.seq);
       state.currentSnapshotVersion = Math.max(state.currentSnapshotVersion, next.snapshot_version);
       deps.setError(null);
+      // A failed initial events_subscribe used to be terminal: retry only
+      // refreshed the snapshot and never subscribed again. Every successful
+      // refresh now makes sure a channel exists.
+      if (!state.subscribed && !state.subscribing) {
+        void subscribeOnce(state, deps);
+      }
     } catch (cause) {
       if (!state.disposed) {
         deps.setError(toFailure(cause));
@@ -219,14 +228,16 @@ function dispatchEvent(state: PipelineState, deps: PipelineDeps, envelope: AppEv
 async function subscribeOnce(state: PipelineState, deps: PipelineDeps) {
   // A cleanup can land between the caller's check and this call; registering a
   // channel after dispose would leak a subscription nothing will drop.
-  if (state.disposed) {
+  if (state.disposed || state.subscribed || state.subscribing) {
     return;
   }
+  state.subscribing = true;
   try {
     const info = await subscribeEvents((envelope) => dispatchEvent(state, deps, envelope));
     if (state.disposed) {
       return;
     }
+    state.subscribed = true;
     if (info.seq > state.expectedSeq || info.snapshot_version !== state.currentSnapshotVersion) {
       await refreshSnapshot(state, deps, false);
     }
@@ -234,6 +245,8 @@ async function subscribeOnce(state: PipelineState, deps: PipelineDeps) {
     if (!state.disposed) {
       deps.setError(toFailure(cause));
     }
+  } finally {
+    state.subscribing = false;
   }
 }
 
@@ -249,6 +262,8 @@ export function createEventPipeline(deps: PipelineDeps): EventPipeline {
     refreshPending: false,
     waiters: [],
     disposed: false,
+    subscribed: false,
+    subscribing: false,
   };
 
   return {

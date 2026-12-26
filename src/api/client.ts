@@ -8,18 +8,24 @@ import {
   type IpcError,
   type SubscriptionInfo,
 } from "../bindings";
+import { translateCurrent } from "../i18n";
 
 export class EngineApiError extends Error {
   readonly code: string;
   readonly codeNumber: number;
   readonly retryable: boolean;
+  /** The backend's original English message, kept for the copyable details payload. */
+  readonly originalMessage: string;
 
   constructor(error: IpcError) {
-    super(error.message);
+    const key = `error.code.${error.code}`;
+    const localized = translateCurrent(key);
+    super(localized === key ? error.message : localized);
     this.name = "EngineApiError";
     this.code = error.code;
     this.codeNumber = error.code_number;
     this.retryable = error.retryable;
+    this.originalMessage = error.message;
   }
 }
 

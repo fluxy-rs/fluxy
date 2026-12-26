@@ -1,7 +1,9 @@
 import { onSettled } from "solid-js";
-import type { NearbyPeerView, RegisteredFileView } from "../bindings";
+import type { RegisteredFileView } from "../bindings";
 import { takeOpenChatDevice } from "../api/engine";
+import { useI18n } from "../i18n";
 import type { useEngine } from "../state/engine";
+import { toast } from "../ui";
 
 type Engine = ReturnType<typeof useEngine>;
 
@@ -19,13 +21,12 @@ export function useIncomingShare(input: {
   engine: Engine;
   onOpenChat: (deviceId: string) => void;
   onShared: (files: RegisteredFileView[], device: string | null) => void;
-  onNearby: (peers: NearbyPeerView[]) => void;
   /// Desktop has neither channel; the shell mounts this everywhere.
   enabled: () => boolean;
 }) {
+  const { t } = useI18n();
   onSettled(() => {
     if (!input.enabled()) return;
-    let stopped = false;
 
     const checkOpenChat = async () => {
       try {
@@ -41,9 +42,20 @@ export function useIncomingShare(input: {
         const { uris, device } = await input.engine.sharedFiles();
         if (uris.length === 0) return;
         const registered: RegisteredFileView[] = [];
+        let failed = 0;
         for (const uri of uris) {
-          const view = await input.engine.openSourceFile(uri);
-          if (view) registered.push(view);
+          try {
+            const view = await input.engine.openSourceFile(uri);
+            if (view) registered.push(view);
+            else failed += 1;
+          } catch {
+            // One unreadable URI must not throw away every file the share
+            // already handed us; Kotlin has already cleared the pending share.
+            failed += 1;
+          }
+        }
+        if (failed > 0) {
+          toast.error(t("mobile.shareOpenFailed", { count: failed }));
         }
         if (registered.length > 0) input.onShared(registered, device);
       } catch (error) {
@@ -56,29 +68,15 @@ export function useIncomingShare(input: {
       if (!document.hidden) void drainShared();
     };
 
-    const refresh = async () => {
-      void checkOpenChat();
-      try {
-        // Polled rather than event-driven: visibilitychange does not fire
-        // reliably when the WebView is restored from the background.
-        const peers = await input.engine.nearbyPeers();
-        if (!stopped) input.onNearby(peers);
-      } catch {
-        // The list stays as it was; a transient failure is not worth a banner.
-      }
-    };
-
     void checkOpenChat();
     void drainShared();
-    void refresh();
     document.addEventListener("visibilitychange", onVisible);
     const timer = window.setInterval(() => {
-      void refresh();
+      void checkOpenChat();
       void drainShared();
     }, 2500);
 
     return () => {
-      stopped = true;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };

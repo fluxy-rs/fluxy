@@ -36,6 +36,23 @@ export function useDeviceList() {
   const trusted = () => ordered().filter((peer) => peer.trusted);
   const nearby = () => ordered().filter((peer) => !peer.trusted);
   const online = () => trusted().filter((peer) => peer.online).length;
+  // Headline counts and the empty state describe the whole list, not how many
+  // survive the search box. Filtering to zero used to say "no trusted devices"
+  // and show a zero total, which read as "my pairing disappeared".
+  const trustedTotal = () => peers().filter((peer) => peer.trusted).length;
+  const nearbyTotal = () => peers().filter((peer) => !peer.trusted).length;
+  const onlineTotal = () => peers().filter((peer) => peer.trusted && peer.online).length;
 
-  return { filter, setFilter, previews, ordered, trusted, nearby, online };
+  return {
+    filter,
+    setFilter,
+    previews,
+    ordered,
+    trusted,
+    nearby,
+    online,
+    trustedTotal,
+    nearbyTotal,
+    onlineTotal,
+  };
 }

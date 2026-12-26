@@ -90,7 +90,13 @@ export function errorLabel(message: ChatMessageView, t: Translator): string {
       return t("chat.errorSessionClosed");
     case "transport":
       return t("chat.errorTransport");
-    default:
+    default: {
+      if (message.error_code) {
+        const key = `error.code.${message.error_code}`;
+        const localized = t(key);
+        if (localized !== key) return localized;
+      }
       return message.error_message ?? t("chat.errorGeneric");
+    }
   }
 }

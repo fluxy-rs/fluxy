@@ -4,7 +4,7 @@ import { Field, FieldLabel } from "@neut/ui/components/field";
 import { LoaderCircle, ShieldAlert, ShieldCheck } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
-import { Button, Dialog } from "../ui";
+import { Button, Dialog, toast } from "../ui";
 
 /**
  * One line, not two stacked cards: the pairing code is the thing to compare,
@@ -29,6 +29,19 @@ function clock(ms: number): string {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+function toastPairingStartError(
+  engine: ReturnType<typeof useEngine>,
+  t: ReturnType<typeof useI18n>["t"],
+) {
+  createEffect(
+    () => engine.pairingError(),
+    (failure) => {
+      if (failure && !engine.pairing())
+        toast.error(t("pairing.requestFailed", { message: failure.message }));
+    },
+  );
+}
+
 export function PairingDialog() {
   const engine = useEngine();
   const { t } = useI18n();
@@ -42,10 +55,10 @@ export function PairingDialog() {
 
   createEffect(
     () => pairing()?.challenge_id,
-    () => {
-      setAcknowledged(false);
-    },
+    () => void setAcknowledged(false),
   );
+
+  toastPairingStartError(engine, t);
 
   onSettled(() => {
     timer = window.setInterval(() => setNow(Date.now()), 500);

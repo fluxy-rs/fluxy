@@ -28,19 +28,19 @@ export function DeviceList(props: {
     <>
       <PaneHeader
         title={t("nav.devices")}
-        count={list.trusted().length}
+        count={list.trustedTotal()}
         subtitle={t("devices.paneSubtitle", {
-          online: list.online(),
-          total: list.trusted().length,
+          online: list.onlineTotal(),
+          total: list.trustedTotal(),
         })}
         aside={
           <>
-            <Show when={list.nearby().length > 0}>
+            <Show when={list.nearbyTotal() > 0}>
               <span
                 class="rounded-full bg-accent px-1.5 py-0.5 text-micro font-medium text-accent-foreground"
                 title={t("devices.nearbyHint")}
               >
-                +{list.nearby().length}
+                +{list.nearbyTotal()}
               </span>
             </Show>
             <button
@@ -71,11 +71,13 @@ export function DeviceList(props: {
         <Show
           when={list.trusted().length > 0}
           fallback={
-            <div class="flex flex-col items-center gap-1 px-3 py-6 text-center">
-              <ShieldCheck size={20} class="text-muted-foreground" aria-hidden="true" />
-              <p class="text-body-sm font-medium">{t("devices.noTrusted")}</p>
-              <p class="text-meta text-muted-foreground">{t("devices.noTrustedBody")}</p>
-            </div>
+            <Show when={!list.filter().trim()}>
+              <div class="flex flex-col items-center gap-1 px-3 py-6 text-center">
+                <ShieldCheck size={20} class="text-muted-foreground" aria-hidden="true" />
+                <p class="text-body-sm font-medium">{t("devices.noTrusted")}</p>
+                <p class="text-meta text-muted-foreground">{t("devices.noTrustedBody")}</p>
+              </div>
+            </Show>
           }
         >
           <For each={list.trusted()}>

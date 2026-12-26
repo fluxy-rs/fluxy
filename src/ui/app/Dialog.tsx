@@ -94,7 +94,7 @@ export function Dialog(props: AppDialogProps) {
         // dark variant and left every dialog white-on-white in the dark theme.
         // A named rule with the tokens keeps the surface correct in both.
         class={[
-          "fx-dialog max-w-lg gap-4 p-5",
+          "fx-dialog max-w-lg gap-4 overflow-x-hidden p-5",
           props.width === "sm" ? "max-w-sm" : "",
           props.contentClass ?? "",
         ]}

@@ -2,6 +2,7 @@ import { createMemo, createSignal } from "solid-js";
 import type { PeerSummary, TransferSummary } from "../../bindings";
 import { useEngine } from "../../state/engine";
 import { useI18n } from "../../i18n";
+import { toast } from "../../ui";
 import type { MenuTarget, TimelineEntry } from "./ChatWorkspace.types";
 import * as commands from "./ChatWorkspace.commands";
 import { buildTimeline } from "./ChatWorkspace.selectors";
@@ -71,7 +72,27 @@ export function useChatWorkspace(props: { peer: PeerSummary | undefined }) {
   const menu = createChatMenu({
     t,
     hiddenMessages,
-    onHideMessage: (messageId) => setHiddenMessages([...hiddenMessages(), messageId]),
+    onHideMessage: (messageId) => {
+      // Hide optimistically, then delete from the runtime: a real delete also
+      // removes the conversation preview that used to keep showing the text.
+      setHiddenMessages([...hiddenMessages(), messageId]);
+      const undoOptimisticHide = () =>
+        setHiddenMessages(hiddenMessages().filter((id) => id !== messageId));
+      void engine
+        .deleteChat(messageId)
+        .then((removed) => {
+          if (!removed) undoOptimisticHide();
+          return engine.refresh();
+        })
+        .catch((cause) => {
+          undoOptimisticHide();
+          toast.error(
+            t("chat.deleteFailed", {
+              message: cause instanceof Error ? cause.message : String(cause),
+            }),
+          );
+        });
+    },
     onDetails: dialogs.setDetails,
     onDeleteFile: dialogs.setRemove,
     onForwardFile: dialogs.setForwardFile,

@@ -14,13 +14,10 @@ import {
 } from "../../../api/engine";
 import type { SettingsSnapshot, TransferAction, TransferSummary } from "../../../bindings";
 import { type TransferStore, upsertTransfer, upsertTransfers } from "../transfers";
-import type { EngineFailure } from "../types";
-import { toFailure } from "../failure";
 
 export interface TransferCommandsDeps {
   store: TransferStore;
   setTransferBusy: Setter<string | null>;
-  setTransferError: Setter<EngineFailure | null>;
 }
 
 export interface TransferCommands {
@@ -35,47 +32,27 @@ export interface TransferCommands {
   forwardTransfer: (transferId: string, deviceId: string) => Promise<TransferSummary[]>;
   openReceivedTransfer: (transferId: string) => Promise<void>;
   clearDrop: () => void;
-  clearTransferError: () => void;
 }
 
 export function createTransferCommands({
   store,
   setTransferBusy,
-  setTransferError,
 }: TransferCommandsDeps): TransferCommands {
   return {
     async startTransfer(deviceId, fileId) {
-      setTransferError(null);
-      try {
-        const summary = await startTransferCommand(deviceId, fileId);
-        upsertTransfer(store, summary);
-        return summary;
-      } catch (cause) {
-        setTransferError(toFailure(cause));
-        throw cause;
-      }
+      const summary = await startTransferCommand(deviceId, fileId);
+      upsertTransfer(store, summary);
+      return summary;
     },
     async startFolder(deviceId, folderId) {
-      setTransferError(null);
-      try {
-        const summaries = await startFolderCommand(deviceId, folderId);
-        upsertTransfers(store, summaries);
-        return summaries;
-      } catch (cause) {
-        setTransferError(toFailure(cause));
-        throw cause;
-      }
+      const summaries = await startFolderCommand(deviceId, folderId);
+      upsertTransfers(store, summaries);
+      return summaries;
     },
     async startTransfers(deviceId, fileIds) {
-      setTransferError(null);
-      try {
-        const summaries = await startTransfersCommand(deviceId, fileIds);
-        upsertTransfers(store, summaries);
-        return summaries;
-      } catch (cause) {
-        setTransferError(toFailure(cause));
-        throw cause;
-      }
+      const summaries = await startTransfersCommand(deviceId, fileIds);
+      upsertTransfers(store, summaries);
+      return summaries;
     },
     async setTransferConcurrency(limit) {
       const settings = await setTransferConcurrencyCommand(limit);
@@ -113,6 +90,5 @@ export function createTransferCommands({
     clearDrop() {
       store.setDrop(null);
     },
-    clearTransferError: () => setTransferError(null),
   };
 }
