@@ -11,8 +11,16 @@
 //! the Android-only part (where the file lands, how the installer is started)
 //! lives in `android`.
 
+use base64::Engine as _;
 use semver::Version;
 use serde::Deserialize;
+
+fn decode_minisign_text(encoded: &str, what: &str) -> Result<String, String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded.trim())
+        .map_err(|error| format!("{what}: {error}"))?;
+    String::from_utf8(bytes).map_err(|error| format!("{what}: {error}"))
+}
 
 /// One platform entry of `latest.json`.
 #[derive(Debug, Clone, Deserialize)]
@@ -72,9 +80,15 @@ pub fn select(manifest: &Manifest, current: &Version, target: Target) -> Option<
 /// The key is the same one the desktop updater trusts, so a mirror cannot
 /// substitute a different APK: only the release job holds the private half.
 pub fn verify(pubkey_base64: &str, signature_base64: &str, bytes: &[u8]) -> Result<(), String> {
-    let public_key = minisign_verify::PublicKey::decode(pubkey_base64)
+    // latest.json and tauri.conf.json carry the Tauri updater format: a base64
+    // string whose decoded text is the two-line minisign key / four-line
+    // signature. minisign_verify::decode expects that decoded text, not the
+    // base64 wrapper the release workflow publishes.
+    let public_key_text = decode_minisign_text(pubkey_base64, "public key")?;
+    let signature_text = decode_minisign_text(signature_base64, "signature")?;
+    let public_key = minisign_verify::PublicKey::decode(&public_key_text)
         .map_err(|error| format!("public key: {error}"))?;
-    let signature = minisign_verify::Signature::decode(signature_base64)
+    let signature = minisign_verify::Signature::decode(&signature_text)
         .map_err(|error| format!("signature: {error}"))?;
     public_key
         .verify(bytes, &signature, false)
@@ -167,5 +181,21 @@ mod tests {
         };
         let entry = select(&m, &version("0.2.0-alpha.5"), target).expect("an update");
         assert!(entry.url.ends_with("android-aarch64-legacy.apk"));
+    }
+
+    #[test]
+    fn verifies_a_base64_wrapped_minisign_signature() {
+        use base64::Engine as _;
+
+        // minisign_verify's pre-hashed test vector. The app receives these two
+        // documents base64-wrapped, the way tauri signer writes latest.json.
+        const PUBLIC_KEY: &str = "untrusted comment: minisign public key E7620F1842B4E81F\nRWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+        const SIGNATURE: &str = "untrusted comment: signature from minisign secret key\nRUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\ntrusted comment: timestamp:1556193335\tfile:test\ny/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+bHwhEBg==";
+
+        let pubkey = base64::engine::general_purpose::STANDARD.encode(PUBLIC_KEY);
+        let signature = base64::engine::general_purpose::STANDARD.encode(SIGNATURE);
+
+        verify(&pubkey, &signature, b"test").expect("the signed bytes must verify");
+        assert!(verify(&pubkey, &signature, b"Test").is_err());
     }
 }

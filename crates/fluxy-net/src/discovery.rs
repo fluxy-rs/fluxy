@@ -358,6 +358,10 @@ pub struct MdnsDiscovery {
     receiver: Option<Receiver<ServiceEvent>>,
     own_id: Uuid,
     table: PeerTable,
+    /// The next time the peer table should be pruned. A deadline kept across
+    /// next_event() calls - a fresh sleep on every event starved expiry on an
+    /// active network.
+    next_prune: tokio::time::Instant,
     by_fullname: HashMap<String, Uuid>,
     /// Expiries that happened in one prune, handed out one event at a time.
     ///
@@ -487,11 +491,15 @@ impl MdnsDiscovery {
             None
         };
 
+        let prune_period = config
+            .peer_ttl
+            .clamp(Duration::from_millis(1), Duration::from_secs(5));
         Ok(Self {
             daemon,
             receiver,
             own_id: device_id,
             table: PeerTable::new(config.peer_ttl),
+            next_prune: tokio::time::Instant::now() + prune_period,
             by_fullname: HashMap::new(),
             pending_lost: std::collections::VecDeque::new(),
             allow_loopback: config.allow_loopback,
@@ -510,13 +518,14 @@ impl MdnsDiscovery {
             if let Some(device_id) = self.pending_lost.pop_front() {
                 return Some(DiscoveryEvent::Lost(device_id));
             }
-            let prune_after = self
-                .table
-                .ttl()
-                .clamp(Duration::from_millis(1), Duration::from_secs(5));
             let event = tokio::select! {
                 event = receiver.recv_async() => event,
-                _ = tokio::time::sleep(prune_after) => {
+                _ = tokio::time::sleep_until(self.next_prune) => {
+                    let prune_after = self
+                        .table
+                        .ttl()
+                        .clamp(Duration::from_millis(1), Duration::from_secs(5));
+                    self.next_prune = tokio::time::Instant::now() + prune_after;
                     let expired = self.table.prune();
                     if expired.is_empty() {
                         continue;

@@ -68,6 +68,29 @@ impl ErrorCode {
             ErrorCode::Internal => "internal",
         }
     }
+
+    /// Parse the stable snake_case name carried by protocol error frames.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "protocol" => ErrorCode::Protocol,
+            "unsupported_version" => ErrorCode::UnsupportedVersion,
+            "identity" => ErrorCode::Identity,
+            "trust" => ErrorCode::Trust,
+            "timeout" => ErrorCode::Timeout,
+            "network_unavailable" => ErrorCode::NetworkUnavailable,
+            "transfer" => ErrorCode::Transfer,
+            "source_changed" => ErrorCode::SourceChanged,
+            "file_access" => ErrorCode::FileAccess,
+            "disk_full" => ErrorCode::DiskFull,
+            "hash_mismatch" => ErrorCode::HashMismatch,
+            "missing_chunks" => ErrorCode::MissingChunks,
+            "canceled" => ErrorCode::Canceled,
+            "clipboard_too_large" => ErrorCode::ClipboardTooLarge,
+            "peer_busy" => ErrorCode::PeerBusy,
+            "internal" => ErrorCode::Internal,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,7 +181,9 @@ mod tests {
             assert_eq!(code.as_u16(), number);
             let json = serde_json::to_string(&code).unwrap();
             assert_eq!(json, format!("\"{name}\""));
+            assert_eq!(ErrorCode::from_name(name), Some(code));
         }
+        assert_eq!(ErrorCode::from_name("unknown"), None);
     }
 
     #[test]

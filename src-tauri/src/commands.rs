@@ -59,17 +59,16 @@ pub fn events_subscribe(
     state: State<'_, AppState>,
     channel: Channel<crate::contract::AppEventEnvelope>,
 ) -> Result<SubscriptionInfo, IpcError> {
-    // Emit a first heartbeat before subscribing so this client receives an
-    // immediate, real event without a duplicate arriving through the stream.
-    let envelope = state.hub.emit(AppEvent::Engine {
+    // Subscribe FIRST, then read the cursor and emit the heartbeat. Emitting
+    // before subscribe lost every event in the gap between the two.
+    let mut receiver = state.hub.subscribe();
+    let seq = state.hub.seq();
+    let snapshot_version = state.hub.snapshot_version();
+    state.hub.emit(AppEvent::Engine {
         data: EngineEvent::Heartbeat {
             uptime_ms: state.hub.uptime_ms(),
         },
     });
-    let mut receiver = state.hub.subscribe();
-    channel
-        .send(envelope.clone())
-        .map_err(|error| IpcError::internal(error.to_string()))?;
 
     tauri::async_runtime::spawn(async move {
         loop {
@@ -91,8 +90,8 @@ pub fn events_subscribe(
     });
 
     Ok(SubscriptionInfo {
-        seq: envelope.seq,
-        snapshot_version: envelope.snapshot_version,
+        seq,
+        snapshot_version,
     })
 }
 
@@ -187,6 +186,12 @@ pub async fn chat_retry(
     message_id: String,
 ) -> Result<ChatMessageView, IpcError> {
     state.chat_retry(&device_id, &message_id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn chat_delete(state: State<'_, AppState>, message_id: String) -> Result<bool, IpcError> {
+    Ok(state.chat.delete_message(&message_id))
 }
 
 #[tauri::command]
@@ -930,6 +935,7 @@ pub fn specta_builder() -> Builder<Wry> {
             chat_open,
             chat_send,
             chat_retry,
+            chat_delete,
             clipboard_share,
             clipboard_accept,
             clipboard_reject,

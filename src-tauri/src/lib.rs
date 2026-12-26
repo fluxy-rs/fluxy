@@ -85,7 +85,14 @@ pub fn run() {
                 }
                 tauri::DragDropEvent::Leave => state.transfer.set_drag_hover(false),
                 tauri::DragDropEvent::Drop { paths, .. } => {
-                    state.transfer.accept_drop(paths.clone());
+                    // Clear hover on the window event path; a delayed task
+                    // doing it after a later Enter would publish a stale clear.
+                    state.transfer.set_drag_hover(false);
+                    // Scanning a large folder is synchronous file I/O. It ran
+                    // in the window event callback and froze every IPC.
+                    let transfer = state.transfer.clone();
+                    let paths = paths.clone();
+                    tauri::async_runtime::spawn_blocking(move || transfer.accept_drop(paths));
                 }
                 _ => {}
             }
@@ -204,12 +211,17 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    app.run(|app_handle, event| {
-        if matches!(event, tauri::RunEvent::Exit) {
+    app.run(|app_handle, event| match event {
+        tauri::RunEvent::Exit => {
             let state = app_handle.state::<AppState>();
             state.stop_network();
             state.emit_stopped();
         }
+        // A hidden main window must still come back when the user clicks the
+        // Dock icon (or re-opens the app with no visible window) on macOS.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => focus_main(app_handle),
+        _ => {}
     });
 }
 

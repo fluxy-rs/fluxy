@@ -22,10 +22,10 @@ use fluxy_core::transfer::{
     ManifestCache, ManifestError, ManifestOptions, ResumePlan,
 };
 use fluxy_core::{ErrorCode, Identity};
+use fluxy_net::transfer::prepare_sink_for_attempt;
 use fluxy_net::{
     CheckpointResume, ControlSender, ControlSession, SessionEvent, TransferConfig, TransferError,
-    TransferMessage, TransferOfferDraft, TransferOptions, prepare_sink, receive_file_resumable,
-    send_file,
+    TransferMessage, TransferOfferDraft, TransferOptions, receive_file_resumable, send_file,
 };
 use quinn::Connection;
 use uuid::Uuid;
@@ -67,9 +67,10 @@ impl HeadlessError {
     /// Stable error code from the v1 protocol table.
     pub fn code(&self) -> ErrorCode {
         match self {
-            Self::Rejected { .. } | Self::InvalidManifest(_) | Self::InvalidName(_) => {
-                ErrorCode::Transfer
+            Self::Rejected { code, .. } => {
+                ErrorCode::from_name(code).unwrap_or(ErrorCode::Transfer)
             }
+            Self::InvalidManifest(_) | Self::InvalidName(_) => ErrorCode::Transfer,
             Self::OfferTimeout { .. } | Self::SessionClosed => ErrorCode::Timeout,
             Self::Transfer(error) => error.code(),
             Self::File(error) => error.code(),
@@ -94,7 +95,19 @@ impl HeadlessError {
             Self::Manifest(error) => error.retryable(),
             Self::Checkpoint(_) => true,
             Self::OfferTimeout { .. } | Self::SessionClosed => true,
-            Self::Rejected { .. } | Self::InvalidManifest(_) | Self::InvalidName(_) => false,
+            Self::Rejected { code, .. } => matches!(
+                ErrorCode::from_name(code),
+                Some(
+                    ErrorCode::Timeout
+                        | ErrorCode::NetworkUnavailable
+                        | ErrorCode::PeerBusy
+                        | ErrorCode::DiskFull
+                        | ErrorCode::MissingChunks
+                        | ErrorCode::HashMismatch
+                        | ErrorCode::Canceled
+                )
+            ),
+            Self::InvalidManifest(_) | Self::InvalidName(_) => false,
             Self::App(error) => error.retryable,
         }
     }
@@ -511,20 +524,27 @@ impl HeadlessTransfer {
             .map_err(|error| TransferError::Control(error.to_string()))?;
 
         let plan = self.checkpoints.resume_plan(offer.transfer_id, &manifest)?;
-        let missing_bytes_before = plan
+        let mut missing_bytes_before = plan
             .as_ref()
             .map(|plan| plan.missing_bytes(&manifest))
             .unwrap_or(manifest.file_size);
-        let resumed = plan.is_some();
-        let mut sink = prepare_sink(
+        let mut resumed = plan.is_some();
+        let (mut sink, restarted) = prepare_sink_for_attempt(
             &self.manager,
             offer.transfer_id,
             &file_name,
             &manifest,
             plan.as_ref(),
         )?;
-        let resume = CheckpointResume::from_plan(&self.checkpoints, file_name.clone(), plan)
-            .with_interval(self.checkpoint_interval);
+        let resume = if restarted {
+            let _ = self.checkpoints.remove(offer.transfer_id);
+            resumed = false;
+            missing_bytes_before = manifest.file_size;
+            CheckpointResume::new(&self.checkpoints, file_name.clone())
+        } else {
+            CheckpointResume::from_plan(&self.checkpoints, file_name.clone(), plan)
+        }
+        .with_interval(self.checkpoint_interval);
         let options = TransferOptions {
             resume: Some(&resume),
             control: None,
@@ -763,8 +783,17 @@ mod tests {
             code: "peer_busy".into(),
             message: "busy".into(),
         };
-        assert_eq!(rejected.code_name(), "transfer");
-        assert!(!rejected.is_retryable());
+        assert_eq!(rejected.code_name(), "peer_busy");
+        assert_eq!(rejected.code_number(), 2002);
+        assert!(rejected.is_retryable());
+
+        let unknown = HeadlessError::Rejected {
+            code: "invalid_manifest".into(),
+            message: "bad".into(),
+        };
+        assert_eq!(unknown.code_name(), "transfer");
+        assert_eq!(unknown.code_number(), 3001);
+        assert!(!unknown.is_retryable());
 
         let timeout = HeadlessError::OfferTimeout { seconds: 60 };
         assert_eq!(timeout.code_name(), "timeout");

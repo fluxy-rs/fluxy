@@ -30,9 +30,10 @@ pub const MAX_SEGMENT_BYTES: usize = 255;
 pub const DEFAULT_ROOT_NAME: &str = "folder";
 
 /// Windows reserved device names, matched on the stem before the extension.
-const RESERVED: [&str; 22] = [
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+const RESERVED: [&str; 24] = [
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5",
+    "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
+    "LPT9",
 ];
 
 /// Why a batch or one of its paths was refused.
@@ -268,6 +269,15 @@ pub fn validate_relative_path(path: &str) -> Result<(), BatchError> {
         return Err(BatchError::invalid(
             path,
             "the path contains a colon (drive or stream)",
+        ));
+    }
+    if path
+        .chars()
+        .any(|character| matches!(character, '<' | '>' | '"' | '|' | '?' | '*'))
+    {
+        return Err(BatchError::invalid(
+            path,
+            "the path contains a character Windows refuses",
         ));
     }
     if path.chars().any(is_unrenderable) {

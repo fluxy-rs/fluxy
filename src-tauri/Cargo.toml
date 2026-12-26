@@ -60,6 +60,9 @@ tauri-plugin-updater = "2"
 semver = "1"
 # APK signatures are minisign, the same format the desktop updater verifies.
 minisign-verify = "0.2"
+# Tauri publishes the minisign key/signature base64-wrapped; the verifier
+# itself wants the decoded text.
+base64 = "0.22"
 thiserror.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
