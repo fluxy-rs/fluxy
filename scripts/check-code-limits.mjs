@@ -48,6 +48,32 @@ const VENDORED = ["src/ui/"];
 
 const BASELINE = "scripts/code-limits-baseline.json";
 
+async function loadBaseline(root) {
+  const path = join(root, BASELINE);
+  let source;
+  try {
+    source = await readFile(path, "utf8");
+  } catch (error) {
+    if (error && error.code === "ENOENT") return {};
+    throw new Error(
+      "could not read " + path + ": " + (error instanceof Error ? error.message : String(error)),
+      { cause: error },
+    );
+  }
+  try {
+    const baseline = JSON.parse(source);
+    if (baseline === null || typeof baseline !== "object" || Array.isArray(baseline)) {
+      throw new Error("baseline must be a JSON object");
+    }
+    return baseline;
+  } catch (error) {
+    throw new Error(
+      "could not parse " + path + ": " + (error instanceof Error ? error.message : String(error)),
+      { cause: error },
+    );
+  }
+}
+
 function toPosix(path) {
   return path.split(sep).join("/");
 }
@@ -265,12 +291,7 @@ async function main() {
     return;
   }
 
-  let baseline = {};
-  try {
-    baseline = JSON.parse(await readFile(join(root, BASELINE), "utf8"));
-  } catch {
-    baseline = {};
-  }
+  const baseline = await loadBaseline(root);
 
   const violations = [];
   for (const result of results) {
