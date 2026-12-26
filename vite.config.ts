@@ -6,6 +6,11 @@ import process from "node:process";
 import { execFileSync } from "node:child_process";
 const host = process.env.TAURI_DEV_HOST;
 
+// Tauri does not add devCsp to a page loaded from devUrl; Vite must serve the
+// same policy as a real response header instead.
+const devCsp =
+  "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://localhost:8563 ws://localhost:8563 ws://localhost:8564 ws://*:8564; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self' 'unsafe-inline' http://localhost:8563; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+
 /// Identifies the build that is actually running.
 ///
 /// Every APK here carries the same semver, so "did the device get the new one"
@@ -51,6 +56,7 @@ export default defineConfig(() => ({
   server: {
     port: 8563,
     strictPort: true,
+    headers: { "Content-Security-Policy": devCsp },
     // Bind every interface: the phone loads this server over the LAN through
     // `devUrl`, and with the default the listener is localhost-only.
     host: host || "0.0.0.0",
