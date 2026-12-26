@@ -62,34 +62,90 @@ impl TlsIdentity {
         if cert_exists && key_exists {
             let cert_der = std::fs::read(cert_path)?;
             let key_der = std::fs::read(key_path)?;
-            return Self::from_der(cert_der, key_der);
-        }
-        if cert_exists || key_exists {
-            return Err(TlsError::Generate(
-                "certificate and key must exist together".into(),
-            ));
+            let loaded = Self::from_der(cert_der, key_der)?;
+            if server_config(&loaded).is_ok() {
+                return Ok(loaded);
+            }
+            // The two files were replaced separately. A crash between the two
+            // renames can leave a new cert beside the old key; both exist, but
+            // TLS refuses the pair. Treat that like a half-written identity.
+            tracing::warn!("certificate and key do not form a usable pair; regenerating");
+            let _ = std::fs::remove_file(cert_path);
+            let _ = std::fs::remove_file(key_path);
+        } else if cert_exists || key_exists {
+            // A previous attempt may have crashed after writing one of the two
+            // files. Refusing to start forever was worse than regenerating:
+            // a half-created pair was never a usable paired identity anyway.
+            tracing::warn!("only half of the TLS identity exists; regenerating the pair");
+            let _ = std::fs::remove_file(cert_path);
+            let _ = std::fs::remove_file(key_path);
         }
 
         let identity = Self::generate(name)?;
+        identity.save(cert_path, key_path)?;
+        Ok(identity)
+    }
+
+    /// Write this identity over both identity files, keeping the private key
+    /// mode 0600 on Unix. Both new files are staged before either live path is
+    /// replaced: a failed key write must not leave a new cert beside the old
+    /// key (a pair that would pass `load_or_create` and then fail TLS setup).
+    pub fn save(
+        &self,
+        cert_path: &std::path::Path,
+        key_path: &std::path::Path,
+    ) -> Result<(), TlsError> {
         if let Some(parent) = cert_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(cert_path, &identity.cert_der)?;
+        let mut cert_tmp = cert_path.to_path_buf();
+        cert_tmp.set_extension("tmp");
+        let mut key_tmp = key_path.to_path_buf();
+        key_tmp.set_extension("tmp");
+        {
+            use std::io::Write as _;
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&cert_tmp)?;
+            file.write_all(&self.cert_der)?;
+            file.sync_all()?;
+        }
         #[cfg(unix)]
         {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
+            use std::io::Write as _;
+            use std::os::unix::fs::OpenOptionsExt as _;
             let mut file = std::fs::OpenOptions::new()
                 .write(true)
                 .create(true)
                 .truncate(true)
                 .mode(0o600)
-                .open(key_path)?;
-            file.write_all(&identity.key_der)?;
+                .open(&key_tmp)?;
+            file.write_all(&self.key_der)?;
+            file.sync_all()?;
         }
         #[cfg(not(unix))]
-        std::fs::write(key_path, &identity.key_der)?;
-        Ok(identity)
+        {
+            std::fs::write(&key_tmp, &self.key_der)?;
+        }
+
+        let previous_cert = std::fs::read(cert_path).ok();
+        if let Err(error) = std::fs::rename(&cert_tmp, cert_path) {
+            let _ = std::fs::remove_file(&cert_tmp);
+            let _ = std::fs::remove_file(&key_tmp);
+            return Err(error.into());
+        }
+        if let Err(error) = std::fs::rename(&key_tmp, key_path) {
+            // The cert was already replaced; put the old one back so the pair
+            // on disk still matches the old key instead of the new cert.
+            if let Some(previous_cert) = previous_cert {
+                let _ = std::fs::write(cert_path, previous_cert);
+            }
+            let _ = std::fs::remove_file(&key_tmp);
+            return Err(error.into());
+        }
+        Ok(())
     }
 
     pub fn from_der(cert_der: Vec<u8>, key_der: Vec<u8>) -> Result<Self, TlsError> {

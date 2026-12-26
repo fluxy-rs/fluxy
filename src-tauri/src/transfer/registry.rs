@@ -49,6 +49,7 @@ impl TransferRuntime {
                 size: meta.size,
             },
         );
+        self.prune_registered_files();
         Ok(RegisteredFileView {
             file_id: file_id.to_string(),
             name: meta.name,
@@ -104,6 +105,7 @@ impl TransferRuntime {
                 size: metadata.len(),
             },
         );
+        self.prune_registered_files();
         Ok(RegisteredFileView {
             file_id: file_id.to_string(),
             name,
@@ -163,5 +165,64 @@ impl TransferRuntime {
             }
         }
         (files, folders, rejected, skipped)
+    }
+
+    /// Drop oldest unreferenced folder selections beyond the cap. A batch
+    /// that has started is referenced by its records or BatchSend and kept.
+    pub(super) fn prune_folder_selections(&self) {
+        if lock(&self.folders).len() <= MAX_FOLDER_SELECTIONS {
+            return;
+        }
+        let mut referenced: std::collections::HashSet<Uuid> = lock(&self.records)
+            .values()
+            .filter_map(|record| record.batch.as_ref().map(|tag| tag.batch_id))
+            .collect();
+        referenced.extend(lock(&self.batch_sends).keys().copied());
+        let mut folders = lock(&self.folders);
+        while folders.len() > MAX_FOLDER_SELECTIONS {
+            let oldest = folders
+                .keys()
+                .filter(|id| !referenced.contains(id))
+                .min()
+                .copied();
+            let Some(oldest) = oldest else { break };
+            folders.remove(&oldest);
+        }
+    }
+
+    /// A long-running window picks files repeatedly; the registry must not
+    /// grow forever. Evict the oldest unreferenced handles beyond the budget,
+    /// while keeping anything a live or completed transfer might still reveal.
+    pub(super) fn prune_registered_files(&self) {
+        if lock(&self.files).len() <= MAX_REGISTERED_FILES {
+            return;
+        }
+        let referenced: std::collections::HashSet<String> = lock(&self.records)
+            .values()
+            .filter_map(|record| {
+                lock(&record.source)
+                    .as_ref()
+                    .map(|plan| plan.source_key.clone())
+            })
+            .collect();
+        let mut files = lock(&self.files);
+        // A picker can register a whole batch before any record references it.
+        // Protect the newest batch-sized window so registering the next file
+        // cannot evict a handle this same call has already promised to return.
+        let mut newest: Vec<Uuid> = files.keys().copied().collect();
+        newest.sort_unstable();
+        let protected: std::collections::HashSet<Uuid> =
+            newest.iter().rev().take(MAX_BATCH_FILES).copied().collect();
+        while files.len() > MAX_REGISTERED_FILES {
+            let oldest = files
+                .iter()
+                .filter(|(id, file)| {
+                    !referenced.contains(&file.source_key) && !protected.contains(id)
+                })
+                .map(|(id, _)| *id)
+                .min();
+            let Some(oldest) = oldest else { break };
+            files.remove(&oldest);
+        }
     }
 }

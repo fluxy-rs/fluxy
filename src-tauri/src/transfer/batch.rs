@@ -101,6 +101,10 @@ pub(super) struct BatchTag {
 /// Where one batch writes on this device.
 pub(super) struct BatchRoot {
     pub(super) root: PathBuf,
+    /// Per-entry modification times from the declared entry list. That list
+    /// may arrive after the first file offer because folder tasks run
+    /// concurrently, so an existing root is updated when it lands.
+    pub(super) mtimes: std::collections::HashMap<String, i64>,
 }
 
 /// The batch fields of one incoming offer.

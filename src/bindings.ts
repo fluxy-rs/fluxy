@@ -54,6 +54,7 @@ export const commands = {
 	chatOpen: (deviceId: string) => typedError<null, IpcError>(__TAURI_INVOKE("chat_open", { deviceId })),
 	chatSend: (deviceId: string, text: string) => typedError<ChatMessageView, IpcError>(__TAURI_INVOKE("chat_send", { deviceId, text })),
 	chatRetry: (deviceId: string, messageId: string) => typedError<ChatMessageView, IpcError>(__TAURI_INVOKE("chat_retry", { deviceId, messageId })),
+	chatDelete: (messageId: string) => typedError<boolean, IpcError>(__TAURI_INVOKE("chat_delete", { messageId })),
 	clipboardShare: (deviceId: string) => typedError<ClipboardShareView, IpcError>(__TAURI_INVOKE("clipboard_share", { deviceId })),
 	clipboardAccept: (deviceId: string, offerId: string) => typedError<ClipboardShareView, IpcError>(__TAURI_INVOKE("clipboard_accept", { deviceId, offerId })),
 	clipboardReject: (deviceId: string, offerId: string) => typedError<ClipboardShareView, IpcError>(__TAURI_INVOKE("clipboard_reject", { deviceId, offerId })),

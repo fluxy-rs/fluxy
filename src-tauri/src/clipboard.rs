@@ -17,6 +17,11 @@ use crate::contract::{
     IpcError,
 };
 
+#[path = "clipboard_exchange.rs"]
+mod clipboard_exchange;
+#[path = "clipboard_offers.rs"]
+mod clipboard_offers;
+
 const MAX_SHARES: usize = 64;
 const MAX_PENDING_OFFERS: usize = 32;
 const OFFER_TTL_MS: i64 = 120_000;
@@ -26,6 +31,9 @@ const MAX_PREVIEW_CHARS: usize = 160;
 const RECENT_DIGEST_CAP: usize = 16;
 const RECENT_DIGEST_TTL_MS: i64 = 5 * 60 * 1000;
 const CLIPBOARD_OPERATION_TIMEOUT: Duration = Duration::from_secs(3);
+/// Bound the queue so a stalled platform clipboard cannot grow with every
+/// received chat message. Saturation is reported, not waited for.
+const CLIPBOARD_QUEUE_CAPACITY: usize = 32;
 
 #[derive(Debug, Clone, Copy)]
 struct RecentDigest {
@@ -38,6 +46,24 @@ struct RecentDigest {
 pub trait TextClipboard: Send + Sync {
     fn read_text(&self) -> Result<String, String>;
     fn write_text(&self, text: &str) -> Result<(), String>;
+
+    /// Queue a write without waiting for the clipboard owner. Chat receipt uses
+    /// this so a slow platform clipboard cannot stall the session event loop.
+    fn write_text_nowait(&self, text: &str) -> Result<(), String> {
+        self.write_text(text)
+    }
+
+    /// Like `write_text_nowait`, but tell the caller when the queued write
+    /// finishes so a failed write can release the digest claim it reserved.
+    fn write_text_nowait_with_callback(
+        &self,
+        text: &str,
+        complete: Box<dyn FnOnce(Result<(), String>) + Send + 'static>,
+    ) -> Result<(), String> {
+        let result = self.write_text_nowait(text);
+        complete(result.clone());
+        result
+    }
 }
 
 enum ClipboardRequest {
@@ -49,7 +75,7 @@ enum ClipboardRequest {
 /// clipboard is served by the owning process, so dropping a short-lived
 /// arboard handle immediately after writing would make the text disappear.
 pub struct SystemClipboard {
-    requests: mpsc::Sender<ClipboardRequest>,
+    requests: mpsc::SyncSender<ClipboardRequest>,
 }
 
 /// Android reads and writes through the mobile plugin, which needs the app
@@ -65,7 +91,7 @@ pub fn set_app_handle(app: tauri::AppHandle) {
 
 impl SystemClipboard {
     pub fn new() -> Self {
-        let (requests, receiver) = mpsc::channel();
+        let (requests, receiver) = mpsc::sync_channel(CLIPBOARD_QUEUE_CAPACITY);
         #[cfg(not(target_os = "android"))]
         let _ = thread::Builder::new()
             .name("fluxy-clipboard".into())
@@ -82,9 +108,15 @@ impl SystemClipboard {
         build: impl FnOnce(mpsc::Sender<Result<T, String>>) -> ClipboardRequest,
     ) -> Result<T, String> {
         let (reply, result) = mpsc::channel();
-        self.requests
-            .send(build(reply))
-            .map_err(|_| "clipboard thread is unavailable".to_string())?;
+        match self.requests.try_send(build(reply)) {
+            Ok(()) => {}
+            Err(mpsc::TrySendError::Full(_)) => {
+                return Err("the clipboard is busy; try again shortly".into());
+            }
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                return Err("clipboard thread is unavailable".to_string());
+            }
+        }
         result
             .recv_timeout(CLIPBOARD_OPERATION_TIMEOUT)
             .map_err(|_| "clipboard operation timed out".to_string())?
@@ -104,6 +136,39 @@ impl TextClipboard for SystemClipboard {
 
     fn write_text(&self, text: &str) -> Result<(), String> {
         self.request(|reply| ClipboardRequest::Write(text.to_string(), reply))
+    }
+
+    fn write_text_nowait(&self, text: &str) -> Result<(), String> {
+        self.write_text_nowait_with_callback(text, Box::new(|_| {}))
+    }
+
+    fn write_text_nowait_with_callback(
+        &self,
+        text: &str,
+        complete: Box<dyn FnOnce(Result<(), String>) + Send + 'static>,
+    ) -> Result<(), String> {
+        let (reply, result) = mpsc::channel();
+        match self
+            .requests
+            .try_send(ClipboardRequest::Write(text.to_string(), reply))
+        {
+            Ok(()) => {}
+            Err(mpsc::TrySendError::Full(_)) => {
+                return Err("the clipboard is busy; try again shortly".into());
+            }
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                return Err("clipboard thread is unavailable".to_string());
+            }
+        }
+        // The platform write stays on its dedicated thread; waiting for the
+        // reply here would reintroduce the blocking this queue exists to avoid.
+        std::thread::spawn(move || {
+            let outcome = result
+                .recv()
+                .unwrap_or_else(|_| Err("clipboard thread is unavailable".into()));
+            complete(outcome);
+        });
+        Ok(())
     }
 }
 
@@ -240,7 +305,7 @@ pub struct ClipboardState {
     shares: Mutex<VecDeque<ClipboardShareView>>,
     incoming: Mutex<HashMap<Uuid, PendingIncoming>>,
     outgoing: Mutex<HashMap<Uuid, PendingOutgoing>>,
-    recent_applied: Mutex<VecDeque<RecentDigest>>,
+    recent_applied: Arc<Mutex<VecDeque<RecentDigest>>>,
 }
 
 impl ClipboardState {
@@ -250,14 +315,49 @@ impl ClipboardState {
             shares: Mutex::new(VecDeque::new()),
             incoming: Mutex::new(HashMap::new()),
             outgoing: Mutex::new(HashMap::new()),
-            recent_applied: Mutex::new(VecDeque::new()),
+            recent_applied: Arc::new(Mutex::new(VecDeque::new())),
         }
     }
 
     /// Put text on the local clipboard. Used when a chat message arrives: the
     /// point of sending text between devices is to paste it on the far side.
     pub fn write_local(&self, text: &str) -> Result<(), IpcError> {
-        self.backend.write_text(text).map_err(clipboard_error)
+        // Remember this digest before the watcher can observe it. Chat text was
+        // previously written without recent_applied, so auto-clipboard saw it as
+        // a fresh local copy and offered the private message to every trusted
+        // device. The claim is released if the write fails.
+        let digest = *blake3::hash(text.as_bytes()).as_bytes();
+        let claimed = self.claim_applied(digest);
+        if let Err(error) = self.backend.write_text(text) {
+            if claimed {
+                self.release_applied(digest);
+            }
+            return Err(clipboard_error(error));
+        }
+        Ok(())
+    }
+
+    /// Queue the write for the dedicated clipboard thread and return. The
+    /// digest is claimed first so the auto-send watcher cannot echo it back.
+    pub fn write_local_nowait(&self, text: &str) -> Result<(), IpcError> {
+        let digest = *blake3::hash(text.as_bytes()).as_bytes();
+        let claimed = self.claim_applied(digest);
+        let recent = Arc::clone(&self.recent_applied);
+        let complete = Box::new(move |outcome: Result<(), String>| {
+            if outcome.is_err()
+                && claimed
+                && let Ok(mut recent) = recent.lock()
+            {
+                recent.retain(|entry| entry.digest != digest);
+            }
+        });
+        if let Err(error) = self.backend.write_text_nowait_with_callback(text, complete) {
+            if claimed {
+                self.release_applied(digest);
+            }
+            return Err(clipboard_error(error));
+        }
+        Ok(())
     }
 
     pub fn read_local_text(&self) -> Result<String, IpcError> {
@@ -314,460 +414,6 @@ impl ClipboardState {
                 .map(|shares| shares.iter().cloned().collect())
                 .unwrap_or_default(),
         }
-    }
-
-    pub fn begin_outgoing(
-        &self,
-        device_id: Uuid,
-        text: String,
-    ) -> Result<ClipboardOfferDraft, IpcError> {
-        if text.is_empty() {
-            return Err(IpcError {
-                code: "clipboard_empty".into(),
-                code_number: 4302,
-                message: "the system clipboard does not contain text".into(),
-                retryable: false,
-            });
-        }
-        if text.len() > fluxy_net::MAX_CLIPBOARD_BYTES {
-            return Err(IpcError {
-                code: "clipboard_too_large".into(),
-                code_number: 4303,
-                message: "clipboard text exceeds the 1 MiB limit".into(),
-                retryable: false,
-            });
-        }
-        let digest = *blake3::hash(text.as_bytes()).as_bytes();
-        if self.is_recent_applied(&digest) {
-            return Err(IpcError {
-                code: "clipboard_duplicate".into(),
-                code_number: 4305,
-                message: "this clipboard content was already received recently".into(),
-                retryable: false,
-            });
-        }
-        let now = now_ms();
-        let expires_at_ms = now + OFFER_TTL_MS;
-        let offer_id = Uuid::now_v7();
-        let preview = preview(&text);
-        let size_bytes = text.len() as u64;
-        let view = ClipboardShareView {
-            offer_id: offer_id.to_string(),
-            device_id: device_id.to_string(),
-            direction: ClipboardDirection::Sent,
-            state: ClipboardShareState::Offered,
-            preview: preview.clone(),
-            size_bytes,
-            created_at_ms: now,
-            expires_at_ms,
-            error_code: None,
-            error_message: None,
-        };
-        self.outgoing
-            .lock()
-            .map_err(|_| IpcError::internal("clipboard state unavailable"))?
-            .insert(
-                offer_id,
-                PendingOutgoing {
-                    device_id,
-                    digest,
-                    text,
-                },
-            );
-        self.push_share(view.clone());
-        self.trim_pending();
-        Ok(ClipboardOfferDraft {
-            offer_id,
-            size_bytes,
-            digest,
-            preview,
-            ttl_ms: OFFER_TTL_MS as u64,
-            view,
-        })
-    }
-
-    pub fn receive_offer(
-        &self,
-        device_id: Uuid,
-        offer_id: Uuid,
-        size_bytes: u64,
-        digest: [u8; 32],
-        preview: String,
-        ttl_ms: u64,
-    ) -> Vec<ClipboardEvent> {
-        if self.shares_contains(offer_id) {
-            return Vec::new();
-        }
-        if size_bytes > fluxy_net::MAX_CLIPBOARD_BYTES as u64 {
-            return Vec::new();
-        }
-        let ttl_ms = (ttl_ms as i64).clamp(MIN_OFFER_TTL_MS, MAX_OFFER_TTL_MS);
-        let now = now_ms();
-        let expires_at_ms = now + ttl_ms;
-        let preview = preview.chars().take(MAX_PREVIEW_CHARS).collect::<String>();
-        if self
-            .incoming
-            .lock()
-            .map(|incoming| incoming.len() >= MAX_PENDING_OFFERS)
-            .unwrap_or(false)
-        {
-            return Vec::new();
-        }
-        self.incoming
-            .lock()
-            .expect("clipboard incoming state")
-            .insert(
-                offer_id,
-                PendingIncoming {
-                    device_id,
-                    digest,
-                    size_bytes,
-                    expires_at_ms,
-                    accepted: false,
-                },
-            );
-        self.push_share(ClipboardShareView {
-            offer_id: offer_id.to_string(),
-            device_id: device_id.to_string(),
-            direction: ClipboardDirection::Received,
-            state: ClipboardShareState::Offered,
-            preview: preview.clone(),
-            size_bytes,
-            created_at_ms: now,
-            expires_at_ms,
-            error_code: None,
-            error_message: None,
-        });
-        vec![ClipboardEvent::OfferReceived {
-            offer_id: offer_id.to_string(),
-            device_id: device_id.to_string(),
-            text_preview: preview,
-            size_bytes,
-            expires_at_ms,
-        }]
-    }
-
-    pub fn accept(
-        &self,
-        device_id: Uuid,
-        offer_id: Uuid,
-    ) -> Result<(ClipboardAckDraft, ClipboardEvent), IpcError> {
-        self.expire_stale();
-        let mut incoming = self
-            .incoming
-            .lock()
-            .map_err(|_| IpcError::internal("clipboard state unavailable"))?;
-        let Some(pending) = incoming.get_mut(&offer_id) else {
-            return Err(offer_expired());
-        };
-        if pending.device_id != device_id {
-            return Err(IpcError::internal(
-                "clipboard offer belongs to another device",
-            ));
-        }
-        if pending.expires_at_ms <= now_ms() {
-            return Err(offer_expired());
-        }
-        pending.accepted = true;
-        drop(incoming);
-        self.update_share(offer_id, |share| {
-            share.state = ClipboardShareState::Accepted;
-        });
-        Ok((
-            ClipboardAckDraft {
-                offer_id,
-                accepted: true,
-                applied: false,
-                code: String::new(),
-                message: String::new(),
-            },
-            ClipboardEvent::Accepted {
-                offer_id: offer_id.to_string(),
-                device_id: device_id.to_string(),
-            },
-        ))
-    }
-
-    pub fn reject(
-        &self,
-        device_id: Uuid,
-        offer_id: Uuid,
-    ) -> Result<(ClipboardAckDraft, ClipboardEvent), IpcError> {
-        let removed = self
-            .incoming
-            .lock()
-            .map_err(|_| IpcError::internal("clipboard state unavailable"))?
-            .remove(&offer_id);
-        let Some(pending) = removed else {
-            return Err(offer_expired());
-        };
-        if pending.device_id != device_id {
-            return Err(IpcError::internal(
-                "clipboard offer belongs to another device",
-            ));
-        }
-        self.update_share(offer_id, |share| {
-            share.state = ClipboardShareState::Rejected;
-        });
-        Ok((
-            ClipboardAckDraft {
-                offer_id,
-                accepted: false,
-                applied: false,
-                code: "rejected".into(),
-                message: "the receiver rejected the clipboard offer".into(),
-            },
-            ClipboardEvent::Rejected {
-                offer_id: offer_id.to_string(),
-                device_id: device_id.to_string(),
-            },
-        ))
-    }
-
-    pub fn apply_text(
-        &self,
-        device_id: Uuid,
-        offer_id: Uuid,
-        text: String,
-        digest: [u8; 32],
-    ) -> (Vec<ClipboardEvent>, ClipboardAckDraft) {
-        self.expire_stale();
-        let pending = self.incoming.lock().ok().and_then(|incoming| {
-            incoming.get(&offer_id).map(|pending| {
-                (
-                    pending.device_id,
-                    pending.digest,
-                    pending.size_bytes,
-                    pending.expires_at_ms,
-                    pending.accepted,
-                )
-            })
-        });
-        let Some((pending_device, pending_digest, pending_size, expires_at, accepted)) = pending
-        else {
-            return (
-                Vec::new(),
-                failure_ack(
-                    offer_id,
-                    "offer_not_pending",
-                    "clipboard offer is no longer pending",
-                ),
-            );
-        };
-        if pending_device != device_id || !accepted {
-            return (
-                Vec::new(),
-                failure_ack(
-                    offer_id,
-                    "offer_not_accepted",
-                    "clipboard offer was not accepted on this device",
-                ),
-            );
-        }
-        if expires_at <= now_ms() {
-            if let Ok(mut incoming) = self.incoming.lock() {
-                incoming.remove(&offer_id);
-            }
-            return (
-                Vec::new(),
-                failure_ack(offer_id, "offer_expired", "clipboard offer expired"),
-            );
-        }
-        if let Ok(mut incoming) = self.incoming.lock() {
-            incoming.remove(&offer_id);
-        }
-        if pending_size != text.len() as u64 {
-            self.mark_share_failed(
-                offer_id,
-                "size_mismatch",
-                "clipboard text size did not match",
-            );
-            return (
-                vec![ClipboardEvent::ApplyFailed {
-                    offer_id: offer_id.to_string(),
-                    device_id: device_id.to_string(),
-                    code: "size_mismatch".into(),
-                    message: "clipboard text size did not match the offer".into(),
-                }],
-                failure_ack(
-                    offer_id,
-                    "size_mismatch",
-                    "clipboard text size did not match",
-                ),
-            );
-        }
-        if *blake3::hash(text.as_bytes()).as_bytes() != digest || digest != pending_digest {
-            self.mark_share_failed(
-                offer_id,
-                "digest_mismatch",
-                "clipboard text digest did not match",
-            );
-            return (
-                vec![ClipboardEvent::ApplyFailed {
-                    offer_id: offer_id.to_string(),
-                    device_id: device_id.to_string(),
-                    code: "digest_mismatch".into(),
-                    message: "clipboard text digest did not match the offer".into(),
-                }],
-                failure_ack(
-                    offer_id,
-                    "digest_mismatch",
-                    "clipboard text digest did not match",
-                ),
-            );
-        }
-        if !self.claim_applied(digest) {
-            self.mark_share_failed(
-                offer_id,
-                "duplicate_content",
-                "this clipboard content was already applied recently",
-            );
-            return (
-                vec![ClipboardEvent::ApplyFailed {
-                    offer_id: offer_id.to_string(),
-                    device_id: device_id.to_string(),
-                    code: "duplicate_content".into(),
-                    message: "this clipboard content was already applied recently".into(),
-                }],
-                failure_ack(
-                    offer_id,
-                    "duplicate_content",
-                    "this clipboard content was already applied recently",
-                ),
-            );
-        }
-        match self.backend.write_text(&text) {
-            Ok(()) => {
-                self.update_share(offer_id, |share| {
-                    share.state = ClipboardShareState::Applied;
-                    share.error_code = None;
-                    share.error_message = None;
-                });
-                (
-                    vec![ClipboardEvent::Applied {
-                        offer_id: offer_id.to_string(),
-                        device_id: device_id.to_string(),
-                    }],
-                    ClipboardAckDraft {
-                        offer_id,
-                        accepted: true,
-                        applied: true,
-                        code: String::new(),
-                        message: String::new(),
-                    },
-                )
-            }
-            Err(error) => {
-                self.release_applied(digest);
-                self.mark_share_failed(offer_id, "clipboard_write_failed", &error);
-                (
-                    vec![ClipboardEvent::ApplyFailed {
-                        offer_id: offer_id.to_string(),
-                        device_id: device_id.to_string(),
-                        code: "clipboard_write_failed".into(),
-                        message: error.clone(),
-                    }],
-                    failure_ack(offer_id, "clipboard_write_failed", &error),
-                )
-            }
-        }
-    }
-
-    pub fn receive_ack(
-        &self,
-        device_id: Uuid,
-        offer_id: Uuid,
-        accepted: bool,
-        applied: bool,
-        code: String,
-        message: String,
-    ) -> (Vec<ClipboardEvent>, Option<ClipboardFollowUp>) {
-        self.expire_stale();
-        let pending_device = self
-            .outgoing
-            .lock()
-            .ok()
-            .and_then(|outgoing| outgoing.get(&offer_id).map(|pending| pending.device_id));
-        let Some(pending_device) = pending_device else {
-            return (Vec::new(), None);
-        };
-        if pending_device != device_id {
-            return (Vec::new(), None);
-        }
-        if !accepted {
-            self.remove_outgoing(offer_id);
-            self.update_share(offer_id, |share| {
-                share.state = ClipboardShareState::Rejected;
-            });
-            return (
-                vec![ClipboardEvent::Rejected {
-                    offer_id: offer_id.to_string(),
-                    device_id: device_id.to_string(),
-                }],
-                None,
-            );
-        }
-        if applied {
-            self.remove_outgoing(offer_id);
-            let failed = !code.is_empty();
-            self.update_share(offer_id, |share| {
-                share.state = if failed {
-                    ClipboardShareState::Failed
-                } else {
-                    ClipboardShareState::Applied
-                };
-                share.error_code = failed.then(|| code.clone());
-                share.error_message = failed.then(|| message.clone());
-            });
-            return (
-                vec![if failed {
-                    ClipboardEvent::ApplyFailed {
-                        offer_id: offer_id.to_string(),
-                        device_id: device_id.to_string(),
-                        code,
-                        message,
-                    }
-                } else {
-                    ClipboardEvent::Applied {
-                        offer_id: offer_id.to_string(),
-                        device_id: device_id.to_string(),
-                    }
-                }],
-                None,
-            );
-        }
-        if code.is_empty() {
-            self.update_share(offer_id, |share| {
-                share.state = ClipboardShareState::Sending;
-            });
-            let text = self.outgoing.lock().ok().and_then(|outgoing| {
-                outgoing
-                    .get(&offer_id)
-                    .map(|item| (item.text.clone(), item.digest))
-            });
-            return (
-                vec![ClipboardEvent::Accepted {
-                    offer_id: offer_id.to_string(),
-                    device_id: device_id.to_string(),
-                }],
-                text.map(|(text, digest)| ClipboardFollowUp::SendText {
-                    offer_id,
-                    text,
-                    digest,
-                }),
-            );
-        }
-        self.remove_outgoing(offer_id);
-        self.mark_share_failed(offer_id, &code, &message);
-        (
-            vec![ClipboardEvent::ApplyFailed {
-                offer_id: offer_id.to_string(),
-                device_id: device_id.to_string(),
-                code,
-                message,
-            }],
-            None,
-        )
     }
 
     pub fn mark_failed(&self, offer_id: Uuid, code: &str, message: &str) -> ClipboardEvent {
@@ -1151,432 +797,5 @@ fn now_ms() -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct FakeClipboard {
-        text: Mutex<String>,
-        writes: AtomicUsize,
-    }
-
-    impl FakeClipboard {
-        fn new() -> Self {
-            Self {
-                text: Mutex::new(String::new()),
-                writes: AtomicUsize::new(0),
-            }
-        }
-    }
-
-    impl TextClipboard for FakeClipboard {
-        fn read_text(&self) -> Result<String, String> {
-            Ok(self.text.lock().unwrap().clone())
-        }
-
-        fn write_text(&self, text: &str) -> Result<(), String> {
-            *self.text.lock().unwrap() = text.to_string();
-            self.writes.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        }
-    }
-
-    fn fixture() -> (Arc<FakeClipboard>, ClipboardState) {
-        let clipboard = Arc::new(FakeClipboard::new());
-        let state = ClipboardState::new(clipboard.clone());
-        (clipboard, state)
-    }
-
-    #[test]
-    fn the_watcher_sends_only_after_the_value_has_been_stable() {
-        let mut watcher = ClipboardWatcher::new();
-        let none = |_: &[u8; 32]| false;
-        let start = Instant::now();
-        // First sighting only records the candidate.
-        assert!(watcher.poll("hello", start, &none).is_none());
-        // A different value restarts the debounce window.
-        assert!(
-            watcher
-                .poll("hello!", start + CLIPBOARD_DEBOUNCE, &none)
-                .is_none()
-        );
-        assert!(
-            watcher
-                .poll("hello!", start + CLIPBOARD_DEBOUNCE * 2, &none)
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn the_watcher_never_sends_the_same_content_twice() {
-        let mut watcher = ClipboardWatcher::new();
-        let none = |_: &[u8; 32]| false;
-        let start = Instant::now();
-        assert!(watcher.poll("hello", start, &none).is_none());
-        assert!(
-            watcher
-                .poll("hello", start + CLIPBOARD_DEBOUNCE, &none)
-                .is_some()
-        );
-        // The same text stays quiet even after a long time.
-        assert!(
-            watcher
-                .poll("hello", start + CLIPBOARD_DEBOUNCE * 10, &none)
-                .is_none()
-        );
-        // New content is a new candidate.
-        assert!(
-            watcher
-                .poll("world", start + CLIPBOARD_DEBOUNCE * 11, &none)
-                .is_none()
-        );
-        assert!(
-            watcher
-                .poll("world", start + CLIPBOARD_DEBOUNCE * 12, &none)
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn received_content_is_never_sent_back() {
-        let mut watcher = ClipboardWatcher::new();
-        let applied = *blake3::hash(b"from the peer").as_bytes();
-        let recent = move |digest: &[u8; 32]| *digest == applied;
-        let start = Instant::now();
-        // The text is stable for a long time, so only the echo rule can stop it.
-        assert!(watcher.poll("from the peer", start, &recent).is_none());
-        assert!(
-            watcher
-                .poll("from the peer", start + CLIPBOARD_DEBOUNCE, &recent)
-                .is_none()
-        );
-        assert!(
-            watcher
-                .poll("from the peer", start + CLIPBOARD_DEBOUNCE * 5, &recent)
-                .is_none()
-        );
-        // Local content is unaffected by the ring.
-        assert!(watcher.poll("typed here", start, &recent).is_none());
-        assert!(
-            watcher
-                .poll("typed here", start + CLIPBOARD_DEBOUNCE, &recent)
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn enabling_the_watcher_does_not_send_what_is_already_on_the_clipboard() {
-        let mut watcher = ClipboardWatcher::new();
-        let none = |_: &[u8; 32]| false;
-        let start = Instant::now();
-        // The switch is turned on while a password is on the clipboard.
-        watcher.prime("correct horse battery staple");
-        assert!(
-            watcher
-                .poll("correct horse battery staple", start, &none)
-                .is_none()
-        );
-        assert!(
-            watcher
-                .poll(
-                    "correct horse battery staple",
-                    start + CLIPBOARD_DEBOUNCE * 10,
-                    &none
-                )
-                .is_none()
-        );
-        // What the user copies next is still sent.
-        assert!(watcher.poll("next", start, &none).is_none());
-        assert!(
-            watcher
-                .poll("next", start + CLIPBOARD_DEBOUNCE, &none)
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn the_watcher_ignores_empty_and_oversized_content() {
-        let mut watcher = ClipboardWatcher::new();
-        let none = |_: &[u8; 32]| false;
-        let start = Instant::now();
-        assert!(watcher.poll("", start, &none).is_none());
-        assert!(
-            watcher
-                .poll("", start + CLIPBOARD_DEBOUNCE, &none)
-                .is_none()
-        );
-        let huge = "x".repeat(fluxy_net::MAX_CLIPBOARD_BYTES + 1);
-        assert!(watcher.poll(&huge, start, &none).is_none());
-        assert!(
-            watcher
-                .poll(&huge, start + CLIPBOARD_DEBOUNCE, &none)
-                .is_none()
-        );
-        // Turning the switch off and on again starts from a fresh observation.
-        assert!(watcher.poll("fresh", start, &none).is_none());
-        watcher.reset();
-        assert!(
-            watcher
-                .poll("fresh", start + CLIPBOARD_DEBOUNCE, &none)
-                .is_none()
-        );
-        assert!(
-            watcher
-                .poll("fresh", start + CLIPBOARD_DEBOUNCE * 2, &none)
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn a_counterless_tick_reuses_the_digest_of_unchanged_text() {
-        let mut cache = ClipboardWatchCache::default();
-        // No counter: the text comparison is what avoids the hash.
-        assert!(cache.digest_if_unchanged("hello").is_none());
-        cache.record(None, [1; 32], "hello");
-        assert_eq!(cache.digest_if_unchanged("hello"), Some([1; 32]));
-        assert!(cache.digest_if_unchanged("world").is_none());
-    }
-
-    #[test]
-    fn an_unchanged_token_reuses_the_last_read() {
-        let mut cache = ClipboardWatchCache::default();
-        // Nothing has been read yet, so the first tick has to read.
-        assert!(cache.reusable(Some(7)).is_none());
-
-        cache.record(Some(7), [1; 32], "hello");
-        assert_eq!(cache.reusable(Some(7)), Some(([1; 32], "hello")));
-        // A changed counter forces a read, and so does resetting the cache
-        // when the switch is turned off.
-        assert!(cache.reusable(Some(8)).is_none());
-        cache.reset();
-        assert!(cache.reusable(Some(7)).is_none());
-
-        // Platforms without a counter return None on every tick.
-        cache.record(Some(7), [1; 32], "hello");
-        assert!(cache.reusable(None).is_none());
-    }
-
-    #[test]
-    fn outgoing_offer_waits_for_acceptance_before_text() {
-        let (_, state) = fixture();
-        let device = Uuid::now_v7();
-        let draft = state.begin_outgoing(device, "hello".into()).unwrap();
-        assert_eq!(
-            state.share(draft.offer_id).unwrap().state,
-            ClipboardShareState::Offered
-        );
-
-        let (events, follow_up) = state.receive_ack(
-            device,
-            draft.offer_id,
-            true,
-            false,
-            String::new(),
-            String::new(),
-        );
-        assert!(matches!(
-            events.as_slice(),
-            [ClipboardEvent::Accepted { .. }]
-        ));
-        match follow_up {
-            Some(ClipboardFollowUp::SendText { text, digest, .. }) => {
-                assert_eq!(text, "hello");
-                assert_eq!(digest, draft.digest);
-            }
-            other => panic!("expected text follow up, got {other:?}"),
-        }
-
-        let (events, follow_up) = state.receive_ack(
-            device,
-            draft.offer_id,
-            true,
-            true,
-            String::new(),
-            String::new(),
-        );
-        assert!(matches!(
-            events.as_slice(),
-            [ClipboardEvent::Applied { .. }]
-        ));
-        assert!(follow_up.is_none());
-        assert_eq!(
-            state.share(draft.offer_id).unwrap().state,
-            ClipboardShareState::Applied
-        );
-    }
-
-    #[test]
-    fn incoming_text_is_not_written_before_acceptance() {
-        let (clipboard, state) = fixture();
-        let device = Uuid::now_v7();
-        let digest = *blake3::hash(b"secret").as_bytes();
-        let offers =
-            state.receive_offer(device, Uuid::now_v7(), 6, digest, "secret".into(), 120_000);
-        let offer_id = match offers.as_slice() {
-            [ClipboardEvent::OfferReceived { offer_id, .. }] => Uuid::parse_str(offer_id).unwrap(),
-            other => panic!("expected offer event, got {other:?}"),
-        };
-        let (_, ack) = state.apply_text(device, offer_id, "secret".into(), digest);
-        assert_eq!(ack.code, "offer_not_accepted");
-        assert_eq!(clipboard.writes.load(Ordering::SeqCst), 0);
-        assert!(clipboard.read_text().unwrap().is_empty());
-    }
-
-    #[test]
-    fn accepted_text_is_verified_and_written_exactly_once() {
-        let (clipboard, state) = fixture();
-        let device = Uuid::now_v7();
-        let text = "line one\nline two";
-        let digest = *blake3::hash(text.as_bytes()).as_bytes();
-        let offer_id = Uuid::now_v7();
-        state.receive_offer(
-            device,
-            offer_id,
-            text.len() as u64,
-            digest,
-            text.into(),
-            120_000,
-        );
-        let (ack, _) = state.accept(device, offer_id).unwrap();
-        assert!(ack.accepted);
-
-        let (events, ack) = state.apply_text(device, offer_id, text.into(), digest);
-        assert!(ack.applied);
-        assert!(matches!(
-            events.as_slice(),
-            [ClipboardEvent::Applied { .. }]
-        ));
-        assert_eq!(clipboard.read_text().unwrap(), text);
-        assert_eq!(clipboard.writes.load(Ordering::SeqCst), 1);
-        assert_eq!(
-            state.share(offer_id).unwrap().state,
-            ClipboardShareState::Applied
-        );
-    }
-
-    #[test]
-    fn applied_content_is_not_written_twice_or_sent_back() {
-        let (clipboard, state) = fixture();
-        let device = Uuid::now_v7();
-        let text = "loop guard";
-        let digest = *blake3::hash(text.as_bytes()).as_bytes();
-        let first = Uuid::now_v7();
-        state.receive_offer(
-            device,
-            first,
-            text.len() as u64,
-            digest,
-            text.into(),
-            120_000,
-        );
-        state.accept(device, first).unwrap();
-        let (_, ack) = state.apply_text(device, first, text.into(), digest);
-        assert!(ack.applied);
-        assert!(state.is_recent_applied(&digest));
-
-        let second = Uuid::now_v7();
-        state.receive_offer(
-            device,
-            second,
-            text.len() as u64,
-            digest,
-            text.into(),
-            120_000,
-        );
-        state.accept(device, second).unwrap();
-        let (events, ack) = state.apply_text(device, second, text.into(), digest);
-        assert!(!ack.applied);
-        assert_eq!(ack.code, "duplicate_content");
-        assert!(matches!(
-            events.as_slice(),
-            [ClipboardEvent::ApplyFailed { .. }]
-        ));
-        assert_eq!(clipboard.writes.load(Ordering::SeqCst), 1);
-
-        let error = state.begin_outgoing(device, text.into()).unwrap_err();
-        assert_eq!(error.code, "clipboard_duplicate");
-        assert!(state.begin_outgoing(device, "fresh text".into()).is_ok());
-    }
-
-    #[test]
-    fn digest_mismatch_never_writes() {
-        let (clipboard, state) = fixture();
-        let device = Uuid::now_v7();
-        let text = "expected";
-        let digest = *blake3::hash(text.as_bytes()).as_bytes();
-        let offer_id = Uuid::now_v7();
-        state.receive_offer(
-            device,
-            offer_id,
-            text.len() as u64,
-            digest,
-            "expected".into(),
-            120_000,
-        );
-        state.accept(device, offer_id).unwrap();
-
-        let (events, ack) = state.apply_text(device, offer_id, "tampered".into(), digest);
-        assert!(!ack.applied);
-        assert_eq!(ack.code, "digest_mismatch");
-        assert!(matches!(
-            events.as_slice(),
-            [ClipboardEvent::ApplyFailed { .. }]
-        ));
-        assert_eq!(clipboard.writes.load(Ordering::SeqCst), 0);
-    }
-
-    #[test]
-    fn rejection_sends_decline_and_keeps_clipboard_untouched() {
-        let (clipboard, state) = fixture();
-        let device = Uuid::now_v7();
-        let offer_id = Uuid::now_v7();
-        state.receive_offer(
-            device,
-            offer_id,
-            4,
-            *blake3::hash(b"nope").as_bytes(),
-            "nope".into(),
-            120_000,
-        );
-        let (ack, event) = state.reject(device, offer_id).unwrap();
-        assert!(!ack.accepted);
-        assert!(matches!(event, ClipboardEvent::Rejected { .. }));
-        assert_eq!(clipboard.writes.load(Ordering::SeqCst), 0);
-        assert_eq!(
-            state.share(offer_id).unwrap().state,
-            ClipboardShareState::Rejected
-        );
-    }
-
-    #[test]
-    fn oversized_offer_is_ignored() {
-        let (_, state) = fixture();
-        let events = state.receive_offer(
-            Uuid::now_v7(),
-            Uuid::now_v7(),
-            (fluxy_net::MAX_CLIPBOARD_BYTES + 1) as u64,
-            [0u8; 32],
-            "too big".into(),
-            120_000,
-        );
-        assert!(events.is_empty());
-        assert!(state.snapshot().shares.is_empty());
-    }
-
-    #[test]
-    fn revoke_drops_the_peer_share() {
-        let (_, state) = fixture();
-        let device = Uuid::now_v7();
-        let offer_id = Uuid::now_v7();
-        state.receive_offer(
-            device,
-            offer_id,
-            2,
-            *blake3::hash(b"hi").as_bytes(),
-            "hi".into(),
-            120_000,
-        );
-        state.revoke(device);
-        assert!(state.share(offer_id).is_none());
-    }
-}
+#[path = "clipboard_tests.rs"]
+mod tests;

@@ -4,13 +4,27 @@
 use super::*;
 
 impl TransferRuntime {
+    #[tracing::instrument(skip_all, fields(transfer_id = %record.transfer_id, file = %record.file_name))]
     pub(super) async fn run_sender(self: Arc<Self>, record: Arc<TransferRecord>) {
         self.enter_transfer();
+        let attempt = record.attempt.load(Ordering::SeqCst);
         let outcome = self.send_inner(&record).await;
         self.leave_transfer();
         match outcome {
-            Ok(()) => self.complete(&record),
-            Err(SendFailure::Canceled) => self.cancelled(&record),
+            Ok(()) => {
+                if record.deduplicated.load(Ordering::SeqCst) {
+                    self.complete(&record);
+                } else {
+                    self.await_receiver_verification(&record, attempt).await;
+                }
+            }
+            Err(SendFailure::Canceled) => {
+                // A peer TransferError already set Failed and then cancelled
+                // the control to wake claim(): do not overwrite it with Canceled.
+                if !record.state().is_terminal() && record.state() != TransferState::Failed {
+                    self.cancelled(&record);
+                }
+            }
             // The TRANSFER_REJECT frame carries the peer's own code and message
             // and is handled before the waiting send task wakes. Only fill in a
             // generic reason when nothing was recorded, or a full receiver or a
@@ -31,8 +45,46 @@ impl TransferRuntime {
             // A cancel can arrive after the decision; the send file error is
             // the same cancellation, so the row must end Cancelled rather than
             // Failed.
-            Err(SendFailure::Transfer(TransferError::Canceled)) => self.cancelled(&record),
+            Err(SendFailure::Transfer(TransferError::Canceled)) => {
+                if !record.state().is_terminal() && record.state() != TransferState::Failed {
+                    self.cancelled(&record);
+                }
+            }
             Err(SendFailure::Transfer(error)) => self.fail(&record, error),
+        }
+    }
+
+    /// send_file ending only means every chunk was acknowledged. The receiver
+    /// sends TransferComplete *after* its finalize/rename succeeded; waiting for
+    /// that verdict closes the window where a failed finalize still produced a
+    /// Completed local row and raced the later Error frame.
+    async fn await_receiver_verification(
+        self: &Arc<Self>,
+        record: &Arc<TransferRecord>,
+        attempt: u64,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while record.attempt.load(Ordering::SeqCst) == attempt
+            && matches!(
+                record.state(),
+                TransferState::Transferring | TransferState::Paused
+            )
+        {
+            if Instant::now() >= deadline {
+                // Old peers (and tests with no peer) still had no final ack.
+                // Only complete if this record is still the attempt this waiter
+                // belongs to; Retry may have reused the same id.
+                if record.attempt.load(Ordering::SeqCst) == attempt
+                    && matches!(
+                        record.state(),
+                        TransferState::Transferring | TransferState::Paused
+                    )
+                {
+                    self.complete(record);
+                }
+                return;
+            }
+            tokio::time::sleep(PROGRESS_THROTTLE).await;
         }
     }
 
@@ -46,6 +98,11 @@ impl TransferRuntime {
             .map(|barrier| BatchArrival::new(barrier.clone()));
         let session = self.wait_for_session(record).await?;
         *lock(&record.session) = Some(session.clone());
+        if record.batch.is_some() && !supports_feature(session.capabilities.as_ref(), "folder") {
+            return Err(SendFailure::Transfer(TransferError::Control(
+                "the peer does not support folder transfers".into(),
+            )));
+        }
         let manifest_started = Instant::now();
         // Hash under a gate: a batch releases its offers together, but it must
         // not hash a hundred files at once. The permit is dropped before the
@@ -103,24 +160,50 @@ impl TransferRuntime {
                 offer.total_bytes = send.plan.total_bytes();
             }
         }
-        session
+        let sent = session
             .sender
             .send_transfer(TransferMessage::Offer(Box::new(offer)))
-            .await
-            .map_err(|error| {
-                tracing::warn!(%error, "sending the transfer offer failed");
-                SendFailure::Transfer(TransferError::Control(error.to_string()))
-            })?;
+            .await;
+        // Once an offer carrying the shared entry list has gone out, nothing
+        // reads this folder BatchSend again: later retries already skip the
+        // list via entries_taken. Release it instead of keeping every folder
+        // plan for the lifetime of the window.
+        if sent.is_ok()
+            && let Some(tag) = &record.batch
+        {
+            lock(&self.batch_sends).remove(&tag.batch_id);
+        }
+        sent.map_err(|error| {
+            tracing::warn!(%error, "sending the transfer offer failed");
+            SendFailure::Transfer(TransferError::Control(error.to_string()))
+        })?;
         tracing::debug!(file = %record.file_name, "offer sent; waiting for the peer decision");
         if self.wait_for_decision(record).await? {
             tracing::info!(file = %record.file_name, "the receiver already has this content; nothing to send");
             return Ok(());
         }
-        record.set_state(TransferState::Transferring);
+        // A pause can land while preparing, including while waiting for the
+        // peer decision. Do not let the write below turn that Paused state back
+        // into Transferring: wait for a real Resume (or Cancel) first.
+        while record.control().is_paused() {
+            if record.control().is_cancelled() {
+                return Err(SendFailure::Canceled);
+            }
+            tokio::time::sleep(PROGRESS_THROTTLE).await;
+        }
+        if record.control().is_cancelled() {
+            return Err(SendFailure::Canceled);
+        }
+        if !record.set_state(TransferState::Transferring) {
+            return Err(SendFailure::Transfer(TransferError::Control(
+                "the transfer is no longer active".into(),
+            )));
+        }
         let identity = self
             .identity()
             .map_err(|error| SendFailure::Transfer(TransferError::Control(error.message)))?;
         let control = record.control();
+        let transfer_config = effective_transfer_config(self.config, session.capabilities.as_ref());
         match send_file(
             &session.connection,
             &identity,
@@ -128,7 +211,7 @@ impl TransferRuntime {
             record.transfer_id,
             manifest,
             source,
-            self.config,
+            transfer_config,
             Some(&control),
         )
         .await
@@ -199,21 +282,38 @@ impl TransferRuntime {
             .clone()
             .ok_or(SendFailure::Transfer(TransferError::Timeout))?;
         let manager = self.manager();
-        let source = manager
+        let source: Arc<dyn FileSource> = manager
             .open_source(plan.handle)
-            .map_err(|error| SendFailure::Transfer(error.into()))?;
-        let key = ManifestCache::key_for_source(&plan.source_key, BLOCK_SIZE);
+            .map_err(|error| SendFailure::Transfer(error.into()))?
+            .into();
+        let block_size = lock(&record.session)
+            .as_ref()
+            .and_then(|session| session.capabilities.as_ref())
+            .map(|caps| negotiated_block_size(Some(caps)))
+            .unwrap_or(BLOCK_SIZE);
+        let key = ManifestCache::key_for_source(&plan.source_key, block_size);
         let options = ManifestOptions {
-            block_size: BLOCK_SIZE,
+            block_size,
             ..ManifestOptions::default()
         };
-        let cached = self
-            .manifests
-            .get_or_compute(&key, source.as_ref(), options, &mut |_progress| {})
-            .map_err(|error| {
-                SendFailure::Transfer(TransferError::InvalidManifest(error.to_string()))
-            })?;
-        Ok((Arc::new(cached.manifest), Arc::from(source)))
+        // BLAKE3 over a whole file is CPU-bound and runs for seconds on a large
+        // file. Awaiting that directly on the async worker stalled every other
+        // transfer task and the chat/session loops sharing it.
+        let manifests = self.manifests.clone();
+        let hashing_source = source.clone();
+        let cached = tokio::task::spawn_blocking(move || {
+            manifests.get_or_compute(&key, hashing_source.as_ref(), options, &mut |_progress| {})
+        })
+        .await
+        .map_err(|error| {
+            SendFailure::Transfer(TransferError::Control(format!(
+                "manifest hashing task failed: {error}"
+            )))
+        })?
+        .map_err(|error| {
+            SendFailure::Transfer(TransferError::InvalidManifest(error.to_string()))
+        })?;
+        Ok((Arc::new(cached.manifest), source))
     }
 
     async fn wait_for_decision(&self, record: &Arc<TransferRecord>) -> Result<bool, SendFailure> {

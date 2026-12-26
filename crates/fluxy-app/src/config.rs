@@ -222,20 +222,43 @@ impl AppConfig {
             return Ok(Self::default());
         }
         let bytes = fs::read(path)?;
-        let mut config: Self = serde_json::from_slice(&bytes)?;
+        let mut config = match serde_json::from_slice::<Self>(&bytes) {
+            Ok(config) if config.version == CONFIG_VERSION => config,
+            Ok(_) => {
+                tracing::warn!(
+                    "config has an unsupported version; keeping a backup and using defaults"
+                );
+                return Ok(Self::recover_corrupt(path));
+            }
+            Err(error) => {
+                tracing::warn!(%error, "config could not be parsed; keeping a backup and using defaults");
+                return Ok(Self::recover_corrupt(path));
+            }
+        };
         // A config written before the port was pinned carries 0, meaning "any".
         // Adopting the fixed port here upgrades it without a version bump.
         if config.listen_port == 0 {
             config.listen_port = DEFAULT_LISTEN_PORT;
         }
-        if config.version != CONFIG_VERSION {
-            return Err(Error::new(
-                ErrorCode::Protocol,
-                "unsupported config version",
-                false,
-            ));
-        }
         Ok(config)
+    }
+
+    /// Start with defaults instead of refusing to open the app forever. The
+    /// original bytes are kept next to the config for a later bug report.
+    fn recover_corrupt(path: &Path) -> Self {
+        let backup = path.with_extension("json.corrupt");
+        if let Err(error) = fs::copy(path, &backup) {
+            // Without a copy the original bytes are the only record of the
+            // user's settings: return defaults in memory and retry on the next
+            // launch rather than replacing the file we could not back up.
+            tracing::warn!(%error, "could not keep a copy of the broken config; keeping it in place");
+            return Self::default();
+        }
+        let fallback = Self::default();
+        if let Err(error) = fallback.save(path) {
+            tracing::warn!(%error, "could not replace the broken config with defaults");
+        }
+        fallback
     }
 
     pub fn save(&self, path: &Path) -> Result<(), Error> {
@@ -244,7 +267,13 @@ impl AppConfig {
         }
         let mut tmp = PathBuf::from(path);
         tmp.set_extension("tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        let bytes = serde_json::to_vec_pretty(self)?;
+        {
+            use std::io::Write as _;
+            let mut file = fs::File::create(&tmp)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+        }
         fs::rename(&tmp, path)?;
         Ok(())
     }
@@ -492,6 +521,28 @@ mod tests {
         let loaded = AppConfig::load_or_default(&path).unwrap();
         assert!(loaded.network.is_auto());
         assert_eq!(loaded.network.address, None);
+    }
+
+    #[test]
+    fn a_corrupt_config_is_backed_up_and_replaced_with_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        fs::write(&path, b"{not valid json").unwrap();
+        let loaded = AppConfig::load_or_default(&path).unwrap();
+        assert_eq!(loaded, AppConfig::default());
+        assert!(path.with_extension("json.corrupt").exists());
+        assert!(AppConfig::load_or_default(&path).is_ok());
+    }
+
+    #[test]
+    fn a_corrupt_config_is_not_replaced_when_its_backup_cannot_be_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        fs::write(&path, b"{not valid json").unwrap();
+        fs::create_dir(path.with_extension("json.corrupt")).unwrap();
+        let loaded = AppConfig::load_or_default(&path).unwrap();
+        assert_eq!(loaded, AppConfig::default());
+        assert_eq!(fs::read(&path).unwrap(), b"{not valid json");
     }
 
     #[test]

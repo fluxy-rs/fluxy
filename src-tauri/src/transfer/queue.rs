@@ -69,8 +69,9 @@ impl TransferRuntime {
     /// three files is one question, and holding part of it behind the cap made
     /// the receiver answer that question once per wave.
     pub fn pump_queue(self: &Arc<Self>) {
+        let _pump = lock(&self.pump_lock);
         let limit = self.max_active();
-        while self.active_count() < limit {
+        while self.occupied() < limit {
             let Some(record) = self.claim_next_queued() else {
                 break;
             };
@@ -104,7 +105,8 @@ impl TransferRuntime {
     /// accepted at once. Only this keeps the pulls at the configured
     /// concurrency instead of starting one per accepted file.
     pub fn pump_receives(self: &Arc<Self>) {
-        while self.active_count() < self.max_active() {
+        let _pump = lock(&self.pump_lock);
+        while self.occupied() < self.max_active() {
             let Some(record) = self.claim_next_queued_receive() else {
                 break;
             };
@@ -141,8 +143,10 @@ impl TransferRuntime {
             }
         }
         let record = next.cloned();
-        if let Some(record) = &record {
-            record.set_state(TransferState::Preparing);
+        if let Some(record) = &record
+            && !record.set_state(TransferState::Preparing)
+        {
+            return None;
         }
         record
     }
@@ -165,8 +169,10 @@ impl TransferRuntime {
             }
         }
         let record = next.cloned();
-        if let Some(record) = &record {
-            record.set_state(TransferState::Preparing);
+        if let Some(record) = &record
+            && !record.set_state(TransferState::Preparing)
+        {
+            return None;
         }
         record
     }
@@ -191,8 +197,10 @@ impl TransferRuntime {
             }
         }
         let record = next.cloned();
-        if let Some(record) = &record {
-            record.set_state(TransferState::Preparing);
+        if let Some(record) = &record
+            && !record.set_state(TransferState::Preparing)
+        {
+            return None;
         }
         record
     }

@@ -14,6 +14,9 @@ mod receiver;
 mod registry;
 mod resume;
 mod sender;
+mod transfer_actions;
+mod transfer_completion;
+mod transfer_control;
 
 use batch::*;
 use queue::*;
@@ -39,7 +42,7 @@ use fluxy_net::session::{
     BatchEntryWire, ControlSender, SessionEvent, TransferMessage, TransferOfferDraft,
 };
 use fluxy_net::transfer::{
-    TransferConfig, TransferOptions, prepare_sink, receive_file_resumable, send_file,
+    TransferConfig, TransferOptions, prepare_sink_for_attempt, receive_file_resumable, send_file,
 };
 use fluxy_net::{CheckpointResume, TransferError};
 use quinn::Connection;
@@ -92,6 +95,20 @@ const BLOCK_SIZE: u32 = 4 * 1024 * 1024;
 pub const MAX_BATCH_FILES: usize = 100;
 /// At most this many folders can arrive in one drop.
 pub const MAX_DROPPED_FOLDERS: usize = 10;
+/// The duplicate-receive shortcut is a cache, not a ledger: cap it so a long
+/// running window cannot retain one hash for every file it ever received.
+const MAX_RECEIVED_HASHES: usize = 4096;
+/// Bound the picked-but-not-yet-started file handles. Entries referenced by a
+/// transfer record are never evicted; stale pick handles beyond the cap are.
+const MAX_REGISTERED_FILES: usize = 512;
+/// Bound folder handles that the picker has registered but not started yet.
+const MAX_FOLDER_SELECTIONS: usize = 64;
+/// Keep recent terminal history for the UI/reveal actions, but do not let a
+/// process that has seen years of transfers retain every record forever.
+const MAX_TRANSFER_RECORDS: usize = 1000;
+/// Bound the receiver-side per-batch directory/mtime bookkeeping. Batches with
+/// any live or retained record are never dropped.
+const MAX_BATCH_ROOTS: usize = 256;
 
 /// States that own one of the global active-transfer slots.
 fn is_active_state(state: TransferState) -> bool {
@@ -108,6 +125,47 @@ pub struct TransferSession {
     pub sender: ControlSender,
     pub connection: Connection,
     pub session_id: Uuid,
+    /// The limits negotiated for this connection. `None` for tests or a session
+    /// built without a handshake: callers then use the protocol defaults.
+    pub capabilities: Option<fluxy_proto::Capabilities>,
+}
+
+/// Apply the peer's advertised stream cap to a transfer. With no negotiated
+/// capabilities (tests, older handmade sessions) the local default is kept.
+fn effective_transfer_config(
+    mut config: TransferConfig,
+    capabilities: Option<&fluxy_proto::Capabilities>,
+) -> TransferConfig {
+    if let Some(capabilities) = capabilities {
+        let advertised = capabilities.max_streams as usize;
+        if advertised > 0 {
+            config.scheduler.streams = config.scheduler.streams.min(advertised).max(1);
+        }
+        if capabilities.max_chunk_size > 0 {
+            config.max_chunk_bytes = config
+                .max_chunk_bytes
+                .min(capabilities.max_chunk_size as usize);
+        }
+    }
+    config
+}
+
+/// Whether both sides negotiated a capability feature. A session with no
+/// capabilities is a legacy/test session: keep the old behavior rather than
+/// locking it out because the list is empty.
+fn supports_feature(capabilities: Option<&fluxy_proto::Capabilities>, feature: &str) -> bool {
+    capabilities.is_none_or(|caps| caps.features.iter().any(|value| value == feature))
+}
+
+/// Choose a manifest block size the peer can still accept. A block is exactly
+/// one chunk; using the local 4 MiB default against a peer advertising less
+/// made its first read reject the chunk after the whole manifest had transferred.
+fn negotiated_block_size(capabilities: Option<&fluxy_proto::Capabilities>) -> u32 {
+    capabilities
+        .map(|cap| cap.max_chunk_size)
+        .filter(|size| *size > 0)
+        .map(|size| size.clamp(1, BLOCK_SIZE))
+        .unwrap_or(BLOCK_SIZE)
 }
 
 /// Coalesces progress updates to at most one per interval.
@@ -190,9 +248,10 @@ impl SpeedMeter {
 struct OfferPlan {
     manifest: Manifest,
     file_name: String,
-    /// Directory a received file lands in. A batch file belongs under
-    /// `<received>/<root_name>/<parent of relative_path>`; None means the
-    /// manager's own root, which is the single-file case.
+    /// Directory a received file lands in, captured when the offer arrives:
+    /// `<received>/<root_name>/<parent of relative_path>` for a batch file and
+    /// the then-current receive root for a single file. Freezing it is what
+    /// keeps an old record pointing at its actual file after the setting moves.
     sink_dir: Option<PathBuf>,
 }
 
@@ -245,21 +304,27 @@ pub struct TransferRecord {
     /// task is waiting for it, and a one-shot with no waiter would drop it and
     /// leave the send to time out.
     decision: Mutex<Option<PeerDecision>>,
-    /// Set when the receiver answered with a duplicate frame instead of taking
-    /// the bytes. Nothing landed on disk, so nothing may be exported or opened.
+    /// Set for a duplicate answer: nothing landed on disk or may be exported.
     deduplicated: std::sync::atomic::AtomicBool,
     source: Mutex<Option<SourcePlan>>,
     offer: Mutex<Option<OfferPlan>>,
+    /// The name the file actually ended up with. `finalize()` can pick a free
+    /// "name (n).ext" without overwriting an existing file, so the offered name
+    /// is not always the path the received file lives at.
+    final_path: Mutex<Option<PathBuf>>,
     session: Mutex<Option<TransferSession>>,
-    /// Grouping id shared by every file of one user gesture. A folder batch
-    /// also has `batch` for placement; a multi-file selection only has this.
-    /// It is what the receiver counts as one offer slot, what the prompt groups
-    /// on, and what makes the sender's files offer together.
+    /// Grouping id shared by every file of one user gesture; folder placements
+    /// also carry `batch`. It is the receiver's offer slot and prompt group.
     group: Option<Uuid>,
     /// Where the batch's files land. Folders only.
     batch: Option<BatchTag>,
+    /// Modification time from the sender's folder entry list, restored after
+    /// finalize so photos/backups keep their original ordering.
+    mtime_ms: Mutex<Option<i64>>,
     /// Holds this transfer's sender at the batch barrier. Sender side only.
     barrier: Option<Arc<BatchBarrier>>,
+    attempt: AtomicU64, // Retry bumps this to invalidate the old verification waiter
+    offer_expiry_attempt: AtomicU64, // only the latest armed offer timer may expire it
 }
 
 impl TransferRecord {
@@ -296,10 +361,14 @@ impl TransferRecord {
             deduplicated: std::sync::atomic::AtomicBool::new(false),
             source: Mutex::new(None),
             offer: Mutex::new(None),
+            final_path: Mutex::new(None),
             session: Mutex::new(None),
             group: None,
             batch: None,
+            mtime_ms: Mutex::new(None),
             barrier: None,
+            attempt: AtomicU64::new(0),
+            offer_expiry_attempt: AtomicU64::new(0),
         }
     }
 
@@ -351,9 +420,22 @@ impl TransferRecord {
         *lock(&self.state)
     }
 
-    fn set_state(&self, state: TransferState) {
+    /// Apply a state transition through the one shared table. Terminal states
+    /// never go back; a late progress/pause/cancel frame is ignored here.
+    fn set_state(&self, state: TransferState) -> bool {
+        let from = self.state();
+        if from != state && !from.can_transition(state) {
+            tracing::warn!(
+                transfer_id = %self.transfer_id,
+                from = ?from,
+                to = ?state,
+                "ignoring illegal transfer state transition"
+            );
+            return false;
+        }
         *lock(&self.state) = state;
         self.updated_at_ms.store(now_ms(), Ordering::SeqCst);
+        true
     }
 
     fn control(&self) -> TransferControl {
@@ -422,10 +504,10 @@ pub struct TransferRuntime {
     folders: Mutex<HashMap<Uuid, FolderSelection>>,
     batches: Mutex<HashMap<Uuid, BatchRoot>>,
     batch_sends: Mutex<HashMap<Uuid, Arc<BatchSend>>>,
-    /// Root hashes of files this process has finished receiving. A sender that
-    /// offers identical content again is answered with a duplicate frame
-    /// instead of the whole file. Lifetime-bound on purpose: a file the user
-    /// deleted outside the app would otherwise keep claiming to be present.
+    /// Root hashes of files this process has finished receiving. This is only
+    /// a cache: `has_received_content` checks that the recorded file still
+    /// exists before treating an offer as a duplicate, because a file deleted
+    /// outside the app must not keep claiming to be present.
     received_hashes: Mutex<std::collections::HashSet<[u8; 32]>>,
     /// What the user answered for each gesture, so a file of it that arrives
     /// after the prompt was answered follows that answer instead of raising a
@@ -433,6 +515,9 @@ pub struct TransferRuntime {
     answers: Mutex<HashMap<Uuid, (bool, Instant)>>,
     /// Serialises manifest passes; see [`CONCURRENT_HASHES`].
     hash_gate: tokio::sync::Semaphore,
+    /// Serialises the check-and-claim decision of both pumps, so two concurrent
+    /// completions cannot both see a free slot and each claim a transfer.
+    pump_lock: Mutex<()>,
 }
 
 impl TransferRuntime {
@@ -505,6 +590,7 @@ impl TransferRuntime {
             received_hashes: Mutex::new(std::collections::HashSet::new()),
             answers: Mutex::new(HashMap::new()),
             hash_gate: tokio::sync::Semaphore::new(CONCURRENT_HASHES),
+            pump_lock: Mutex::new(()),
         })
     }
 
@@ -638,7 +724,18 @@ impl TransferRuntime {
     }
 
     fn insert(&self, record: Arc<TransferRecord>) {
-        lock(&self.records).insert(record.transfer_id, record);
+        let id = record.transfer_id;
+        let mut records = lock(&self.records);
+        records.insert(id, record);
+        while records.len() > MAX_TRANSFER_RECORDS {
+            let oldest = records
+                .values()
+                .filter(|candidate| candidate.state().is_terminal() && candidate.transfer_id != id)
+                .min_by_key(|candidate| candidate.created_at_ms)
+                .map(|candidate| candidate.transfer_id);
+            let Some(oldest) = oldest else { break };
+            records.remove(&oldest);
+        }
     }
 
     /// Forget everything this runtime holds for a device.
@@ -884,187 +981,6 @@ impl TransferRuntime {
             .ok_or_else(|| IpcError::internal("the transfer was not created"))
     }
 
-    /// The configured global cap on simultaneous active transfers.
-    fn max_active(&self) -> usize {
-        lock(&self.engine).config().max_active_transfers.max(1) as usize
-    }
-
-    /// Transfers that currently own a slot.
-    fn active_count(&self) -> usize {
-        lock(&self.records)
-            .values()
-            .filter(|record| is_active_state(record.state()))
-            .count()
-    }
-
-    /// Incoming offers that were admitted and are still waiting for the user.
-    ///
-    /// Offers of one batch count once. A selection of ten files is ten offers
-    /// but one question, and charging a slot for each of them made the tenth
-    /// arrive into a full house and be refused as busy.
-    fn offered_count(&self) -> usize {
-        let records = lock(&self.records);
-        let mut batches: std::collections::HashSet<Uuid> = std::collections::HashSet::new();
-        let mut loose = 0;
-        for record in records.values() {
-            if record.state() != TransferState::Offered {
-                continue;
-            }
-            match record.group {
-                Some(group) => {
-                    batches.insert(group);
-                }
-                None => loose += 1,
-            }
-        }
-        batches.len() + loose
-    }
-
-    /// Slots in use, including offers that were admitted but not answered yet.
-    fn occupied(&self) -> usize {
-        self.active_count() + self.offered_count()
-    }
-
-    /// Handle a window drop: register every file and folder, then publish the
-    /// batch so the send confirmation opens without another click.
-    pub fn accept_drop(self: &Arc<Self>, paths: Vec<PathBuf>) {
-        self.set_drag_hover(false);
-        let (files, folders, rejected, skipped) = self.register_paths(&paths);
-        if files.is_empty() && folders.is_empty() && rejected.is_empty() {
-            return;
-        }
-        self.emit_transient(TransferEvent::FilesDropped {
-            files,
-            folders,
-            rejected,
-            skipped,
-        });
-    }
-
-    /// Publish a drag-enter/leave transition once, without touching the
-    /// snapshot version: hovering must never spam the WebView.
-    pub fn set_drag_hover(&self, active: bool) {
-        if self.drag_active.swap(active, Ordering::SeqCst) == active {
-            return;
-        }
-        self.emit_transient(TransferEvent::DragHover { active });
-    }
-
-    /// Pause, resume, cancel, or retry one transfer.
-    pub fn control(
-        self: &Arc<Self>,
-        transfer_id: &str,
-        action: TransferAction,
-    ) -> Result<TransferSummary, IpcError> {
-        let id = parse_uuid(transfer_id, "transfer")?;
-        let record = self.record(id)?;
-        let session = lock(&record.session).clone();
-        match action {
-            TransferAction::Pause => {
-                // A queued transfer has no driver to pause, and marking it
-                // Paused would take it out of the queue for good: nothing would
-                // resume it. Leave it waiting for its slot.
-                if record.state() == TransferState::Queued {
-                    return Ok(self.record(id)?.summary());
-                }
-                if record.control().pause() {
-                    record.set_state(TransferState::Paused);
-                    send_control(session, TransferMessage::Pause { transfer_id: id });
-                    self.emit_transfer(TransferEvent::Paused {
-                        transfer_id: id.to_string(),
-                    });
-                }
-            }
-            TransferAction::Resume => {
-                // Likewise a queued transfer was never paused; resuming it would
-                // mark it Transferring with nothing driving it.
-                if record.state() == TransferState::Queued {
-                    return Ok(self.record(id)?.summary());
-                }
-                if record.control().resume() {
-                    record.set_state(TransferState::Transferring);
-                    send_control(session, TransferMessage::Resume { transfer_id: id });
-                    self.emit_transfer(TransferEvent::Resumed {
-                        transfer_id: id.to_string(),
-                    });
-                }
-            }
-            TransferAction::Cancel => {
-                if record.control().cancel() {
-                    record.set_state(TransferState::Cancelled);
-                    send_control(session, TransferMessage::Cancel { transfer_id: id });
-                    self.emit_transfer(TransferEvent::Cancelled {
-                        transfer_id: id.to_string(),
-                    });
-                    self.pump_queue();
-                    self.pump_receives();
-                }
-            }
-            TransferAction::Retry => {
-                let state = record.state();
-                if !matches!(
-                    state,
-                    TransferState::Failed | TransferState::Cancelled | TransferState::Preparing
-                ) {
-                    return Err(IpcError {
-                        code: "transfer".into(),
-                        code_number: 3001,
-                        message: "only a failed, cancelled, or pending transfer can be retried"
-                            .into(),
-                        retryable: false,
-                    });
-                }
-                *lock(&record.control) = TransferControl::new();
-                *lock(&record.failure) = None;
-                *lock(&record.decision) = None;
-                record.deduplicated.store(false, Ordering::SeqCst);
-                match record.direction {
-                    TransferDirection::Send => {
-                        // A retry is a new attempt, so it goes back through the
-                        // queue instead of jumping the active-transfer cap.
-                        record.set_state(TransferState::Queued);
-                        self.emit_transfer(TransferEvent::Queued {
-                            transfer_id: id.to_string(),
-                            direction: TransferDirection::Send,
-                            device_id: record.device_id.to_string(),
-                            device_name: record.device_name.clone(),
-                            file_name: record.file_name.clone(),
-                            total_files: record.total_files,
-                            total_bytes: record.bytes_total,
-                        });
-                        self.pump_queue();
-                    }
-                    TransferDirection::Receive => {
-                        // A retry is a new attempt and goes back through the
-                        // receive queue, exactly like a send retry: the cap
-                        // applies to pulls too.
-                        record.set_state(TransferState::Queued);
-                        self.pump_receives();
-                    }
-                }
-            }
-        }
-        Ok(self.record(id)?.summary())
-    }
-
-    /// Pause every transfer that is moving bytes right now.
-    ///
-    /// Called before the LAN listener is rebound: a network change would
-    /// otherwise fail each active transfer on a dead socket. Paused records keep
-    /// their checkpoints, and the existing resume path continues from there.
-    pub fn pause_active(self: &Arc<Self>) {
-        let ids = lock(&self.records)
-            .values()
-            .filter(|record| record.state() == TransferState::Transferring)
-            .map(|record| record.transfer_id.to_string())
-            .collect::<Vec<_>>();
-        for id in ids {
-            if let Err(error) = self.control(&id, TransferAction::Pause) {
-                tracing::warn!(transfer_id = %id, message = %error.message, "unable to pause a transfer before rebinding");
-            }
-        }
-    }
-
     /// Register a folder the user picked and describe it for the confirmation.
     pub fn register_folder(&self, path: &str) -> Result<RegisteredFolderView, IpcError> {
         let root = PathBuf::from(path);
@@ -1093,6 +1009,7 @@ impl TransferRuntime {
                 .collect(),
         };
         lock(&self.folders).insert(batch_id, FolderSelection { plan, path: root });
+        self.prune_folder_selections();
         Ok(view)
     }
 
@@ -1201,403 +1118,12 @@ impl TransferRuntime {
             ids.push(transfer_id);
         }
         self.pump_queue();
+        // The selection has become records plus the per-batch plan; the
+        // folder_id is a one-shot handle and need not stay in the registry.
+        lock(&self.folders).remove(&batch_id);
         ids.iter()
             .map(|id| self.record(*id).map(|record| record.summary()))
             .collect()
-    }
-
-    /// Update one transfer's progress and emit a throttled event.
-    pub fn on_progress(self: &Arc<Self>, transfer_id: Uuid, bytes_done: u64, bytes_total: u64) {
-        let Some(record) = self.get(transfer_id) else {
-            return;
-        };
-        record.bytes_done.store(bytes_done, Ordering::SeqCst);
-        let now = Instant::now();
-        let speed = lock(&record.speed_meter).sample(bytes_done, now);
-        record.speed.store(speed, Ordering::SeqCst);
-        record.updated_at_ms.store(now_ms(), Ordering::SeqCst);
-        if lock(&record.throttle).ready(now) {
-            self.emit_transfer(TransferEvent::Progress {
-                transfer_id: transfer_id.to_string(),
-                bytes_done,
-                bytes_total,
-                bytes_per_second: speed,
-            });
-        }
-        let send_wire = record.direction == TransferDirection::Receive
-            && lock(&record.wire_throttle).ready(now);
-        if send_wire && let Some(session) = lock(&record.session).clone() {
-            let message = TransferMessage::Progress {
-                transfer_id,
-                bytes_done,
-                bytes_total,
-            };
-            async_runtime::spawn(async move {
-                let _ = session.sender.send_transfer(message).await;
-            });
-        }
-    }
-
-    /// Path a finished receive ended up at: the batch sub-directory when the
-    /// offer carried one, otherwise the receive root. Used by the Android
-    /// export step and by "open with the default app" on both platforms.
-    /// Where this transfer's file lives on this machine.
-    ///
-    /// A receive owns a copy under the receive root; a send points at the file
-    /// the user picked, still registered in `files`. Both are needed by the
-    /// card's context menu, which is why this resolves rather than stores.
-    fn local_path(&self, transfer_id: Uuid) -> Result<PathBuf, IpcError> {
-        let record = self.record(transfer_id)?;
-        let path = match record.direction {
-            TransferDirection::Receive => self.received_path(&record),
-            TransferDirection::Send => {
-                let plan = lock(&record.source).clone();
-                plan.and_then(|plan| {
-                    lock(&self.files)
-                        .values()
-                        .find(|file| file.handle == plan.handle)
-                        .map(|file| PathBuf::from(&file.source_key))
-                })
-            }
-        };
-        match path.filter(|path| path.exists()) {
-            Some(path) => Ok(path),
-            None => Err(IpcError {
-                code: "file_access".into(),
-                code_number: 3001,
-                message: "the file for this transfer is no longer on disk".into(),
-                retryable: false,
-            }),
-        }
-    }
-
-    /// Show the transfer's file in the platform's file manager.
-    pub fn reveal(&self, transfer_id: &str) -> Result<(), IpcError> {
-        #[cfg(target_os = "android")]
-        {
-            let _ = transfer_id;
-            return Err(IpcError {
-                code: "unsupported".into(),
-                code_number: 3001,
-                message: "showing a file in a folder is a desktop action".into(),
-                retryable: false,
-            });
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            let path = self.local_path(parse_uuid(transfer_id, "transfer")?)?;
-            let mut command = if cfg!(target_os = "windows") {
-                let mut command = std::process::Command::new("explorer");
-                command.arg(format!("/select,{}", path.display()));
-                command
-            } else if cfg!(target_os = "macos") {
-                let mut command = std::process::Command::new("open");
-                command.arg("-R").arg(&path);
-                command
-            } else {
-                let mut command = std::process::Command::new("xdg-open");
-                command.arg(path.parent().unwrap_or(&path));
-                command
-            };
-            command.spawn().map(|_| ()).map_err(|error| IpcError {
-                code: "file_access".into(),
-                code_number: 3001,
-                message: format!("cannot open a file manager: {error}"),
-                retryable: false,
-            })
-        }
-    }
-
-    /// Delete the transfer's file from this machine.
-    ///
-    /// For a receive that is the copy under the receive root; for a send it is
-    /// the file the user picked, which is why the card asks before calling this.
-    pub fn delete_file(&self, transfer_id: &str) -> Result<(), IpcError> {
-        let transfer_id = parse_uuid(transfer_id, "transfer")?;
-        let record = self.record(transfer_id)?;
-        // A delete that raced the transfer removed the file the sender was
-        // reading out from under it - the user's original, on a send - or the
-        // sink a receiver was still writing. Only a row that owns no live
-        // writer may be deleted; everything else answers with the state so the
-        // page can explain why the action is unavailable.
-        let state = record.state();
-        if !matches!(
-            state,
-            TransferState::Completed
-                | TransferState::Failed
-                | TransferState::Cancelled
-                | TransferState::Interrupted
-        ) {
-            return Err(IpcError {
-                code: "transfer_active".into(),
-                code_number: 3001,
-                message: format!("cannot delete the file of a transfer that is {state:?}"),
-                retryable: true,
-            });
-        }
-        let path = self.local_path(transfer_id)?;
-        std::fs::remove_file(&path).map_err(|error| IpcError {
-            code: "file_access".into(),
-            code_number: 3001,
-            message: format!("cannot delete {}: {error}", path.display()),
-            retryable: false,
-        })
-    }
-
-    /// Send the same file again, to a different device.
-    pub async fn forward(
-        self: &Arc<Self>,
-        transfer_id: &str,
-        device_id: &str,
-    ) -> Result<Vec<TransferSummary>, IpcError> {
-        let path = self.local_path(parse_uuid(transfer_id, "transfer")?)?;
-        let file = self.register_file(&path.to_string_lossy())?;
-        self.start_transfers(device_id, &[file.file_id]).await
-    }
-
-    fn received_path(&self, record: &Arc<TransferRecord>) -> Option<PathBuf> {
-        let offer = lock(&record.offer).clone()?;
-        let root = match offer.sink_dir {
-            Some(dir) => dir,
-            None => self.receive_root(),
-        };
-        Some(root.join(&offer.file_name))
-    }
-
-    /// Where a completed receive ended up, for "open with the default app".
-    /// Open a completed receive with whatever the desktop associates with it.
-    ///
-    /// Android is not wired yet: the file there is reached through a
-    /// MediaStore/SAF URI rather than a path, so the Kotlin side has to resolve
-    /// it. Until then this reports the limitation instead of failing silently.
-    pub(crate) async fn open_received(
-        &self,
-        transfer_id: &str,
-    ) -> Result<(), crate::contract::IpcError> {
-        let id = Uuid::parse_str(transfer_id)
-            .map_err(|_| crate::contract::IpcError::internal("the transfer id is not a uuid"))?;
-
-        // Android hands the file to another app, which has to go through a
-        // content:// Uri and therefore the platform bridge; the other three
-        // spawn the system opener.
-        #[cfg(target_os = "android")]
-        {
-            use tauri::Manager;
-            let app = self
-                .app
-                .lock()
-                .ok()
-                .and_then(|slot| slot.clone())
-                .ok_or_else(|| {
-                    crate::contract::IpcError::internal("the app handle is not attached yet")
-                })?;
-            let handle = app.state::<tauri_plugin_fluxy_mobile::FluxyMobile<tauri::Wry>>();
-            // The export is checked first on purpose. A receive that left the
-            // sandbox for MediaStore has had its original deleted, so
-            // received_file_path would fail before we ever got here - the
-            // content URI is the only address that still resolves. The path
-            // is the fallback for a receive that was never exported.
-            if let Some(uri) = Self::exported_uri(&app, id) {
-                return handle
-                    .open_file(uri)
-                    .await
-                    .map_err(crate::contract::IpcError::internal);
-            }
-            let path = self
-                .received_file_path(id)
-                .map_err(|failure| crate::contract::IpcError::internal(failure.message))?;
-            return handle
-                .open_file(path.to_string_lossy().into_owned())
-                .await
-                .map_err(crate::contract::IpcError::internal);
-        }
-
-        #[cfg(not(target_os = "android"))]
-        let path = self
-            .received_file_path(id)
-            .map_err(|failure| crate::contract::IpcError::internal(failure.message))?;
-
-        #[cfg(not(target_os = "android"))]
-        {
-            // `cmd /C start` worked but flashed a console window, and a
-            // terminal appearing before the picture does not look like the
-            // user opened a file. ShellExecuteW is the API that double-click
-            // in Explorer ends up in, and it spawns nothing.
-            #[cfg(target_os = "windows")]
-            let spawned = Self::shell_open(&path);
-
-            #[cfg(target_os = "macos")]
-            let spawned = std::process::Command::new("open")
-                .arg(&path)
-                .spawn()
-                .map(|_| ());
-
-            #[cfg(all(unix, not(target_os = "macos")))]
-            let spawned = std::process::Command::new("xdg-open")
-                .arg(&path)
-                .spawn()
-                .map(|_| ());
-
-            spawned.map_err(|error| crate::contract::IpcError::internal(error.to_string()))
-        }
-    }
-
-    /// Hand a path to whatever Windows associates with it.
-    ///
-    /// The predecessor spawned `cmd /C start`, which put a console window on
-    /// screen for a frame before the viewer appeared.
-    #[cfg(target_os = "windows")]
-    fn shell_open(path: &std::path::Path) -> std::io::Result<()> {
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::UI::Shell::ShellExecuteW;
-        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-        fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
-            value.encode_wide().chain(std::iter::once(0)).collect()
-        }
-
-        let verb = wide(std::ffi::OsStr::new("open"));
-        let file = wide(path.as_os_str());
-        // SAFETY: every string is NUL-terminated and outlives the call.
-        let result = unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                verb.as_ptr(),
-                file.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                SW_SHOWNORMAL,
-            )
-        };
-        // ShellExecuteW reports success as anything above 32.
-        if result as isize > 32 {
-            Ok(())
-        } else {
-            Err(std::io::Error::other(format!(
-                "ShellExecuteW returned {}",
-                result as isize
-            )))
-        }
-    }
-
-    fn received_file_path(&self, transfer_id: Uuid) -> Result<PathBuf, TransferFailure> {
-        let record = lock(&self.records)
-            .get(&transfer_id)
-            .cloned()
-            .ok_or_else(|| TransferFailure {
-                code: "invalid_file_id".to_string(),
-                code_number: 3003,
-                message: "unknown transfer".to_string(),
-                retryable: false,
-            })?;
-        if record.direction != TransferDirection::Receive
-            || *lock(&record.state) != TransferState::Completed
-        {
-            return Err(TransferFailure {
-                code: "invalid_state".to_string(),
-                code_number: 3004,
-                message: "only a completed receive can be opened".to_string(),
-                retryable: false,
-            });
-        }
-        let path = self.received_path(&record).ok_or_else(|| TransferFailure {
-            code: "invalid_file_id".to_string(),
-            code_number: 3003,
-            message: "no received file to open".to_string(),
-            retryable: false,
-        })?;
-        if !path.exists() {
-            return Err(TransferFailure {
-                code: "file_access".to_string(),
-                code_number: 3001,
-                message: "the received file is gone".to_string(),
-                retryable: false,
-            });
-        }
-        Ok(path)
-    }
-
-    fn complete(self: &Arc<Self>, record: &Arc<TransferRecord>) {
-        #[cfg(target_os = "android")]
-        if !record.deduplicated.load(Ordering::SeqCst) {
-            self.export_received(record);
-        }
-        // Record what actually happened, so a slow run can be judged from the log
-        // instead of from a bar that moves.
-        let elapsed = (now_ms() - record.created_at_ms) as f64 / 1000.0;
-        if elapsed > 0.0 {
-            tracing::info!(
-                file = %record.file_name,
-                bytes = record.bytes_total,
-                elapsed_ms = (elapsed * 1000.0) as u64,
-                mib_per_s = (record.bytes_total as f64 / 1_048_576.0 / elapsed),
-                "transfer finished"
-            );
-        }
-        record.set_state(TransferState::Completed);
-        record
-            .bytes_done
-            .store(record.bytes_total, Ordering::SeqCst);
-        if record.direction == TransferDirection::Receive
-            && let Some(offer) = lock(&record.offer).clone()
-            && let Ok(hash) = <[u8; 32]>::try_from(offer.manifest.root_hash.as_slice())
-        {
-            lock(&self.received_hashes).insert(hash);
-        }
-        self.emit_transfer(TransferEvent::Completed {
-            transfer_id: record.transfer_id.to_string(),
-        });
-        self.notify_outcome(record, true);
-        self.pump_queue();
-        self.pump_receives();
-    }
-
-    fn cancelled(self: &Arc<Self>, record: &Arc<TransferRecord>) {
-        record.set_state(TransferState::Cancelled);
-        self.emit_transfer(TransferEvent::Cancelled {
-            transfer_id: record.transfer_id.to_string(),
-        });
-        self.pump_queue();
-        self.pump_receives();
-    }
-
-    fn fail(self: &Arc<Self>, record: &Arc<TransferRecord>, error: TransferError) {
-        let core: fluxy_core::Error = error.into();
-        self.fail_with(
-            record,
-            TransferFailure {
-                code: code_name(core.code).into(),
-                code_number: core.code_number,
-                message: core.message.clone(),
-                retryable: core.retryable,
-            },
-        );
-    }
-
-    /// Record a failure, publish it, and hand the freed slot to the queue.
-    fn fail_with(self: &Arc<Self>, record: &Arc<TransferRecord>, failure: TransferFailure) {
-        // Every failed transfer funnels through here, including the ones that
-        // fail before a task starts (no session, an expired offer) and never
-        // reach run_receiver or run_sender.
-        tracing::warn!(
-            transfer_id = %record.transfer_id,
-            code = %failure.code,
-            code_number = failure.code_number,
-            message = %failure.message,
-            retryable = failure.retryable,
-            "transfer failed"
-        );
-        record.set_state(TransferState::Failed);
-        *lock(&record.failure) = Some(failure.clone());
-        self.emit_transfer(TransferEvent::Failed {
-            transfer_id: record.transfer_id.to_string(),
-            code: failure.code,
-            message: failure.message,
-            retryable: failure.retryable,
-        });
-        self.notify_outcome(record, false);
-        self.pump_queue();
-        self.pump_receives();
     }
 }
 
@@ -1650,25 +1176,16 @@ fn peer_offline() -> IpcError {
     }
 }
 
+/// The core table is the single source of wire names; a second match here
+/// could silently format newly added ErrorCode values as "transfer".
 fn code_name(code: ErrorCode) -> &'static str {
-    match code {
-        ErrorCode::Protocol => "protocol",
-        ErrorCode::UnsupportedVersion => "unsupported_version",
-        ErrorCode::Identity => "identity",
-        ErrorCode::Trust => "trust",
-        ErrorCode::Timeout => "timeout",
-        ErrorCode::NetworkUnavailable => "network_unavailable",
-        ErrorCode::Transfer => "transfer",
-        ErrorCode::SourceChanged => "source_changed",
-        ErrorCode::FileAccess => "file_access",
-        ErrorCode::DiskFull => "disk_full",
-        ErrorCode::HashMismatch => "hash_mismatch",
-        ErrorCode::MissingChunks => "missing_chunks",
-        ErrorCode::Canceled => "canceled",
-        ErrorCode::ClipboardTooLarge => "clipboard_too_large",
-        ErrorCode::PeerBusy => "peer_busy",
-        ErrorCode::Internal => "internal",
-    }
+    code.as_str()
+}
+
+/// Recover the numeric code for a wire code name from a peer. Unknown names
+/// fall back to the generic transfer code.
+fn code_number_for(name: &str) -> u16 {
+    ErrorCode::from_name(name).map_or(ErrorCode::Transfer.as_u16(), ErrorCode::as_u16)
 }
 
 fn now_ms() -> i64 {
@@ -1679,893 +1196,5 @@ fn now_ms() -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use fluxy_app::AppPaths;
-
-    fn runtime() -> (Arc<TransferRuntime>, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = AppPaths::from_root(dir.path().to_path_buf());
-        paths.ensure().unwrap();
-        let engine = Engine::load(paths).unwrap();
-        let hub = Arc::new(EventHub::new());
-        (TransferRuntime::new(Arc::new(Mutex::new(engine)), hub), dir)
-    }
-
-    fn record(direction: TransferDirection, name: &str, size: u64) -> Arc<TransferRecord> {
-        Arc::new(TransferRecord::new(
-            Uuid::now_v7(),
-            Uuid::now_v7(),
-            "Peer".into(),
-            direction,
-            name.into(),
-            size,
-            1,
-        ))
-    }
-
-    #[test]
-    fn progress_throttle_coalesces_to_the_interval() {
-        let start = Instant::now();
-        let mut throttle = ProgressThrottle::new(Duration::from_millis(100));
-        assert!(throttle.ready(start));
-        assert!(!throttle.ready(start + Duration::from_millis(50)));
-        assert!(!throttle.ready(start + Duration::from_millis(99)));
-        assert!(throttle.ready(start + Duration::from_millis(100)));
-        assert!(!throttle.ready(start + Duration::from_millis(150)));
-        assert!(throttle.ready(start + Duration::from_millis(200)));
-    }
-
-    #[test]
-    fn a_thousand_progress_updates_emit_at_most_one_per_interval() {
-        let start = Instant::now();
-        let mut throttle = ProgressThrottle::new(PROGRESS_THROTTLE);
-        let mut emitted = 0;
-        for step in 0..1000 {
-            let now = start + Duration::from_millis(step);
-            if throttle.ready(now) {
-                emitted += 1;
-            }
-        }
-        // One second of 1 ms updates must coalesce to about ten events.
-        assert!((10..=11).contains(&emitted), "emitted {emitted}");
-    }
-
-    #[test]
-    fn speed_meter_smooths_a_burst() {
-        let start = Instant::now();
-        let mut meter = SpeedMeter::new();
-        assert_eq!(meter.sample(0, start), 0);
-        // 1 MiB in 100 ms is 10 MiB/s.
-        // 3 MiB over 300 ms is 10 MiB/s, and 300 ms clears the
-        // MIN_SAMPLE_SECONDS floor that the 100 ms sample used to sit below.
-        let first = meter.sample(3 * 1024 * 1024, start + Duration::from_millis(300));
-        assert_eq!(first, 10 * 1024 * 1024);
-        // A stalled window pulls the smoothed rate down without jumping to 0.
-        let second = meter.sample(3 * 1024 * 1024, start + Duration::from_millis(900));
-        assert!(second < first);
-        assert!(second > 0);
-    }
-
-    #[test]
-    fn completion_and_failure_notify_but_a_cancel_does_not() {
-        let (wired, _dir) = runtime();
-        let notifier = Arc::new(Notifier::default());
-        wired.attach_notifier(notifier.clone());
-
-        let done = record(TransferDirection::Receive, "report.bin", 10);
-        wired.complete(&done);
-        assert_eq!(done.state(), TransferState::Completed);
-        assert_eq!(notifier.attempts(), vec!["transfer_completed"]);
-
-        let failed = record(TransferDirection::Send, "notes.txt", 10);
-        wired.fail_with(
-            &failed,
-            TransferFailure {
-                code: "disk_full".into(),
-                code_number: 3004,
-                message: "no space left on device".into(),
-                retryable: true,
-            },
-        );
-        assert_eq!(
-            notifier.attempts(),
-            vec!["transfer_completed", "transfer_failed"]
-        );
-
-        // A cancel is a user decision, not an outcome worth interrupting for.
-        let cancelled = record(TransferDirection::Send, "movie.mkv", 10);
-        wired.cancelled(&cancelled);
-        assert_eq!(
-            notifier.attempts(),
-            vec!["transfer_completed", "transfer_failed"]
-        );
-
-        // Without a notifier the same transitions stay silent.
-        let (bare, _dir) = runtime();
-        let quiet = record(TransferDirection::Receive, "quiet.bin", 10);
-        bare.complete(&quiet);
-        assert_eq!(notifier.attempts().len(), 2);
-    }
-
-    #[test]
-    fn register_file_returns_an_opaque_handle() {
-        let (runtime, dir) = runtime();
-        let path = dir.path().join("report.bin");
-        std::fs::write(&path, b"hello").unwrap();
-        let view = runtime.register_file(path.to_str().unwrap()).unwrap();
-        assert_eq!(view.name, "report.bin");
-        assert_eq!(view.size, 5);
-        assert!(Uuid::parse_str(&view.file_id).is_ok());
-        // The registry keeps the path; the IPC view never exposes it.
-        assert!(!format!("{view:?}").contains(dir.path().to_str().unwrap()));
-        assert_eq!(lock(&runtime.files).len(), 1);
-    }
-
-    #[test]
-    fn register_file_rejects_a_directory_and_a_missing_path() {
-        let (runtime, dir) = runtime();
-        assert!(runtime.register_file(dir.path().to_str().unwrap()).is_err());
-        assert!(
-            runtime
-                .register_file(dir.path().join("nope.bin").to_str().unwrap())
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn deleting_the_file_of_a_live_transfer_is_refused() {
-        let (runtime, dir) = runtime();
-        let path = dir.path().join("live.bin");
-        std::fs::write(&path, b"payload").unwrap();
-        let view = runtime.register_file(path.to_str().unwrap()).unwrap();
-        let file_id = Uuid::parse_str(&view.file_id).unwrap();
-        let handle = lock(&runtime.files)
-            .get(&file_id)
-            .expect("register_file keeps the entry")
-            .handle;
-
-        let live = record(TransferDirection::Send, "live.bin", 7);
-        *lock(&live.source) = Some(SourcePlan {
-            handle,
-            source_key: path.to_string_lossy().into_owned(),
-        });
-        // A send that is moving owns the read handle: deleting its file would
-        // unlink the user's original mid-transfer.
-        live.set_state(TransferState::Transferring);
-        runtime.insert(live.clone());
-
-        let error = runtime
-            .delete_file(&live.transfer_id.to_string())
-            .expect_err("a live transfer must not release its file");
-        assert_eq!(error.code, "transfer_active");
-        assert!(path.exists(), "the file a sender is reading must survive");
-
-        // The same action is what the card offers once the row is terminal.
-        live.set_state(TransferState::Completed);
-        runtime.delete_file(&live.transfer_id.to_string()).unwrap();
-        assert!(!path.exists());
-    }
-
-    #[test]
-    fn restore_discards_a_checkpoint_that_cannot_be_resumed() {
-        let (runtime, _dir) = runtime();
-        let id = Uuid::now_v7();
-        let progress = runtime.checkpoints.progress_path(id);
-        std::fs::create_dir_all(progress.parent().unwrap()).unwrap();
-        std::fs::write(&progress, b"half a checkpoint").unwrap();
-
-        runtime.restore_interrupted();
-
-        assert!(lock(&runtime.records).is_empty(), "nothing to restore");
-        assert!(
-            !runtime.checkpoints.dir_for(id).exists(),
-            "an unusable checkpoint is removed, not left for every offer to parse"
-        );
-    }
-
-    #[test]
-    fn snapshot_reports_failure_details_and_retryability() {
-        let (runtime, _dir) = runtime();
-        let record = record(TransferDirection::Send, "big.bin", 1024);
-        record.set_state(TransferState::Failed);
-        *lock(&record.failure) = Some(TransferFailure {
-            code: "source_changed".into(),
-            code_number: 3002,
-            message: "source changed while reading".into(),
-            retryable: false,
-        });
-        runtime.insert(record);
-        let summary = runtime.snapshot().pop().unwrap();
-        assert_eq!(summary.state, TransferState::Failed);
-        assert_eq!(summary.error_code.as_deref(), Some("source_changed"));
-        assert_eq!(summary.device_name, "Peer");
-        assert_eq!(summary.file_name, "big.bin");
-        assert!(!summary.retryable);
-    }
-
-    #[test]
-    fn control_rejects_an_unknown_transfer_and_a_completed_retry() {
-        let (runtime, _dir) = runtime();
-        let unknown = Uuid::now_v7().to_string();
-        assert!(runtime.control(&unknown, TransferAction::Pause).is_err());
-
-        let record = record(TransferDirection::Send, "done.bin", 16);
-        record.set_state(TransferState::Completed);
-        let id = record.transfer_id;
-        runtime.insert(record);
-        assert!(
-            runtime
-                .control(&id.to_string(), TransferAction::Retry)
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn pause_and_resume_flip_the_local_control_state() {
-        let (runtime, _dir) = runtime();
-        let record = record(TransferDirection::Receive, "movie.bin", 4096);
-        record.set_state(TransferState::Transferring);
-        let id = record.transfer_id;
-        runtime.insert(record);
-
-        let paused = runtime
-            .control(&id.to_string(), TransferAction::Pause)
-            .unwrap();
-        assert_eq!(paused.state, TransferState::Paused);
-        let resumed = runtime
-            .control(&id.to_string(), TransferAction::Resume)
-            .unwrap();
-        assert_eq!(resumed.state, TransferState::Transferring);
-        let cancelled = runtime
-            .control(&id.to_string(), TransferAction::Cancel)
-            .unwrap();
-        assert_eq!(cancelled.state, TransferState::Cancelled);
-    }
-
-    #[test]
-    fn a_received_root_hash_is_remembered_for_the_process_lifetime() {
-        let (runtime, _dir) = runtime();
-        let hash = [7u8; 32];
-        assert!(!lock(&runtime.received_hashes).contains(&hash));
-        lock(&runtime.received_hashes).insert(hash);
-        assert!(lock(&runtime.received_hashes).contains(&hash));
-    }
-
-    #[test]
-    fn pause_active_stops_every_moving_transfer() {
-        let (runtime, _dir) = runtime();
-        let moving = record(TransferDirection::Receive, "movie.bin", 4096);
-        moving.set_state(TransferState::Transferring);
-        let moving_id = moving.transfer_id;
-        runtime.insert(moving);
-
-        let finished = record(TransferDirection::Send, "done.bin", 16);
-        finished.set_state(TransferState::Completed);
-        let finished_id = finished.transfer_id;
-        runtime.insert(finished);
-
-        let waiting = record(TransferDirection::Send, "queued.bin", 16);
-        waiting.set_state(TransferState::Queued);
-        let waiting_id = waiting.transfer_id;
-        runtime.insert(waiting);
-
-        // A network change pauses what is moving and leaves the rest alone.
-        runtime.pause_active();
-        let states = runtime
-            .snapshot()
-            .into_iter()
-            .map(|summary| (summary.transfer_id, summary.state))
-            .collect::<HashMap<_, _>>();
-        assert_eq!(states[&moving_id.to_string()], TransferState::Paused);
-        assert_eq!(states[&finished_id.to_string()], TransferState::Completed);
-        assert_eq!(states[&waiting_id.to_string()], TransferState::Queued);
-
-        // Idempotent: a second rebind finds nothing to pause.
-        runtime.pause_active();
-        assert_eq!(
-            runtime
-                .snapshot()
-                .into_iter()
-                .filter(|summary| summary.state == TransferState::Transferring)
-                .count(),
-            0
-        );
-    }
-
-    fn batch_offer(relative_path: &str, size: u64) -> BatchOffer {
-        BatchOffer {
-            batch_id: Some(Uuid::now_v7()),
-            root_name: Some("holiday".into()),
-            relative_path: Some(relative_path.into()),
-            entries: vec![
-                BatchEntryWire {
-                    relative_path: relative_path.into(),
-                    size,
-                    mtime_ms: 0,
-                    is_dir: false,
-                },
-                BatchEntryWire {
-                    relative_path: "empty".into(),
-                    size: 0,
-                    mtime_ms: 0,
-                    is_dir: true,
-                },
-            ],
-        }
-    }
-
-    #[test]
-    fn registering_a_folder_describes_its_files_and_empty_directories() {
-        let (runtime, dir) = runtime();
-        let root = dir.path().join("holiday");
-        std::fs::create_dir_all(root.join("photos")).unwrap();
-        std::fs::write(root.join("photos/one.jpg"), b"12345").unwrap();
-        std::fs::create_dir_all(root.join("empty")).unwrap();
-
-        let view = runtime.register_folder(&root.to_string_lossy()).unwrap();
-
-        assert_eq!(view.root_name, "holiday");
-        assert_eq!(view.total_files, 1);
-        assert_eq!(view.total_bytes, 5);
-        assert_eq!(view.empty_directories, 1);
-        assert!(
-            view.sample
-                .iter()
-                .any(|entry| entry.relative_path == "photos/one.jpg")
-        );
-    }
-
-    #[test]
-    fn registering_a_file_as_a_folder_is_3003() {
-        let (runtime, dir) = runtime();
-        let file = dir.path().join("plain.txt");
-        std::fs::write(&file, b"x").unwrap();
-
-        let error = runtime
-            .register_folder(&file.to_string_lossy())
-            .expect_err("a file is not a folder");
-
-        assert_eq!(error.code_number, 3003);
-    }
-
-    #[test]
-    fn starting_an_unknown_folder_is_3003() {
-        let (runtime, _dir) = runtime();
-        let error = runtime
-            .start_folder(&Uuid::now_v7().to_string(), &Uuid::now_v7().to_string())
-            .expect_err("unregistered folder");
-        assert_eq!(error.code_number, 3003);
-    }
-
-    #[test]
-    fn the_receive_root_switches_and_is_created() {
-        let (runtime, dir) = runtime();
-        let default_root = runtime.receive_root();
-        assert!(default_root.ends_with("received"));
-
-        let target = dir.path().join("Downloads").join("Fluxy");
-        runtime.set_receive_root(target.clone());
-
-        assert_eq!(runtime.receive_root(), target);
-        assert!(target.is_dir(), "the new root is created on demand");
-        // A refused directory leaves the previous root in place.
-        let file = dir.path().join("plain.txt");
-        std::fs::write(&file, b"x").unwrap();
-        runtime.set_receive_root(file);
-        assert_eq!(runtime.receive_root(), target);
-    }
-
-    #[test]
-    fn a_batch_offer_is_placed_under_a_fresh_root_with_its_empty_directories() {
-        let (runtime, _dir) = runtime();
-
-        let (tag, sink_dir, name) = runtime
-            .place_batch_offer(&batch_offer("photos/one.jpg", 5), 5)
-            .unwrap()
-            .expect("a batch placement");
-
-        assert_eq!(name, "one.jpg");
-        assert_eq!(tag.relative_path, "photos/one.jpg");
-        assert!(sink_dir.ends_with("photos"));
-        assert!(sink_dir.starts_with(runtime.receive_root().as_path()));
-        assert!(sink_dir.exists());
-        // The empty directory travelled with the first offer and was created.
-        assert!(
-            runtime
-                .receive_root()
-                .join("holiday")
-                .join("empty")
-                .is_dir()
-        );
-    }
-
-    #[test]
-    fn a_second_batch_with_the_same_root_gets_a_numbered_directory() {
-        let (runtime, _dir) = runtime();
-        std::fs::create_dir_all(runtime.receive_root().join("holiday")).unwrap();
-
-        let (_tag, sink_dir, _name) = runtime
-            .place_batch_offer(&batch_offer("one.jpg", 1), 1)
-            .unwrap()
-            .expect("a batch placement");
-
-        assert!(sink_dir.ends_with("holiday (1)"));
-    }
-
-    #[test]
-    fn a_batch_offer_with_an_unsafe_path_is_refused() {
-        let (runtime, _dir) = runtime();
-        for path in ["../escape.jpg", "/etc/passwd", "a/../../b", "CON"] {
-            let error = runtime
-                .place_batch_offer(&batch_offer(path, 1), 1)
-                .expect_err("an unsafe relative path");
-            assert_eq!(error.code, "file_access", "path {path}");
-        }
-    }
-
-    #[test]
-    fn a_batch_offer_outside_its_entry_list_is_refused() {
-        let (runtime, _dir) = runtime();
-        let mut offer = batch_offer("one.jpg", 5);
-        offer.relative_path = Some("other.jpg".into());
-
-        let error = runtime
-            .place_batch_offer(&offer, 5)
-            .expect_err("not in the entry list");
-        assert_eq!(error.code, "invalid_batch");
-    }
-
-    #[test]
-    fn a_batch_offer_with_a_mismatched_size_is_refused() {
-        let (runtime, _dir) = runtime();
-        let error = runtime
-            .place_batch_offer(&batch_offer("one.jpg", 5), 6)
-            .expect_err("a size that disagrees with the entry list");
-        assert_eq!(error.code, "invalid_batch");
-    }
-
-    #[test]
-    fn a_selection_batch_has_no_folder_to_place() {
-        let (runtime, _dir) = runtime();
-        // A multi-file selection carries a batch id for one confirmation but
-        // no folder to create: it must not be mistaken for a batch that lost
-        // its root and refused.
-        let offer = BatchOffer {
-            batch_id: Some(Uuid::now_v7()),
-            root_name: None,
-            relative_path: None,
-            entries: Vec::new(),
-        };
-        assert!(
-            runtime
-                .place_batch_offer(&offer, 5)
-                .expect("a selection is not an invalid folder")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn a_folder_batch_missing_its_root_is_still_refused() {
-        let (runtime, _dir) = runtime();
-        let offer = BatchOffer {
-            batch_id: Some(Uuid::now_v7()),
-            root_name: None,
-            relative_path: Some("one.jpg".into()),
-            entries: Vec::new(),
-        };
-        let error = runtime
-            .place_batch_offer(&offer, 5)
-            .expect_err("a folder file needs its root");
-        assert_eq!(error.code, "invalid_batch");
-    }
-
-    #[test]
-    fn on_progress_updates_the_summary() {
-        let (runtime, _dir) = runtime();
-        let record = record(TransferDirection::Receive, "movie.bin", 4096);
-        let id = record.transfer_id;
-        runtime.insert(record);
-        runtime.on_progress(id, 2048, 4096);
-        let summary = runtime.snapshot().pop().unwrap();
-        assert_eq!(summary.bytes_done, 2048);
-        assert_eq!(summary.bytes_total, 4096);
-    }
-
-    #[test]
-    fn progress_events_are_coalesced_through_the_hub() {
-        let (runtime, _dir) = runtime();
-        let mut receiver = runtime.hub.subscribe();
-        let record = record(TransferDirection::Receive, "huge.bin", 1000);
-        let id = record.transfer_id;
-        runtime.insert(record);
-        for step in 0..1000 {
-            runtime.on_progress(id, step, 1000);
-        }
-        let mut progress = 0;
-        while let Ok(envelope) = receiver.try_recv() {
-            if let AppEvent::Transfer {
-                data: TransferEvent::Progress { .. },
-            } = envelope.event
-            {
-                progress += 1;
-            }
-        }
-        assert!((1..=2).contains(&progress), "progress events: {progress}");
-    }
-
-    fn runtime_with_cap(cap: u32) -> (Arc<TransferRuntime>, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = AppPaths::from_root(dir.path().to_path_buf());
-        paths.ensure().unwrap();
-        let mut engine = Engine::load(paths).unwrap();
-        engine.set_max_active_transfers(cap).unwrap();
-        let hub = Arc::new(EventHub::new());
-        (TransferRuntime::new(Arc::new(Mutex::new(engine)), hub), dir)
-    }
-
-    fn queued(direction: TransferDirection, name: &str) -> Arc<TransferRecord> {
-        let record = record(direction, name, 10);
-        record.set_state(TransferState::Queued);
-        record
-    }
-
-    #[test]
-    fn the_active_cap_comes_from_the_config() {
-        let (runtime, _dir) = runtime_with_cap(3);
-        assert_eq!(runtime.max_active(), 3);
-        let (clamped, _dir) = runtime_with_cap(0);
-        assert_eq!(clamped.max_active(), 1);
-    }
-
-    #[test]
-    fn occupied_counts_active_and_offered_records() {
-        let (runtime, _dir) = runtime();
-        let active = record(TransferDirection::Send, "a.bin", 10);
-        active.set_state(TransferState::Transferring);
-        let offered = record(TransferDirection::Receive, "b.bin", 10);
-        offered.set_state(TransferState::Offered);
-        let waiting = queued(TransferDirection::Send, "c.bin");
-        for record in [active, offered, waiting] {
-            runtime.insert(record);
-        }
-        assert_eq!(runtime.active_count(), 1);
-        assert_eq!(runtime.offered_count(), 1);
-        assert_eq!(runtime.occupied(), 2);
-    }
-
-    #[test]
-    fn the_queue_claims_the_oldest_send_first() {
-        let (runtime, _dir) = runtime();
-        let first = queued(TransferDirection::Send, "first.bin");
-        let second = queued(TransferDirection::Send, "second.bin");
-        runtime.insert(first.clone());
-        runtime.insert(second.clone());
-
-        let claimed = runtime.claim_next_queued().unwrap();
-        assert_eq!(claimed.transfer_id, first.transfer_id);
-        assert_eq!(claimed.state(), TransferState::Preparing);
-        assert_eq!(runtime.active_count(), 1);
-
-        let next = runtime.claim_next_queued().unwrap();
-        assert_eq!(next.transfer_id, second.transfer_id);
-        assert!(runtime.claim_next_queued().is_none());
-    }
-
-    #[test]
-    fn the_queue_ignores_receiving_records() {
-        let (runtime, _dir) = runtime();
-        runtime.insert(queued(TransferDirection::Receive, "in.bin"));
-        assert!(runtime.claim_next_queued().is_none());
-    }
-
-    #[test]
-    fn the_receive_queue_claims_only_accepted_receives() {
-        let (runtime, _dir) = runtime();
-        let first = queued(TransferDirection::Receive, "first.bin");
-        let second = queued(TransferDirection::Receive, "second.bin");
-        for record in [
-            first.clone(),
-            second.clone(),
-            queued(TransferDirection::Send, "out.bin"),
-        ] {
-            runtime.insert(record);
-        }
-
-        let claimed = runtime.claim_next_queued_receive().unwrap();
-        assert_eq!(claimed.transfer_id, first.transfer_id);
-        assert_eq!(claimed.state(), TransferState::Preparing);
-        assert_eq!(runtime.active_count(), 1);
-
-        let next = runtime.claim_next_queued_receive().unwrap();
-        assert_eq!(next.transfer_id, second.transfer_id);
-        assert!(runtime.claim_next_queued_receive().is_none());
-        // The send queue never hands out a receive; it claims the queued send.
-        let send = runtime.claim_next_queued().unwrap();
-        assert_eq!(send.direction, TransferDirection::Send);
-        assert!(runtime.claim_next_queued().is_none());
-    }
-
-    #[test]
-    fn offers_of_one_gesture_count_as_one_slot() {
-        let (runtime, _dir) = runtime();
-        let group = Uuid::now_v7();
-        for name in ["a.bin", "b.bin", "c.bin"] {
-            let record = Arc::new(
-                TransferRecord::new(
-                    Uuid::now_v7(),
-                    Uuid::now_v7(),
-                    "Peer".into(),
-                    TransferDirection::Receive,
-                    name.into(),
-                    10,
-                    1,
-                )
-                .with_group(group),
-            );
-            record.set_state(TransferState::Offered);
-            runtime.insert(record);
-        }
-        // Three files of one gesture are one question, so one slot.
-        assert_eq!(runtime.offered_count(), 1);
-        assert_eq!(runtime.occupied(), 1);
-    }
-
-    #[test]
-    fn a_batch_is_claimed_whole_behind_its_first_file() {
-        let (runtime, _dir) = runtime();
-        let group = Uuid::now_v7();
-        let mut members = Vec::new();
-        for name in ["a.bin", "b.bin"] {
-            let record = Arc::new(
-                TransferRecord::new(
-                    Uuid::now_v7(),
-                    Uuid::now_v7(),
-                    "Peer".into(),
-                    TransferDirection::Send,
-                    name.into(),
-                    10,
-                    1,
-                )
-                .with_group(group),
-            );
-            record.set_state(TransferState::Queued);
-            runtime.insert(record.clone());
-            members.push(record);
-        }
-        runtime.insert(queued(TransferDirection::Send, "other.bin"));
-
-        let first = runtime.claim_next_queued().unwrap();
-        assert_eq!(first.transfer_id, members[0].transfer_id);
-        let second = runtime.claim_next_queued_in(group).unwrap();
-        assert_eq!(second.transfer_id, members[1].transfer_id);
-        assert!(runtime.claim_next_queued_in(group).is_none());
-    }
-
-    #[test]
-    fn an_answer_is_remembered_for_its_gesture_only() {
-        let (runtime, _dir) = runtime();
-        let group = Uuid::now_v7();
-        assert_eq!(runtime.answered(group), None);
-        runtime.remember_answer(group, true);
-        assert_eq!(runtime.answered(group), Some(true));
-        runtime.remember_answer(group, false);
-        assert_eq!(runtime.answered(group), Some(false));
-        // A different gesture has its own answer, or none.
-        assert_eq!(runtime.answered(Uuid::now_v7()), None);
-    }
-
-    #[tokio::test]
-    async fn a_batch_barrier_releases_every_member_at_once() {
-        let barrier = Arc::new(BatchBarrier::new(3));
-        let mut waiters = Vec::new();
-        for _ in 0..2 {
-            let barrier = barrier.clone();
-            waiters.push(tokio::spawn(async move {
-                let mut arrival = BatchArrival::new(barrier);
-                arrival.arrive_and_wait().await;
-            }));
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        assert!(waiters.iter().all(|waiter| !waiter.is_finished()));
-        // The third member is the one that opens the gate.
-        barrier.release();
-        for waiter in waiters {
-            tokio::time::timeout(Duration::from_secs(1), waiter)
-                .await
-                .expect("the barrier must release every waiter")
-                .unwrap();
-        }
-    }
-
-    #[tokio::test]
-    async fn a_barrier_that_already_opened_lets_a_retry_through() {
-        let barrier = Arc::new(BatchBarrier::new(1));
-        barrier.release();
-        // A retried file reuses its gesture's barrier; it must not wrap the
-        // counter or wait for members that are never coming back.
-        let mut arrival = BatchArrival::new(barrier);
-        tokio::time::timeout(Duration::from_secs(1), arrival.arrive_and_wait())
-            .await
-            .expect("a retry must pass an already opened barrier")
-    }
-
-    #[tokio::test]
-    async fn a_failed_member_releases_the_rest_of_its_batch() {
-        let barrier = Arc::new(BatchBarrier::new(2));
-        let waiter = {
-            let barrier = barrier.clone();
-            tokio::spawn(async move {
-                let mut arrival = BatchArrival::new(barrier);
-                arrival.arrive_and_wait().await;
-            })
-        };
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        assert!(!waiter.is_finished());
-        // The other file fails before it can offer; dropping its guard has to
-        // release the batch instead of leaving it waiting forever.
-        drop(BatchArrival::new(barrier.clone()));
-        tokio::time::timeout(Duration::from_secs(1), waiter)
-            .await
-            .expect("a failed member must not strand its batch")
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_batch_over_the_file_cap_is_rejected() {
-        let (runtime, _dir) = runtime();
-        let too_many = vec!["file".to_string(); MAX_BATCH_FILES + 1];
-        let error = runtime
-            .start_transfers("device", &too_many)
-            .await
-            .unwrap_err();
-        assert_eq!(error.code_number, 3001);
-        let empty = runtime.start_transfers("device", &[]).await.unwrap_err();
-        assert_eq!(empty.code_number, 3001);
-    }
-
-    #[test]
-    fn a_dropped_folder_becomes_a_batch_and_a_file_stays_a_transfer() {
-        let (runtime, _dir) = runtime();
-        let dir = tempfile::tempdir().unwrap();
-        let one = dir.path().join("one.bin");
-        let two = dir.path().join("two.bin");
-        std::fs::write(&one, b"one").unwrap();
-        std::fs::write(&two, b"two").unwrap();
-        let nested = dir.path().join("nested");
-        std::fs::create_dir_all(nested.join("photos")).unwrap();
-        std::fs::write(nested.join("photos/a.jpg"), b"aaaa").unwrap();
-
-        let (files, folders, rejected, skipped) =
-            runtime.register_paths(&[one.clone(), nested, two.clone()]);
-        assert_eq!(files.len(), 2);
-        assert_eq!(files[0].name, "one.bin");
-        assert_eq!(files[1].size, 3);
-        // The folder is described, not refused.
-        assert_eq!(folders.len(), 1);
-        assert_eq!(folders[0].root_name, "nested");
-        assert_eq!(folders[0].total_files, 1);
-        assert_eq!(folders[0].total_bytes, 4);
-        assert!(rejected.is_empty());
-        assert_eq!(skipped, 0);
-
-        // A directory the scanner refuses is still reported, not silently lost.
-        let runaway = dir.path().join("runaway");
-        std::fs::create_dir(&runaway).unwrap();
-        #[cfg(unix)]
-        let linked = std::os::unix::fs::symlink(&one, runaway.join("link.bin")).is_ok();
-        #[cfg(windows)]
-        let linked = std::os::windows::fs::symlink_file(&one, runaway.join("link.bin")).is_ok();
-        #[cfg(not(any(unix, windows)))]
-        let linked = false;
-        if linked {
-            let (_, folders, rejected, _) = runtime.register_paths(&[runaway]);
-            assert!(folders.is_empty());
-            assert_eq!(rejected, vec!["runaway".to_string()]);
-        }
-
-        let many: Vec<PathBuf> = (0..MAX_BATCH_FILES + 2)
-            .map(|index| dir.path().join(format!("missing-{index}.bin")))
-            .collect();
-        let (files, _folders, rejected, skipped) = runtime.register_paths(&many);
-        assert!(files.is_empty());
-        assert_eq!(rejected.len(), MAX_BATCH_FILES);
-        assert_eq!(skipped, 2);
-    }
-
-    #[test]
-    fn drag_hover_is_published_once_per_transition() {
-        let (runtime, _dir) = runtime();
-        let mut receiver = runtime.hub.subscribe();
-        runtime.set_drag_hover(true);
-        runtime.set_drag_hover(true);
-        runtime.set_drag_hover(false);
-        let mut hover = 0;
-        while let Ok(envelope) = receiver.try_recv() {
-            if let AppEvent::Transfer {
-                data: TransferEvent::DragHover { .. },
-            } = envelope.event
-            {
-                hover += 1;
-            }
-        }
-        assert_eq!(hover, 2);
-    }
-
-    #[test]
-    fn a_ten_file_drop_registers_every_handle() {
-        let (runtime, _dir) = runtime();
-        let dir = tempfile::tempdir().unwrap();
-        let paths: Vec<PathBuf> = (0..10)
-            .map(|index| {
-                let path = dir.path().join(format!("drop-{index}.bin"));
-                std::fs::write(&path, b"payload").unwrap();
-                path
-            })
-            .collect();
-        let mut receiver = runtime.hub.subscribe();
-        runtime.accept_drop(paths);
-        let mut dropped = 0;
-        while let Ok(envelope) = receiver.try_recv() {
-            if let AppEvent::Transfer {
-                data: TransferEvent::FilesDropped { files, .. },
-            } = envelope.event
-            {
-                dropped += files.len();
-            }
-        }
-        assert_eq!(dropped, 10);
-    }
-
-    #[test]
-    fn a_full_queue_starts_two_and_holds_the_rest() {
-        let (runtime, _dir) = runtime_with_cap(2);
-        let records: Vec<Arc<TransferRecord>> = (0..10)
-            .map(|index| queued(TransferDirection::Send, &format!("q{index}.bin")))
-            .collect();
-        for record in &records {
-            runtime.insert(record.clone());
-        }
-        runtime.pump_queue();
-        assert_eq!(runtime.active_count(), 2);
-        let waiting = records
-            .iter()
-            .filter(|record| record.state() == TransferState::Queued)
-            .count();
-        assert_eq!(waiting, 8);
-    }
-
-    #[test]
-    fn an_unanswered_offer_expires_and_frees_its_slot() {
-        let (runtime, _dir) = runtime_with_cap(1);
-        let offered = record(TransferDirection::Receive, "in.bin", 10);
-        offered.set_state(TransferState::Offered);
-        let waiting = queued(TransferDirection::Send, "out.bin");
-        runtime.insert(offered.clone());
-        runtime.insert(waiting.clone());
-        assert_eq!(runtime.occupied(), 1);
-
-        runtime.expire_offer(&offered);
-        assert_eq!(offered.state(), TransferState::Failed);
-        let summary = offered.summary();
-        assert_eq!(summary.error_code.as_deref(), Some("timeout"));
-        assert_eq!(summary.error_code_number, Some(2001));
-        // The freed slot is handed straight to the queued send.
-        assert_eq!(waiting.state(), TransferState::Preparing);
-
-        // Expiring an answered or already failed offer changes nothing.
-        runtime.expire_offer(&offered);
-        assert_eq!(offered.state(), TransferState::Failed);
-    }
-
-    #[test]
-    fn code_names_match_the_protocol_table() {
-        assert_eq!(code_name(ErrorCode::SourceChanged), "source_changed");
-        assert_eq!(code_name(ErrorCode::DiskFull), "disk_full");
-        assert_eq!(code_name(ErrorCode::HashMismatch), "hash_mismatch");
-        assert_eq!(code_name(ErrorCode::MissingChunks), "missing_chunks");
-        assert_eq!(code_name(ErrorCode::Canceled), "canceled");
-        assert_eq!(code_name(ErrorCode::PeerBusy), "peer_busy");
-        assert_eq!(ErrorCode::PeerBusy.as_u16(), 2002);
-    }
-}
+#[path = "transfer_tests.rs"]
+mod tests;
