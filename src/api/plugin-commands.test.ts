@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 // a shipped action into a rejected promise that nobody sees: both the Android
 // notification deep link and the APK install were broken exactly that way.
 import pluginSource from "../../plugins/tauri-plugin-fluxy-mobile/src/lib.rs?raw";
+import capabilitySource from "../../src-tauri/capabilities/default.json?raw";
 
 /** Every command the mobile plugin registers with Tauri. */
 function registeredCommands(): Set<string> {
@@ -44,5 +45,25 @@ describe("mobile plugin contract", () => {
     const registered = registeredCommands();
     const missing = invoked.filter((entry) => !registered.has(entry.command));
     expect(missing, "these calls would reject with command-not-found at runtime").toEqual([]);
+  });
+
+  it("grants only the mobile commands the WebView actually invokes", () => {
+    const sources = import.meta.glob("./*.ts", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }) as Record<string, string>;
+    const invoked = new Set(
+      invokedCommands(sources).map((entry) => entry.command.replace(/_/g, "-")),
+    );
+    const permissions = (JSON.parse(capabilitySource).permissions as string[]).filter((item) =>
+      item.startsWith("fluxy-mobile:"),
+    );
+
+    expect(permissions).not.toContain("fluxy-mobile:default");
+    expect(permissions.some((item) => item.includes("secret"))).toBe(false);
+    for (const command of invoked) {
+      expect(permissions).toContain(`fluxy-mobile:allow-${command}`);
+    }
   });
 });

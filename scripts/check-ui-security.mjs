@@ -44,19 +44,37 @@ if (csp.includes("unsafe-eval")) fail("production CSP allows unsafe-eval");
 if (directive(csp, "script-src").includes("unsafe-inline")) {
   fail("production script-src must not allow inline scripts");
 }
-if (!devCsp.includes("ws://localhost:1420")) fail("dev CSP is missing the Vite HMR websocket");
+if (!devCsp.includes("http://localhost:8563") || !devCsp.includes("ws://localhost:8563")) {
+  fail("dev CSP must cover the actual Vite dev URL (http/ws localhost:8563)");
+}
+if (!devCsp.includes("ws://localhost:8564") || !devCsp.includes("ws://*:8564")) {
+  fail("dev CSP is missing the LAN-host HMR websocket port");
+}
+const viteConfig = await readFile(join(root, "vite.config.ts"), "utf8");
+const viteCsp = viteConfig.match(/const devCsp =\s*("(?:\\.|[^"\\])*");/s);
+if (!viteCsp || JSON.parse(viteCsp[1]) !== devCsp) {
+  fail("vite.config.ts must serve the same dev CSP as Tauri\'s configured devCsp");
+}
 if (security.freezePrototype !== true) fail("freezePrototype must be enabled");
 
 const capabilities = await readJson("src-tauri/capabilities/default.json");
 const permissions = capabilities.permissions ?? [];
 // Only capabilities that are deliberately part of the product belong here.
-// "fluxy-mobile:default" is the app's own bridge. "barcode-scanner:default" is
-// the official Tauri scanner, which opens a native camera view and returns a
-// short string - it cannot read files, spawn processes or reach the network.
-// Anything else - shell, opener, fs - would hand the WebView more than it needs.
+// The mobile bridge is whitelisted command-by-command: these six are exactly
+// what the WebView calls. "fluxy-mobile:default" would also grant secret_get /
+// secret_set (the identity private key), so it must never come back.
+// "barcode-scanner:default" is the official Tauri scanner, which opens a native
+// camera view and returns a short string - it cannot read files, spawn
+// processes or reach the network. Anything else - shell, opener, fs - would
+// hand the WebView more than it needs.
 const allowed = new Set([
   "core:default",
-  "fluxy-mobile:default",
+  "fluxy-mobile:allow-open-chat",
+  "fluxy-mobile:allow-local-network-granted",
+  "fluxy-mobile:allow-fs-export",
+  "fluxy-mobile:allow-shared-files",
+  "fluxy-mobile:allow-storage-available",
+  "fluxy-mobile:allow-open-file",
   "barcode-scanner:default",
   // The UI asks whether notification permission is granted before offering the
   // switch, so this capability is genuinely used; the notifications themselves
@@ -66,6 +84,9 @@ const allowed = new Set([
 const unexpected = permissions.filter((entry) => !allowed.has(entry));
 if (unexpected.length > 0 || !permissions.includes("core:default")) {
   fail(`capability permissions must be exactly core:default, got ${JSON.stringify(permissions)}`);
+}
+if (permissions.includes("fluxy-mobile:default")) {
+  fail("fluxy-mobile:default would grant secret_get/secret_set; keep the narrow permission list");
 }
 if (permissions.some((permission) => String(permission).startsWith("opener:"))) {
   fail("opener permission must not be present");
