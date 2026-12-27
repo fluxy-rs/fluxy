@@ -19,9 +19,10 @@ function answeredWithoutAsking(engine: ReturnType<typeof useEngine>, deviceId: s
   return engine.snapshot()?.settings.auto_accept_transfers === true;
 }
 
-/// The sender releases a whole gesture's offers together, so they land within
-/// a few milliseconds. Holding the list still for one render turns "1 file,
-/// then 3" into one stable prompt.
+/// The sender releases a whole gesture's offers together, but they can land a
+/// few milliseconds apart. The first offer opens the prompt at once; later
+/// arrivals wait out this window so the prompt settles on the whole gesture
+/// instead of changing its files as the rest land.
 const ARRIVAL_WINDOW_MS = 350;
 
 /** Identifies a pending set independently of array identity or order. */
@@ -61,13 +62,20 @@ export function useIncomingOfferPrompt() {
         shown = next.length > 0;
         return;
       }
-      if (next.length === 0) {
-        // Answering the prompt must close it now, not hold it open through the
-        // arrival window while the accepted transfer reports progress.
-        setIncoming(next);
-        shown = false;
-        return;
+      // An offer that is no longer pending must leave the visible list at
+      // once. Holding it for the arrival window leaves an answered offer
+      // clickable, and a second click would answer it again. Only additions
+      // wait, so a gesture's files still land in one prompt.
+      const pendingIds = new Set(next.map((offer) => offer.transfer_id));
+      const current = incoming();
+      const remaining = current.filter((offer) => pendingIds.has(offer.transfer_id));
+      if (remaining.length !== current.length) {
+        setIncoming(remaining);
+        shown = remaining.length > 0;
       }
+      if (next.length === 0) return;
+      const displayed = new Set(current.map((offer) => offer.transfer_id));
+      if (!next.some((offer) => !displayed.has(offer.transfer_id))) return;
       timer = setTimeout(() => {
         setIncoming(next);
         shown = next.length > 0;
