@@ -48,6 +48,29 @@ export function useIncomingOfferPrompt() {
   // about ten times a second, and each one re-runs the compute above; only a
   // real change to the offers may touch the arrival timer.
   let lastKey: string | null = null;
+  // The latest pending set, so a window preserved across a removal still shows
+  // the current offers rather than a list captured when it was armed.
+  let latest: TransferSummary[] = [];
+
+  function clearWindow() {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  }
+
+  function show(offers: TransferSummary[]) {
+    setIncoming(offers);
+    shown = offers.length > 0;
+  }
+
+  function armWindow() {
+    clearWindow();
+    timer = setTimeout(() => {
+      timer = undefined;
+      show(latest);
+    }, ARRIVAL_WINDOW_MS);
+  }
 
   createEffect(
     () =>
@@ -56,33 +79,29 @@ export function useIncomingOfferPrompt() {
       const key = offerKey(next);
       if (key === lastKey) return;
       lastKey = key;
-      clearTimeout(timer);
-      if (!shown) {
-        setIncoming(next);
-        shown = next.length > 0;
+      const previousIds = new Set(latest.map((offer) => offer.transfer_id));
+      latest = next;
+      if (next.length === 0) {
+        clearWindow();
+        show(next);
+        return;
+      }
+      if (!shown && timer === undefined) {
+        show(next);
         return;
       }
       // An offer that is no longer pending must leave the visible list at
-      // once. Holding it for the arrival window leaves an answered offer
-      // clickable, and a second click would answer it again. Only additions
-      // wait, so a gesture's files still land in one prompt.
+      // once; keeping it clickable would let a second click answer it again.
+      // Only a genuinely new offer restarts the window, so a removal-only
+      // update preserves the deadline its waiting additions already have.
       const pendingIds = new Set(next.map((offer) => offer.transfer_id));
       const current = incoming();
       const remaining = current.filter((offer) => pendingIds.has(offer.transfer_id));
-      if (remaining.length !== current.length) {
-        setIncoming(remaining);
-        shown = remaining.length > 0;
-      }
-      if (next.length === 0) return;
-      const displayed = new Set(current.map((offer) => offer.transfer_id));
-      if (!next.some((offer) => !displayed.has(offer.transfer_id))) return;
-      timer = setTimeout(() => {
-        setIncoming(next);
-        shown = next.length > 0;
-      }, ARRIVAL_WINDOW_MS);
+      if (remaining.length !== current.length) show(remaining);
+      if (next.some((offer) => !previousIds.has(offer.transfer_id))) armWindow();
     },
   );
-  onCleanup(() => clearTimeout(timer));
+  onCleanup(clearWindow);
 
   const first = () => incoming()[0];
   const totalBytes = createMemo(() => incoming().reduce((sum, item) => sum + item.bytes_total, 0));
