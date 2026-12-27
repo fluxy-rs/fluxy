@@ -24,9 +24,12 @@ function answeredWithoutAsking(engine: ReturnType<typeof useEngine>, deviceId: s
 /// then 3" into one stable prompt.
 const ARRIVAL_WINDOW_MS = 350;
 
-/** Identifies a pending set independently of the array the snapshot produced. */
+/** Identifies a pending set independently of array identity or order. */
 function offerKey(offers: TransferSummary[]): string {
-  return offers.map((offer) => offer.transfer_id).join(",");
+  return offers
+    .map((offer) => offer.transfer_id)
+    .sort()
+    .join(",");
 }
 
 /** The accept/reject prompt's visible offers and the answer handler. */
