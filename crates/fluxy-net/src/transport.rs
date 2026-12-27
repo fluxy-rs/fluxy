@@ -121,10 +121,28 @@ pub async fn client_endpoint(
     identity: &TlsIdentity,
     expected_fingerprint: [u8; 32],
 ) -> Result<Endpoint, TransportError> {
+    client_endpoint_bound(local, identity, expected_fingerprint, None).await
+}
+
+/// Outbound endpoint pinned to the same interface as the listener. Without the
+/// pin, a manually chosen Wi-Fi listener could not dial a peer: the OS sent the
+/// reconnect out through the default-route Ethernet instead.
+pub async fn client_endpoint_bound(
+    local: SocketAddr,
+    identity: &TlsIdentity,
+    expected_fingerprint: [u8; 32],
+    binding: Option<&InterfaceBinding>,
+) -> Result<Endpoint, TransportError> {
     let config = client_config(identity, expected_fingerprint)
         .map_err(|e| TransportError::Endpoint(e.to_string()))?;
-    let mut endpoint =
-        Endpoint::client(local).map_err(|e| TransportError::Endpoint(e.to_string()))?;
+    let (socket, pinned) = bound_udp_socket(local, binding)?;
+    if binding.is_some() && !pinned {
+        tracing::warn!("the outbound socket could not be pinned to the selected interface");
+    }
+    let runtime = quinn::default_runtime()
+        .ok_or_else(|| TransportError::Endpoint("no async runtime available".into()))?;
+    let mut endpoint = Endpoint::new(quinn::EndpointConfig::default(), None, socket, runtime)
+        .map_err(|e| TransportError::Endpoint(e.to_string()))?;
     endpoint.set_default_client_config(config);
     Ok(endpoint)
 }
@@ -142,11 +160,11 @@ pub async fn connect(
         .map_err(|e| TransportError::Connect(e.to_string()))
 }
 
-pub async fn accept(endpoint: &Endpoint) -> Result<Connection, TransportError> {
-    // Two waits with very different causes: endpoint.accept() is "the QUIC
-    // driver has not surfaced an Incoming yet", the timeout is "the handshake
-    // is stalled". Timing them apart is the only way to tell which one a slow
-    // inbound connection is stuck in.
+/// Take the next Incoming without waiting for its TLS handshake. The accept
+/// loop must call this in a loop and hand each Incoming to `accept_handshake`
+/// in its own task; waiting for a slow handshake here blocked every later
+/// inbound connection for up to ten seconds.
+pub async fn accept_incoming(endpoint: &Endpoint) -> Result<quinn::Incoming, TransportError> {
     let waiting = std::time::Instant::now();
     let incoming = endpoint
         .accept()
@@ -154,6 +172,10 @@ pub async fn accept(endpoint: &Endpoint) -> Result<Connection, TransportError> {
         .ok_or_else(|| TransportError::Endpoint("endpoint closed".into()))?;
     let queued_ms = waiting.elapsed().as_millis() as u64;
     tracing::info!(queued_ms, remote = %incoming.remote_address(), "quic incoming surfaced");
+    Ok(incoming)
+}
+
+pub async fn accept_handshake(incoming: quinn::Incoming) -> Result<Connection, TransportError> {
     let handshaking = std::time::Instant::now();
     let outcome = timeout(Duration::from_secs(10), incoming)
         .await
@@ -163,6 +185,13 @@ pub async fn accept(endpoint: &Endpoint) -> Result<Connection, TransportError> {
         "quic handshake resolved"
     );
     outcome.map_err(|e| TransportError::Connect(e.to_string()))
+}
+
+/// Accept and finish one handshake (test/CLI convenience). The desktop accept
+/// loop uses `accept_incoming` + a task per `accept_handshake` instead.
+pub async fn accept(endpoint: &Endpoint) -> Result<Connection, TransportError> {
+    let incoming = accept_incoming(endpoint).await?;
+    accept_handshake(incoming).await
 }
 
 pub async fn write_envelope(

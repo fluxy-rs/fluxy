@@ -8,9 +8,9 @@
 //! ```
 //!
 //! Both files are written with the same atomic replace helper: a temporary
-//! sibling is flushed and fsynced, the previous entry is removed, and the
-//! temporary is renamed into place. `progress.bin` is framed with a BLAKE3
-//! checksum, so a torn or truncated write is detected instead of resumed.
+//! sibling is flushed and fsynced, then atomically renames over the previous
+//! entry. `progress.bin` is framed with a BLAKE3 checksum, so a torn or
+//! truncated write is detected instead of resumed.
 
 use std::fs::File;
 use std::io::Write;
@@ -383,11 +383,14 @@ impl CheckpointStore {
                 tracing::info!(%transfer_id, "resume rejected: no checkpoint on disk");
                 Ok(None)
             }
-            Err(CheckpointError::Corrupt(_)) => {
-                tracing::warn!(%transfer_id, "resume rejected: checkpoint is corrupt");
+            Err(error @ CheckpointError::Io(_)) => Err(error),
+            Err(error) => {
+                // A malformed manifest/bitmap/format is as useless as a corrupt
+                // checksum: retrying would fail identically forever. Degrade to
+                // a fresh transfer and let the next save rewrite the entry.
+                tracing::warn!(%transfer_id, %error, "resume rejected: checkpoint is unusable");
                 Ok(None)
             }
-            Err(error) => Err(error),
         }
     }
 
@@ -420,7 +423,7 @@ impl CheckpointStore {
             if checkpoint.file_name != file_name {
                 continue;
             }
-            if checkpoint.is_complete(manifest) {
+            if checkpoint.is_complete(manifest) && checkpoint.state == TransferState::Completed {
                 tracing::info!(%id, file = %file_name, "resume plan: that checkpoint is already complete");
                 continue;
             }
@@ -519,9 +522,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CheckpointError> {
             file.write_all(bytes)?;
             file.sync_all()?;
         }
-        if path.exists() {
-            let _ = std::fs::remove_file(path);
-        }
+        // rename replaces the destination on both Unix and Windows (Rust maps
+        // it to MoveFileExW with MOVEFILE_REPLACE_EXISTING). Deleting first only
+        // made a crash window where neither version existed.
         std::fs::rename(&temp, path)?;
         Ok(())
     })();

@@ -275,6 +275,14 @@ pub trait FileAccessManager: Send + Sync {
 
 const MAX_NAME_BYTES: usize = 255;
 
+fn is_unrenderable_name_char(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'
+        )
+}
+
 /// Basic portable name validation. M2-10 extends this with the full
 /// overwrite, traversal, and platform-reserved policy.
 pub fn validate_file_name(name: &str) -> Result<String, FileError> {
@@ -300,9 +308,17 @@ pub fn validate_file_name(name: &str) -> Result<String, FileError> {
             "name contains a path separator or NUL".into(),
         ));
     }
-    if name.chars().any(|character| character.is_control()) {
+    if name.chars().any(is_unrenderable_name_char) {
         return Err(FileError::InvalidName(
-            "name contains a control character".into(),
+            "name contains a control or bidi character".into(),
+        ));
+    }
+    if name
+        .chars()
+        .any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+    {
+        return Err(FileError::InvalidName(
+            "name contains a character Windows refuses (<>:\"|?*)".into(),
         ));
     }
     let stem = name
@@ -310,9 +326,10 @@ pub fn validate_file_name(name: &str) -> Result<String, FileError> {
         .next()
         .unwrap_or_default()
         .to_ascii_uppercase();
-    const RESERVED: [&str; 22] = [
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    const RESERVED: [&str; 24] = [
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5",
+        "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7",
+        "LPT8", "LPT9",
     ];
     if RESERVED.contains(&stem.as_str()) {
         return Err(FileError::InvalidName("name is reserved on Windows".into()));
@@ -366,6 +383,23 @@ mod tests {
         assert!(validate_file_name("line\nbreak").is_err());
         assert!(validate_file_name("nul\u{0}byte").is_err());
         assert!(validate_file_name(&"x".repeat(256)).is_err());
+        for name in [
+            "report:evil",
+            "a<b",
+            "a>b",
+            "a\"b",
+            "a|b",
+            "a?b",
+            "a*b",
+            "CONIN$",
+            "conout$.txt",
+        ] {
+            assert!(
+                validate_file_name(name).is_err(),
+                "expected {name:?} to be rejected"
+            );
+        }
+        assert!(validate_file_name("\u{202e}reversed.txt").is_err());
     }
 
     #[test]

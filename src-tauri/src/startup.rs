@@ -43,7 +43,11 @@ pub fn platform_backend() -> Arc<dyn StartupBackend> {
     {
         Arc::new(FileStartup::macos())
     }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    {
+        Arc::new(UnsupportedStartup)
+    }
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
     {
         Arc::new(FileStartup::linux())
     }
@@ -192,6 +196,32 @@ impl StartupBackend for FileStartup {
 
     fn location(&self) -> String {
         self.path.display().to_string()
+    }
+}
+
+/// Android has no login item; writing an XDG .desktop inside the app sandbox
+/// used to look like a successful switch while doing nothing.
+#[cfg(target_os = "android")]
+struct UnsupportedStartup;
+
+#[cfg(target_os = "android")]
+impl StartupBackend for UnsupportedStartup {
+    fn is_enabled(&self) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    fn set_enabled(&self, enabled: bool, _exe: &Path) -> Result<(), String> {
+        if enabled {
+            Err("start at boot is not available on Android".into())
+        } else {
+            // Turning a previously stored value off must stay possible even on
+            // a platform that has no login item.
+            Ok(())
+        }
+    }
+
+    fn location(&self) -> String {
+        String::new()
     }
 }
 

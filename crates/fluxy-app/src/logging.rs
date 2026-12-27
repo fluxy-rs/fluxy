@@ -14,11 +14,15 @@ pub const LOG_PREFIX: &str = "fluxy";
 
 /// How many daily files are kept.
 ///
-/// Nothing else prunes this directory, and the app writes every received
-/// message and the outcome of every transfer at info, with the per-transfer
-/// steps at debug: without a cap an install that is never looked at grows a
-/// file a day until the disk decides otherwise.
+/// Nothing else prunes this directory, and the app writes a line for every
+/// received message (length only, never its text) and the outcome of every
+/// transfer at info, with the per-transfer steps at debug: without a cap an
+/// install that is never looked at grows a file a day until the disk decides.
 pub const LOG_RETENTION: usize = 5;
+
+/// Debug logging is for Fluxy's own modules; a bare `debug` also turns on
+/// quinn's, rustls's, and tokio's internals and drowns the useful lines.
+const DEBUG_FILTER: &str = "info,fluxy=debug,fluxy_net=debug,fluxy_app=debug,fluxy_core=debug,fluxy_proto=debug,fluxy_cli=debug";
 
 /// Keeps the non-blocking writer's worker alive for the process lifetime.
 ///
@@ -35,6 +39,11 @@ static LOG_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 static FILTER: std::sync::OnceLock<reload::Handle<EnvFilter, Registry>> =
     std::sync::OnceLock::new();
 
+/// The filter selected by FLUXY_LOG/RUST_LOG at startup. Turning debug off
+/// restores this instead of clobbering the operator's environment choice with
+/// a hard-coded "info".
+static INITIAL_FILTER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 pub fn init(log_dir: &Path, debug: bool) -> Result<(), Error> {
     let _ = LOG_DIR.set(log_dir.to_path_buf());
     // FLUXY_LOG first: RUST_LOG is the convention, but a packaged app is
@@ -42,9 +51,19 @@ pub fn init(log_dir: &Path, debug: bool) -> Result<(), Error> {
     // gives support a way to ask for debug output without a rebuild.
     // Without either, the persisted settings switch decides; a reload through
     // set_debug overrides whatever the environment asked for.
-    let filter = EnvFilter::try_from_env("FLUXY_LOG")
+    let env_filter = EnvFilter::try_from_env("FLUXY_LOG")
         .or_else(|_| EnvFilter::try_from_default_env())
-        .unwrap_or_else(|_| EnvFilter::new(if debug { "debug" } else { "info" }));
+        .ok();
+    let filter = env_filter
+        .clone()
+        .unwrap_or_else(|| EnvFilter::new(if debug { DEBUG_FILTER } else { "info" }));
+    // Restore only the environment-derived baseline when the switch is turned
+    // off; never persist the debug expansion itself as the baseline.
+    let _ = INITIAL_FILTER.set(
+        env_filter
+            .map(|filter| filter.to_string())
+            .unwrap_or_else(|| "info".to_string()),
+    );
     let (filter, handle) = reload::Layer::new(filter);
     let _ = FILTER.set(handle);
 
@@ -104,8 +123,16 @@ pub fn set_debug(enabled: bool) -> Result<(), std::io::Error> {
     let handle = FILTER
         .get()
         .ok_or_else(|| std::io::Error::other("the logger is not initialised"))?;
+    let next = if enabled {
+        DEBUG_FILTER.to_string()
+    } else {
+        INITIAL_FILTER
+            .get()
+            .cloned()
+            .unwrap_or_else(|| "info".to_string())
+    };
     handle
-        .reload(EnvFilter::new(if enabled { "debug" } else { "info" }))
+        .reload(EnvFilter::new(next))
         .map_err(|error| std::io::Error::other(error.to_string()))
 }
 
@@ -190,6 +217,14 @@ mod tests {
             writeln!(file, "{line}").expect("write line");
         }
         path
+    }
+
+    #[test]
+    fn the_debug_filter_targets_fluxy_modules_only() {
+        let filter = EnvFilter::new(DEBUG_FILTER);
+        let rendered = filter.to_string();
+        assert!(rendered.contains("fluxy_net=debug"), "{rendered}");
+        assert!(!rendered.starts_with("debug,"), "{rendered}");
     }
 
     #[test]

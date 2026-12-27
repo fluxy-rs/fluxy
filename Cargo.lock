@@ -1462,6 +1462,7 @@ name = "fluxy"
 version = "0.2.0-alpha.13"
 dependencies = [
  "arboard",
+ "base64 0.22.1",
  "blake3",
  "embed-resource",
  "fluxy-app",

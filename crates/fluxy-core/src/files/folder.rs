@@ -89,8 +89,9 @@ pub fn scan_folder(root: &Path, batch_id: Uuid) -> Result<BatchPlan, BatchError>
         }
     }
 
-    // A directory is worth creating only when nothing under it holds a file;
-    // keep the outermost such directory so the entry list stays small.
+    // A directory is worth creating only when nothing under it holds a file.
+    // Keep every such directory: create_dir_all will no-op for ancestors, and
+    // dropping children whose parent is also empty used to lose nested trees.
     let mut occupied: HashSet<String> = HashSet::new();
     for file in &files {
         let mut cursor = file.relative_path.as_str();
@@ -104,12 +105,6 @@ pub fn scan_folder(root: &Path, batch_id: Uuid) -> Result<BatchPlan, BatchError>
     let empty: Vec<String> = directories
         .into_iter()
         .filter(|directory| !occupied.contains(directory))
-        .filter(|directory| {
-            directory
-                .rsplit_once('/')
-                .map(|(parent, _)| occupied.contains(parent))
-                .unwrap_or(true)
-        })
         .collect();
     let mut entries = files;
     entries.extend(
@@ -160,6 +155,18 @@ mod tests {
         assert!(plan.entry("photos/2026/one.jpg").is_some());
         assert!(plan.entry("photos/2026").is_none());
         assert!(plan.entry("photos").is_none());
+    }
+
+    #[test]
+    fn nested_empty_directories_are_all_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("tree");
+        fs::create_dir_all(root.join("a/b/c")).unwrap();
+
+        let plan = scan_folder(&root, Uuid::now_v7()).unwrap();
+        let mut empty: Vec<&str> = plan.empty_directories().collect();
+        empty.sort();
+        assert_eq!(empty, vec!["a", "a/b", "a/b/c"]);
     }
 
     #[test]

@@ -186,26 +186,34 @@ impl Engine {
         Ok(removed)
     }
 
+    /// Clone, save, then adopt: a failed write must never leave the in-memory
+    /// config ahead of disk (auto-clipboard used to switch on despite an error).
+    fn update_config(&mut self, change: impl FnOnce(&mut AppConfig)) -> Result<AppConfig, Error> {
+        let mut next = self.config.clone();
+        change(&mut next);
+        next.save(&self.paths.config_file)?;
+        self.config = next;
+        Ok(self.config.clone())
+    }
+
     /// Persist a new active-transfer cap and return the updated config.
     pub fn set_max_active_transfers(&mut self, limit: u32) -> Result<AppConfig, Error> {
-        self.config.max_active_transfers = crate::config::clamp_active_transfers(limit);
-        self.config.save(&self.paths.config_file)?;
-        Ok(self.config.clone())
+        self.update_config(|config| {
+            config.max_active_transfers = crate::config::clamp_active_transfers(limit);
+        })
     }
 
     /// Persist a sanitized device name. The caller decides whether the LAN
     /// advertisement has to be restarted; the name itself is always bounded.
     pub fn set_device_name(&mut self, name: &str) -> Result<AppConfig, Error> {
-        self.config.device_name = crate::config::sanitize_device_name(name);
-        self.config.save(&self.paths.config_file)?;
-        Ok(self.config.clone())
+        self.update_config(|config| {
+            config.device_name = crate::config::sanitize_device_name(name);
+        })
     }
 
     /// Persist the desktop-notification preference.
     pub fn set_notifications(&mut self, enabled: bool) -> Result<AppConfig, Error> {
-        self.config.notifications = enabled;
-        self.config.save(&self.paths.config_file)?;
-        Ok(self.config.clone())
+        self.update_config(|config| config.notifications = enabled)
     }
 
     /// Persist the debug-logging switch. The logger itself is reloaded by the
@@ -233,31 +241,27 @@ impl Engine {
     /// Persist whether incoming transfers are accepted without asking. Off by
     /// default, and read per offer rather than at start-up.
     pub fn set_auto_accept_transfers(&mut self, enabled: bool) -> Result<AppConfig, Error> {
-        self.config.auto_accept_transfers = enabled;
-        self.config.save(&self.paths.config_file)?;
-        Ok(self.config.clone())
+        self.update_config(|config| config.auto_accept_transfers = enabled)
     }
 
     /// only turns on when the user asks for it; the watcher reads it per tick.
     pub fn set_auto_clipboard(&mut self, enabled: bool) -> Result<AppConfig, Error> {
-        self.config.auto_clipboard = enabled;
-        self.config.save(&self.paths.config_file)?;
-        Ok(self.config.clone())
+        self.update_config(|config| config.auto_clipboard = enabled)
     }
 
     /// Persist the autostart preference. The login item itself is written by
     /// the shell, which owns the platform backend.
     pub fn set_autostart(&mut self, enabled: bool) -> Result<AppConfig, Error> {
-        self.config.autostart = enabled;
-        self.config.save(&self.paths.config_file)?;
-        Ok(self.config.clone())
+        self.update_config(|config| config.autostart = enabled)
     }
 
     /// Persist where received files land. The runtime picks the new directory
     /// up for the next transfer; transfers already writing keep their file.
     pub fn set_receive_dir(&mut self, directory: Option<PathBuf>) -> Result<AppConfig, Error> {
-        self.config.set_receive_dir(directory)?;
-        self.config.save(&self.paths.config_file)?;
+        let mut next = self.config.clone();
+        next.set_receive_dir(directory)?;
+        next.save(&self.paths.config_file)?;
+        self.config = next;
         Ok(self.config.clone())
     }
 
@@ -306,8 +310,25 @@ impl Engine {
     }
 
     pub fn rotate_identity(&mut self) -> Result<(), Error> {
-        let identity = IdentityStore::reset(&self.paths.identity_file)?;
+        let previous_tls = self.tls.clone();
+        let identity = Identity::generate();
+        // The TLS certificate is a separate credential. Rotating only the
+        // Ed25519 identity left the old key fingerprint and QUIC certificate in
+        // place, so "identity compromised" recovery was not a real rotation.
+        // Commit TLS first; Identity::save is atomic. If it fails, restore TLS
+        // rather than ever needing an unreadable copy of the old identity.
+        let tls = TlsIdentity::generate("fluxy-desktop")?;
+        tls.save(&self.paths.tls_cert_file, &self.paths.tls_key_file)?;
+        if let Err(error) = identity.save(&self.paths.identity_file) {
+            if let Err(restore) =
+                previous_tls.save(&self.paths.tls_cert_file, &self.paths.tls_key_file)
+            {
+                tracing::error!(%restore, "could not restore the previous TLS pair after identity save failed");
+            }
+            return Err(error);
+        }
         self.identity = identity;
+        self.tls = tls;
         self.trust.clear();
         self.trust.save(&self.paths.trust_file)?;
         tracing::warn!("identity rotated; all previous trust entries invalidated");
@@ -470,6 +491,7 @@ mod tests {
         let paths = AppPaths::from_root(dir.path().to_path_buf());
         let mut engine = Engine::load(paths.clone()).unwrap();
         let old_id = engine.identity().device_id();
+        let old_fingerprint = engine.status().identity_fingerprint;
         engine.trust.insert(TrustEntry {
             device_id: Uuid::now_v7(),
             name: "peer".into(),
@@ -485,9 +507,14 @@ mod tests {
 
         engine.rotate_identity().unwrap();
         assert_ne!(engine.identity().device_id(), old_id);
+        assert_ne!(engine.status().identity_fingerprint, old_fingerprint);
         assert_eq!(engine.status().trusted_device_count, 0);
         let reloaded = Engine::load(paths).unwrap();
         assert_eq!(reloaded.status().trusted_device_count, 0);
         assert_ne!(reloaded.identity().device_id(), old_id);
+        assert_eq!(
+            reloaded.status().identity_fingerprint,
+            engine.status().identity_fingerprint
+        );
     }
 }

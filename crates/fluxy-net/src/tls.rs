@@ -50,6 +50,12 @@ impl std::fmt::Debug for TlsIdentity {
     }
 }
 
+fn backup_path(path: &std::path::Path) -> std::path::PathBuf {
+    let mut backup = path.to_path_buf();
+    backup.set_extension("bak");
+    backup
+}
+
 impl TlsIdentity {
     /// Load a stable self-signed certificate/key pair, creating it once.
     pub fn load_or_create(
@@ -60,36 +66,131 @@ impl TlsIdentity {
         let cert_exists = cert_path.exists();
         let key_exists = key_path.exists();
         if cert_exists && key_exists {
+            // A storage read error is not a corrupt credential: propagating it
+            // preserves the pair for the next launch instead of deleting files
+            // that existing peers have pinned.
             let cert_der = std::fs::read(cert_path)?;
             let key_der = std::fs::read(key_path)?;
-            return Self::from_der(cert_der, key_der);
-        }
-        if cert_exists || key_exists {
-            return Err(TlsError::Generate(
-                "certificate and key must exist together".into(),
-            ));
+            let loaded = Self::from_der(cert_der, key_der).ok();
+            if let Some(identity) = loaded
+                && server_config(&identity).is_ok()
+            {
+                return Ok(identity);
+            }
+            // The two files were replaced separately. A crash between the two
+            // renames can leave a new cert beside the old key; both exist, but
+            // TLS refuses the pair. Try the previous pair saved before the
+            // rename before falling back to generating new credentials.
+            tracing::warn!("certificate and key do not form a usable pair; trying the backup");
+            if let Some(identity) = Self::restore_backup(cert_path, key_path) {
+                return Ok(identity);
+            }
+            tracing::warn!("no usable TLS backup; regenerating the pair");
+            let _ = std::fs::remove_file(cert_path);
+            let _ = std::fs::remove_file(key_path);
+        } else if cert_exists || key_exists {
+            // A previous attempt may have crashed after writing one of the two
+            // files. Refusing to start forever was worse than regenerating:
+            // a half-created pair was never a usable paired identity anyway.
+            tracing::warn!("only half of the TLS identity exists; trying the backup");
+            if let Some(identity) = Self::restore_backup(cert_path, key_path) {
+                return Ok(identity);
+            }
+            tracing::warn!("only half of the TLS identity exists; regenerating the pair");
+            let _ = std::fs::remove_file(cert_path);
+            let _ = std::fs::remove_file(key_path);
         }
 
         let identity = Self::generate(name)?;
+        identity.save(cert_path, key_path)?;
+        Ok(identity)
+    }
+
+    /// Write this identity over both identity files, keeping the private key
+    /// mode 0600 on Unix. Both new files are staged before either live path is
+    /// replaced: a failed key write must not leave a new cert beside the old
+    /// key (a pair that would pass `load_or_create` and then fail TLS setup).
+    pub fn save(
+        &self,
+        cert_path: &std::path::Path,
+        key_path: &std::path::Path,
+    ) -> Result<(), TlsError> {
         if let Some(parent) = cert_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(cert_path, &identity.cert_der)?;
+        let mut cert_tmp = cert_path.to_path_buf();
+        cert_tmp.set_extension("tmp");
+        let mut key_tmp = key_path.to_path_buf();
+        key_tmp.set_extension("tmp");
+        {
+            use std::io::Write as _;
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&cert_tmp)?;
+            file.write_all(&self.cert_der)?;
+            file.sync_all()?;
+        }
         #[cfg(unix)]
         {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
+            use std::io::Write as _;
+            use std::os::unix::fs::OpenOptionsExt as _;
             let mut file = std::fs::OpenOptions::new()
                 .write(true)
                 .create(true)
                 .truncate(true)
                 .mode(0o600)
-                .open(key_path)?;
-            file.write_all(&identity.key_der)?;
+                .open(&key_tmp)?;
+            file.write_all(&self.key_der)?;
+            file.sync_all()?;
         }
         #[cfg(not(unix))]
-        std::fs::write(key_path, &identity.key_der)?;
-        Ok(identity)
+        {
+            std::fs::write(&key_tmp, &self.key_der)?;
+        }
+
+        let had_pair = cert_path.exists() && key_path.exists();
+        if had_pair {
+            // The live paths are replaced by two renames. A crash in between
+            // leaves a mismatched pair; load_or_create restores this backup.
+            std::fs::copy(cert_path, backup_path(cert_path))?;
+            std::fs::copy(key_path, backup_path(key_path))?;
+        }
+        if let Err(error) = std::fs::rename(&cert_tmp, cert_path) {
+            let _ = std::fs::remove_file(&cert_tmp);
+            let _ = std::fs::remove_file(&key_tmp);
+            return Err(error.into());
+        }
+        if let Err(error) = std::fs::rename(&key_tmp, key_path) {
+            let restore = if had_pair {
+                std::fs::copy(backup_path(cert_path), cert_path).map(|_| ())
+            } else {
+                std::fs::remove_file(cert_path)
+            };
+            let _ = std::fs::remove_file(&key_tmp);
+            if let Err(restore_error) = restore {
+                return Err(TlsError::Generate(format!(
+                    "could not restore the previous certificate: {restore_error}"
+                )));
+            }
+            return Err(error.into());
+        }
+        if had_pair {
+            let _ = std::fs::remove_file(backup_path(cert_path));
+            let _ = std::fs::remove_file(backup_path(key_path));
+        }
+        Ok(())
+    }
+
+    fn restore_backup(cert_path: &std::path::Path, key_path: &std::path::Path) -> Option<Self> {
+        let cert_der = std::fs::read(backup_path(cert_path)).ok()?;
+        let key_der = std::fs::read(backup_path(key_path)).ok()?;
+        let identity = Self::from_der(cert_der, key_der).ok()?;
+        server_config(&identity).ok()?;
+        std::fs::copy(backup_path(cert_path), cert_path).ok()?;
+        std::fs::copy(backup_path(key_path), key_path).ok()?;
+        Some(identity)
     }
 
     pub fn from_der(cert_der: Vec<u8>, key_der: Vec<u8>) -> Result<Self, TlsError> {

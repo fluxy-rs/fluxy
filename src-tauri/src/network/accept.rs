@@ -6,6 +6,10 @@
 
 use super::*;
 
+/// At most this many TLS handshakes may be in flight before `accept_incoming`
+/// stops taking new connections. Excess arrivals stay queued by quinn.
+const MAX_PENDING_HANDSHAKES: usize = 16;
+
 impl NetworkRuntime {
     pub(super) fn spawn_accept(
         self: &Arc<Self>,
@@ -14,37 +18,79 @@ impl NetworkRuntime {
     ) {
         let runtime = self.clone();
         tauri::async_runtime::spawn(async move {
+            // Bound pre-authentication work: accepting every Incoming at once
+            // used to let arrivals multiply a 10-second TLS handshake without
+            // limit. The permit is released as soon as the handshake finishes.
+            let permits = Arc::new(tokio::sync::Semaphore::new(MAX_PENDING_HANDSHAKES));
             tracing::info!("the accept loop is running");
             loop {
-                tokio::select! {
+                let permit = tokio::select! {
                     changed = shutdown.changed() => {
                         if changed.is_err() || *shutdown.borrow() {
                             tracing::info!("the accept loop stopping");
                             break;
                         }
+                        continue;
                     }
-                    connection = accept(&endpoint) => {
-                        match connection {
-                            Ok(connection) => {
-                                tracing::info!(
-                                    remote = %connection.remote_address(),
-                                    "the accept loop took a connection"
-                                );
-                                let runtime = runtime.clone();
-                                tauri::async_runtime::spawn(async move {
-                                    runtime.handle_incoming(connection).await;
-                                });
+                    permit = permits.clone().acquire_owned() => match permit {
+                        Ok(permit) => permit,
+                        Err(_) => break,
+                    },
+                };
+                let incoming = tokio::select! {
+                    changed = shutdown.changed() => {
+                        if changed.is_err() || *shutdown.borrow() {
+                            tracing::info!("the accept loop stopping");
+                            break;
+                        }
+                        continue;
+                    }
+                    incoming = fluxy_net::transport::accept_incoming(&endpoint) => incoming,
+                };
+                match incoming {
+                    Ok(incoming) => {
+                        // Finish the handshake off the accept loop: one stalled
+                        // client must not block every later one for the full
+                        // handshake timeout. The task watches this listener's
+                        // shutdown so a pending handshake cannot be admitted
+                        // after the runtime has already stopped.
+                        let runtime = runtime.clone();
+                        let mut task_shutdown = shutdown.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let permit = permit;
+                            if *task_shutdown.borrow() {
+                                return;
                             }
-                            Err(error) => {
-                                tracing::info!(%error, "incoming connection was not accepted");
-                                // A closed endpoint never recovers; looping here would
-                                // spin forever and every later dial would time out with
-                                // no explanation.
-                                if error.to_string().contains("endpoint closed") {
-                                    tracing::warn!("the accept loop stopped: the endpoint is closed");
-                                    break;
+                            let handshake = tokio::select! {
+                                _ = task_shutdown.changed() => return,
+                                result = fluxy_net::transport::accept_handshake(incoming) => result,
+                            };
+                            drop(permit);
+                            if *task_shutdown.borrow() {
+                                return;
+                            }
+                            match handshake {
+                                Ok(connection) => {
+                                    tracing::info!(
+                                        remote = %connection.remote_address(),
+                                        "the accept loop took a connection"
+                                    );
+                                    runtime.handle_incoming(connection).await;
+                                }
+                                Err(error) => {
+                                    tracing::info!(%error, "incoming connection was not accepted");
                                 }
                             }
+                        });
+                    }
+                    Err(error) => {
+                        tracing::info!(%error, "incoming connection was not accepted");
+                        // A closed endpoint never recovers; looping here would
+                        // spin forever and every later dial would time out with
+                        // no explanation.
+                        if error.to_string().contains("endpoint closed") {
+                            tracing::warn!("the accept loop stopped: the endpoint is closed");
+                            break;
                         }
                     }
                 }
