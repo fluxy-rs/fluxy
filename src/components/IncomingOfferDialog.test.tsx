@@ -6,10 +6,12 @@ import { pendingOffers } from "../lib/offers";
 import { makeSnapshot, makeTransfer } from "../test/fixtures";
 import { createMockEngine } from "../test/mock-engine";
 import { renderWithEngine } from "../test/render";
+import { toast } from "../ui";
 import { IncomingOfferDialog } from "./IncomingOfferDialog";
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 function incomingOffer(overrides: Partial<TransferSummary> = {}): TransferSummary {
@@ -83,10 +85,61 @@ describe("IncomingOfferDialog", () => {
     }
   });
 
-  it("holds the arrival window so one gesture's offers share a prompt", async () => {
+  it("names a whole batch in the toast after the prompt closes", async () => {
     vi.useFakeTimers();
+    const toastSuccess = vi.spyOn(toast, "success").mockReturnValue("toast-1");
     const first = incomingOffer({ transfer_id: "first" });
     const second = incomingOffer({ transfer_id: "second", file_name: "second.bin" });
+    const [transfers, setTransfers] = createSignal<TransferSummary[]>([first, second]);
+    const rows = new Map([
+      [first.transfer_id, first],
+      [second.transfer_id, second],
+    ]);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const respondTransfer = vi.fn(async (transferId: string): Promise<TransferSummary> => {
+      const answered = { ...rows.get(transferId)!, state: "queued" as const };
+      setTransfers((current) =>
+        current.map((item) => (item.transfer_id === transferId ? answered : item)),
+      );
+      await gate;
+      return answered;
+    });
+    const engine = createMockEngine({
+      snapshot: () => makeSnapshot({ transfers: transfers() }),
+      transfers: () => transfers(),
+      incomingOffers: () => pendingOffers(transfers()),
+      respondTransfer,
+    });
+
+    renderWithEngine(() => <IncomingOfferDialog />, engine);
+    fireEvent.click(screen.getByRole("button", { name: "接收" }));
+    flush();
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    flush();
+
+    expect(respondTransfer).toHaveBeenCalledTimes(2);
+    expect(toastSuccess).toHaveBeenCalledWith("已接收 2 个文件");
+  });
+
+  it("holds the arrival window through progress ticks and equal-time offers", async () => {
+    vi.useFakeTimers();
+    const created = 1_000;
+    const first = incomingOffer({ transfer_id: "first", created_at_ms: created });
+    const second = incomingOffer({
+      transfer_id: "second",
+      file_name: "second.bin",
+      created_at_ms: created,
+    });
+    const running = makeTransfer({
+      transfer_id: "running",
+      direction: "receive",
+      state: "transferring",
+      bytes_done: 0,
+    });
     const [transfers, setTransfers] = createSignal<TransferSummary[]>([first]);
     const engine = createMockEngine({
       snapshot: () => makeSnapshot({ transfers: transfers() }),
@@ -99,7 +152,22 @@ describe("IncomingOfferDialog", () => {
 
     setTransfers([first, second]);
     flush();
-    await vi.advanceTimersByTimeAsync(349);
+
+    // Progress from another running transfer replaces the snapshot every
+    // 100 ms, and two offers stamped in the same millisecond can swap order.
+    // Neither may restart the 350 ms arrival window.
+    for (let step = 1; step <= 3; step += 1) {
+      setTransfers([
+        { ...running, bytes_done: step * 100 },
+        step % 2 === 0 ? first : second,
+        step % 2 === 0 ? second : first,
+      ]);
+      flush();
+      await vi.advanceTimersByTimeAsync(100);
+      flush();
+    }
+
+    await vi.advanceTimersByTimeAsync(49);
     flush();
     expect(screen.getByRole("dialog")).not.toHaveTextContent("second.bin");
 
