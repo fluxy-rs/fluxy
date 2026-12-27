@@ -1,11 +1,10 @@
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { For, Show } from "solid-js";
 import { Check, X } from "../lib/icons";
-import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
-import { Button, Dialog, toast } from "../ui";
+import { Button, Dialog } from "../ui";
 import { formatBytes } from "../lib/format";
 import type { TransferSummary } from "../bindings";
+import { useIncomingOfferPrompt } from "./useIncomingOfferPrompt";
 
 /** One file in the batch list; its numbers never change while the prompt is up. */
 function offerRow(offer: TransferSummary) {
@@ -30,86 +29,9 @@ function offerRow(offer: TransferSummary) {
  * that page was mounted: a file sent to someone sitting elsewhere arrived,
  * waited and expired. The prompt belongs to the connection, not the page.
  */
-/**
- * Whether the runtime answers this peer on its own.
- *
- * A device set to auto-accept, or one inheriting a global auto-accept, is
- * accepted the moment the offer lands. Prompting for it produced a dialog that
- * appeared and vanished on its own, which reads as a glitch and teaches people
- * to ignore the prompt.
- */
-/// The sender releases a whole gesture's offers together, so they land within
-/// a few milliseconds. Holding the list still for one render turns "1 file,
-/// then 3" into one stable prompt.
-const ARRIVAL_WINDOW_MS = 350;
-
-function answeredWithoutAsking(engine: ReturnType<typeof useEngine>, deviceId: string): boolean {
-  const peer = engine.snapshot()?.peers.find((item) => item.device_id === deviceId);
-  if (peer?.auto_accept === "auto") return true;
-  if (peer?.auto_accept === "ask") return false;
-  return engine.snapshot()?.settings.auto_accept_transfers === true;
-}
-
 export function IncomingOfferDialog() {
-  const engine = useEngine();
   const { t } = useI18n();
-
-  const [pending, setPending] = createSignal(false);
-
-  const [incoming, setIncoming] = createSignal(engine.incomingOffers());
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  // Whether a prompt is already up is tracked outside the signal: reading it
-  // inside the effect would make the effect depend on its own write and spin.
-  let shown = false;
-
-  createEffect(
-    () =>
-      engine.incomingOffers().filter((offer) => !answeredWithoutAsking(engine, offer.device_id)),
-    (next) => {
-      clearTimeout(timer);
-      if (!shown) {
-        setIncoming(next);
-        shown = next.length > 0;
-        return;
-      }
-      timer = setTimeout(() => {
-        setIncoming(next);
-        shown = next.length > 0;
-      }, ARRIVAL_WINDOW_MS);
-    },
-  );
-  onCleanup(() => clearTimeout(timer));
-
-  const first = () => incoming()[0];
-  const totalBytes = createMemo(() => incoming().reduce((sum, item) => sum + item.bytes_total, 0));
-  const many = () => incoming().length > 1;
-
-  async function respond(accepted: boolean) {
-    const offers = incoming();
-    if (offers.length === 0 || pending()) return;
-    setPending(true);
-    try {
-      // Answer every offer: one failure must not leave the rest hanging.
-      const results = await Promise.allSettled(
-        offers.map((offer) => engine.respondTransfer(offer.transfer_id, accepted)),
-      );
-      const failure = results.find((result) => result.status === "rejected");
-      if (failure?.status === "rejected") throw failure.reason;
-      const batch = many();
-      const key = accepted
-        ? batch
-          ? "transfers.acceptedMany"
-          : "transfers.acceptedToast"
-        : batch
-          ? "transfers.rejectedMany"
-          : "transfers.rejectedToast";
-      toast.success(t(key, batch ? { count: offers.length } : { name: offers[0].file_name }));
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setPending(false);
-    }
-  }
+  const { incoming, pending, first, totalBytes, many, respond } = useIncomingOfferPrompt();
 
   return (
     <Dialog
