@@ -83,6 +83,9 @@ export function useIncomingOfferPrompt() {
   async function respond(accepted: boolean) {
     const offers = incoming();
     if (offers.length === 0 || pending()) return;
+    // Capture the batch size before awaiting: answering the offers closes the
+    // prompt, so `incoming()` is empty by the time the toast is chosen.
+    const batch = offers.length > 1;
     setPending(true);
     try {
       // Answer every offer: one failure must not leave the rest hanging.
@@ -91,7 +94,6 @@ export function useIncomingOfferPrompt() {
       );
       const failure = results.find((result) => result.status === "rejected");
       if (failure?.status === "rejected") throw failure.reason;
-      const batch = many();
       const key = accepted
         ? batch
           ? "transfers.acceptedMany"
