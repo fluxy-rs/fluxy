@@ -85,6 +85,59 @@ describe("IncomingOfferDialog", () => {
     }
   });
 
+  it("drops an answered offer at once while the next arrival waits its window", async () => {
+    vi.useFakeTimers();
+    const first = incomingOffer({ transfer_id: "first" });
+    const second = incomingOffer({
+      transfer_id: "second",
+      file_name: "second.bin",
+      created_at_ms: first.created_at_ms + 1,
+    });
+    const [transfers, setTransfers] = createSignal<TransferSummary[]>([first]);
+    let resolveAnswer!: () => void;
+    const responded = new Promise<void>((resolve) => {
+      resolveAnswer = resolve;
+    });
+    const respondTransfer = vi.fn(async (transferId: string): Promise<TransferSummary> => {
+      await responded;
+      const answered = { ...first, state: "queued" as const };
+      setTransfers((current) =>
+        current.map((item) => (item.transfer_id === transferId ? answered : item)),
+      );
+      return answered;
+    });
+    const engine = createMockEngine({
+      snapshot: () => makeSnapshot({ transfers: transfers() }),
+      transfers: () => transfers(),
+      incomingOffers: () => pendingOffers(transfers()),
+      respondTransfer,
+    });
+
+    renderWithEngine(() => <IncomingOfferDialog />, engine);
+    fireEvent.click(screen.getByRole("button", { name: "接收" }));
+    flush();
+
+    // A new offer lands while the first answer is still in flight.
+    setTransfers([first, second]);
+    flush();
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("second.bin");
+
+    // The answer comes back: the answered offer must disappear immediately,
+    // not stay clickable for the arrival window while the new offer waits.
+    resolveAnswer();
+    await vi.advanceTimersByTimeAsync(0);
+    flush();
+    expect(screen.queryByText("movie.bin")).not.toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(320);
+    flush();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(30);
+    flush();
+    expect(screen.getByRole("dialog")).toHaveTextContent("second.bin");
+  });
+
   it("names a whole batch in the toast after the prompt closes", async () => {
     vi.useFakeTimers();
     const toastSuccess = vi.spyOn(toast, "success").mockReturnValue("toast-1");
