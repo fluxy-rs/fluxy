@@ -34,6 +34,8 @@ export function DiagnosticsTable(props: { copied: boolean; onCopy: () => void })
         <dd class="truncate font-mono text-meta" title={status().device_id}>
           {shortId(status().device_id, 30)}
         </dd>
+        <dt class="text-muted-foreground">{t("pairing.fingerprintLabel")}</dt>
+        <dd class="break-all font-mono text-meta">{status().identity_fingerprint}</dd>
         <dt class="text-muted-foreground">{t("settings.protocolLabel")}</dt>
         <dd class="font-mono text-meta">v{status().protocol_version}</dd>
         <dt class="text-muted-foreground">{t("settings.portLabel")}</dt>

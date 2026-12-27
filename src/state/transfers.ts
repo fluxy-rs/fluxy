@@ -1,6 +1,5 @@
-import { createMemo } from "solid-js";
 import { useEngine } from "./engine";
-import { tally } from "../lib/transfers";
+import type { TransferSummaryState } from "../lib/transfers";
 
 /**
  * The numbers the shell shows while something is moving.
@@ -18,22 +17,6 @@ import { tally } from "../lib/transfers";
  *   - `moving` drives the progress line: "is data flowing". A stalled transfer
  *     does not count, because the line would otherwise claim motion at 0%.
  */
-export function useTransferSummary() {
-  const engine = useEngine();
-  return createMemo(() => {
-    const transfers = engine.transfers();
-    const totals = tally(transfers);
-    const active = transfers
-      .filter((transfer) => totals.active > 0 && transfer.bytes_per_second > 0)
-      .sort((a, b) => b.bytes_per_second - a.bytes_per_second)[0];
-    return {
-      ...totals,
-      /// The conversation worth opening to watch the busiest stream.
-      focusDeviceId:
-        active?.device_id ??
-        transfers.find((transfer) => totals.active > 0 && transfer.state !== "completed")
-          ?.device_id ??
-        null,
-    };
-  });
+export function useTransferSummary(): () => TransferSummaryState {
+  return useEngine().transferSummary;
 }

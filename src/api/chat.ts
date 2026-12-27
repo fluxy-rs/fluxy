@@ -21,6 +21,10 @@ export async function retryChatMessage(
   return unwrap(await commands.chatRetry(deviceId, messageId));
 }
 
+export async function deleteChatMessage(messageId: string): Promise<boolean> {
+  return unwrap(await commands.chatDelete(messageId));
+}
+
 export async function shareClipboard(deviceId: string): Promise<ClipboardShareView> {
   return unwrap(await commands.clipboardShare(deviceId));
 }

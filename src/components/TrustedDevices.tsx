@@ -80,7 +80,8 @@ export function TrustedDevices(props: {
   return (
     <section
       class={["overflow-hidden", { "rounded-lg border border-border bg-card": !props.bare }]}
-      aria-labelledby="trust-heading"
+      aria-labelledby={props.bare ? undefined : "trust-heading"}
+      aria-label={props.bare ? t("settings.trustTitle") : undefined}
     >
       <Show when={!props.bare}>
         <header class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">

@@ -67,11 +67,35 @@ export function useShellEffects() {
       } else if (notice.code === "pairing_expired") {
         toast.error(t("pairing.expiredToast"));
       } else if (notice.code === "pairing_rejected" || notice.code === "sas_mismatch") {
-        toast.error(t("pairing.rejectedToast"));
+        const summary = t("pairing.rejectedToast");
+        const detail = notice.message.trim();
+        toast.error(detail && detail !== summary ? `${summary}: ${detail}` : summary);
       } else {
-        toast.error(t("pairing.failedToast", { message: notice.message }));
+        const key = `error.code.${notice.code}`;
+        const localized = t(key);
+        const message =
+          localized !== key && notice.message && notice.message !== localized
+            ? `${localized}: ${notice.message}`
+            : localized !== key
+              ? localized
+              : notice.message;
+        toast.error(t("pairing.failedToast", { message }));
       }
       engine.clearPairingNotice();
+    },
+  );
+
+  // A pairing operation can fail after its challenge is gone (start failure or
+  // failed cancellation). Confirmation failures are guarded in the command path
+  // so they do not re-toast an already terminated challenge.
+  createEffect(
+    () => engine.pairingError(),
+    (failure) => {
+      if (!failure || engine.pairing()) return;
+      const detail = failure.detail?.trim();
+      const message =
+        detail && detail !== failure.message ? `${failure.message}: ${detail}` : failure.message;
+      toast.error(t("pairing.failedToast", { message }));
     },
   );
 }

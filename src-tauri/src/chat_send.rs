@@ -112,6 +112,13 @@ impl ChatRuntime {
                 true,
             );
         }
-        Ok(self.message(message_id).unwrap_or(message))
+        self.message(message_id).ok_or_else(|| {
+            chat_error(
+                "message_not_found",
+                4204,
+                "chat message is no longer in memory",
+                false,
+            )
+        })
     }
 }

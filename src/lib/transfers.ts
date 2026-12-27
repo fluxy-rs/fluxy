@@ -96,6 +96,36 @@ export function tally(transfers: readonly TransferSummary[]): TransferTally {
   };
 }
 
+export type TransferSummaryState = TransferTally & {
+  /// The conversation worth opening to watch the busiest stream.
+  focusDeviceId: string | null;
+};
+
+/**
+ * The one shell-level summary derived from the transfer list. It is computed
+ * once in the engine provider and shared by the rail, footer, and tab bar,
+ * rather than rebuilding three equal memos over the whole list.
+ */
+export function summarizeTransfers(transfers: readonly TransferSummary[]): TransferSummaryState {
+  const totals = tally(transfers);
+  const active = transfers
+    .filter((transfer) => totals.active > 0 && transfer.bytes_per_second > 0)
+    .sort((a, b) => b.bytes_per_second - a.bytes_per_second)[0];
+  return {
+    ...totals,
+    focusDeviceId:
+      active?.device_id ??
+      transfers.find(
+        (transfer) =>
+          totals.active > 0 &&
+          (RUNNING_STATES.has(transfer.state) ||
+            QUEUED_STATES.has(transfer.state) ||
+            WAITING_STATES.has(transfer.state)),
+      )?.device_id ??
+      null,
+  };
+}
+
 /** Transfers for one device: what a conversation owns. */
 export function forDevice(
   transfers: readonly TransferSummary[],

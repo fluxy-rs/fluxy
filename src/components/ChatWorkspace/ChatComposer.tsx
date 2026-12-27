@@ -33,7 +33,7 @@ export function ChatComposer(props: {
 
   return (
     <div class="flex shrink-0 items-end gap-2 border-t border-border bg-card p-2.5">
-      <div class="flex shrink-0 items-center gap-0.5 pb-0.5">
+      <div class="flex shrink-0 items-center gap-2 pb-0.5">
         <button
           type="button"
           class="grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -65,7 +65,11 @@ export function ChatComposer(props: {
         aria-label={t("chat.placeholder")}
         title={t("chat.enterHint")}
         rows={1}
-        disabled={props.sending}
+        // `disabled` moves focus out of the textarea, so pressing Enter to send
+        // dropped the cursor and the next keys went nowhere. readOnly blocks
+        // edits without taking the focus away.
+        readonly={props.sending}
+        aria-busy={props.sending ? "true" : "false"}
       />
 
       <Button

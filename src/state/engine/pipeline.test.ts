@@ -5,10 +5,10 @@ import { makeSnapshot } from "../../test/fixtures";
 import { getStateSnapshot } from "../../api/engine";
 import { createEventPipeline, type PipelineDeps } from "./pipeline";
 
-vi.mock("../../api/engine", () => ({
-  getStateSnapshot: vi.fn(),
-  subscribeEvents: vi.fn(),
-}));
+vi.mock(import("../../api/engine"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, getStateSnapshot: vi.fn(), subscribeEvents: vi.fn() };
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

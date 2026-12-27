@@ -34,8 +34,18 @@ export function upsertTransfer(store: TransferStore, next: TransferSummary) {
     const transfers = [...previous.transfers];
     const index = transfers.findIndex((item) => item.transfer_id === next.transfer_id);
     if (index >= 0) {
-      if (next.updated_at_ms < transfers[index].updated_at_ms) return previous;
-      transfers[index] = { ...transfers[index], ...next };
+      const existing = transfers[index];
+      if (next.updated_at_ms < existing.updated_at_ms) return previous;
+      // offered/queued/prepared events do not carry batch metadata. Copying
+      // their nulls over the row from the command response split a folder into
+      // unrelated single-file transfers in the UI.
+      transfers[index] = {
+        ...existing,
+        ...next,
+        batch_id: next.batch_id ?? existing.batch_id,
+        batch_root: next.batch_root ?? existing.batch_root,
+        relative_path: next.relative_path ?? existing.relative_path,
+      };
     } else {
       transfers.unshift(next);
     }
@@ -142,16 +152,26 @@ export function applyTransferEvent(store: TransferStore, data: TransferEventData
         updated_at_ms: Date.now(),
       });
       break;
-    case "completed": {
-      const current = store.transfers().find((item) => item.transfer_id === data.transfer_id);
-      patchTransfer(store, data.transfer_id, {
-        state: "completed",
-        bytes_done: current?.bytes_total ?? current?.bytes_done ?? 0,
-        bytes_per_second: 0,
-        updated_at_ms: Date.now(),
+    case "completed":
+      // Read the row inside the setter: Solid queues signal writes, so
+      // store.transfers() here can predate the last progress and its bytes_done 0.
+      store.setSnapshot((previous) => {
+        if (!previous) return previous;
+        let found = false;
+        const transfers = previous.transfers.map((item) => {
+          if (item.transfer_id !== data.transfer_id) return item;
+          found = true;
+          return {
+            ...item,
+            state: "completed" as const,
+            bytes_done: item.bytes_total,
+            bytes_per_second: 0,
+            updated_at_ms: Date.now(),
+          };
+        });
+        return found ? { ...previous, transfers } : previous;
       });
       break;
-    }
     case "cancelled":
       patchTransfer(store, data.transfer_id, {
         state: "cancelled",

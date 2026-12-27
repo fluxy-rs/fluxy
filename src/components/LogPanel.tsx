@@ -2,6 +2,7 @@ import { For, Show, createSignal } from "solid-js";
 import { FileText, RefreshCw } from "../lib/icons";
 import { useEngine } from "../state/engine";
 import { useI18n } from "../i18n";
+import { localizeLogTimestamp } from "../lib/format";
 import { Button } from "../ui";
 
 /// Shows the tail of the session log.
@@ -62,7 +63,7 @@ export function LogPanel() {
               role="group"
               aria-label={t("settings.logHeading")}
             >
-              <For each={entries()}>{(line) => <div>{line}</div>}</For>
+              <For each={entries()}>{(line) => <div>{localizeLogTimestamp(line)}</div>}</For>
             </pre>
           </Show>
         )}

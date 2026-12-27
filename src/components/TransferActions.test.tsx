@@ -43,6 +43,20 @@ describe("TransferActions", () => {
     expect(onAction).toHaveBeenCalledWith("retry");
   });
 
+  it("does not offer a dead receive-side retry; only the sender can re-offer", () => {
+    render(() => (
+      <I18nProvider>
+        <TransferActions
+          transfer={makeTransfer({ state: "failed", direction: "receive" })}
+          busy={false}
+          onAction={() => {}}
+        />
+      </I18nProvider>
+    ));
+
+    expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
+  });
+
   it("offers nothing on a completed transfer", () => {
     show("completed");
 

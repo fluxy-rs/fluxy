@@ -94,13 +94,15 @@ describe("TextBubbleMenu", () => {
     });
   });
 
-  it("hides the message when Delete is chosen", async () => {
-    renderConversation();
+  it("deletes the message through the runtime when Delete is chosen", async () => {
+    const engine = renderConversation();
     await openTextMenu();
 
     fireEvent.click(screen.getByRole("menuitem", { name: "删除" }));
 
     await waitFor(() => expect(screen.queryByText("Hello from them")).toBeNull());
+    expect(engine.deleteChat).toHaveBeenCalledWith("message-1");
+    expect(engine.refresh).toHaveBeenCalled();
   });
 
   it("keeps the long-press menu when the desktop menu is disabled", async () => {

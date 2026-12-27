@@ -6,6 +6,7 @@ import {
   formatEta,
   formatPercent,
   formatSpeed,
+  localizeLogTimestamp,
   redactLogLine,
   redactLogs,
 } from "./format";
@@ -105,5 +106,22 @@ describe("redactLogs", () => {
     expect(redactLogLine("2026 INFO fluxy: transfer finished")).toBe(
       "2026 INFO fluxy: transfer finished",
     );
+  });
+});
+
+describe("localizeLogTimestamp", () => {
+  it("shows the tracing UTC prefix in the local clock without touching the message", () => {
+    const line = "2026-01-01T00:00:00.123Z  INFO fluxy: started";
+    const local = new Date("2026-01-01T00:00:00Z");
+    const pad = (value: number) => String(value).padStart(2, "0");
+    const stamp = `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())} ${pad(local.getHours())}:${pad(local.getMinutes())}:${pad(local.getSeconds())}`;
+    const rendered = localizeLogTimestamp(line);
+    expect(rendered).toBe(`${stamp}  INFO fluxy: started`);
+    expect(rendered).not.toContain("2026-01-01T00:00:00.123Z");
+  });
+
+  it("leaves lines without a tracing prefix untouched", () => {
+    expect(localizeLogTimestamp("plain line")).toBe("plain line");
+    expect(localizeLogTimestamp("2026 INFO fluxy: old")).toBe("2026 INFO fluxy: old");
   });
 });

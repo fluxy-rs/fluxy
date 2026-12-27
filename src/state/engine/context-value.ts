@@ -20,6 +20,7 @@ import type {
 } from "../../bindings";
 import type { EngineFailure, PairingChallenge, PairingNotice, ShellRequest } from "./types";
 import type { TransferDrop } from "./transfers";
+import type { TransferSummaryState } from "../../lib/transfers";
 // Exported so the Vitest mock engine can provide the same contract without
 // starting Tauri. Production components consume it through useEngine().
 export type EngineContextValue = {
@@ -43,6 +44,8 @@ export type EngineContextValue = {
   chatMessages: Accessor<ChatMessageView[]>;
   clipboardShares: Accessor<ClipboardShareView[]>;
   transfers: Accessor<TransferSummary[]>;
+  /** One shared derived summary for the shell chrome (rail, footer, tab bar). */
+  transferSummary: Accessor<TransferSummaryState>;
   /** Set when native chrome (the tray) asks the UI to show a route. */
   shellRequest: Accessor<ShellRequest | null>;
   clearShellRequest: () => void;
@@ -54,7 +57,6 @@ export type EngineContextValue = {
    */
   incomingOffers: Accessor<TransferSummary[]>;
   transferBusy: Accessor<string | null>;
-  transferError: Accessor<EngineFailure | null>;
   dragActive: Accessor<boolean>;
   drop: Accessor<TransferDrop | null>;
   refresh: () => Promise<void>;
@@ -66,6 +68,7 @@ export type EngineContextValue = {
   openChat: (deviceId: string) => Promise<void>;
   sendChat: (deviceId: string, text: string) => Promise<ChatMessageView>;
   retryChat: (deviceId: string, messageId: string) => Promise<ChatMessageView>;
+  deleteChat: (messageId: string) => Promise<boolean>;
   shareClipboard: (deviceId: string) => Promise<ClipboardShareView>;
   setClipboardPolicy: (deviceId: string, policy: ClipboardReceivePolicy) => Promise<void>;
   setDeviceAutoAccept: (deviceId: string, policy: DeviceAutoAccept) => Promise<void>;
@@ -122,6 +125,5 @@ export type EngineContextValue = {
   deleteTransferFile: (transferId: string) => Promise<void>;
   /// Send the same file to another trusted device.
   forwardTransfer: (transferId: string, deviceId: string) => Promise<TransferSummary[]>;
-  clearTransferError: () => void;
   clearPairingNotice: () => void;
 };
