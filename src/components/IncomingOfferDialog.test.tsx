@@ -54,8 +54,8 @@ describe("IncomingOfferDialog", () => {
     expect(respondTransfer).toHaveBeenCalledTimes(1);
 
     // A running transfer replaces the row about ten times a second. Those
-    // progress ticks must not postpone dismissing a prompt already answered.
-    for (let step = 1; step <= 10; step += 1) {
+    // progress ticks must not bring the prompt back or delay its dismissal.
+    const progress = async (step: number) => {
       setTransfers([
         {
           ...offered,
@@ -67,9 +67,20 @@ describe("IncomingOfferDialog", () => {
       flush();
       await vi.advanceTimersByTimeAsync(100);
       flush();
-    }
+    };
 
+    for (let step = 1; step <= 3; step += 1) await progress(step);
+    await vi.advanceTimersByTimeAsync(20);
+    flush();
+
+    // The dialog's 300 ms exit fallback has passed; the 350 ms arrival window
+    // has not. Closing now proves the answer closed the prompt, not a timer.
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    for (let step = 4; step <= 10; step += 1) {
+      await progress(step);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    }
   });
 
   it("holds the arrival window so one gesture's offers share a prompt", async () => {
