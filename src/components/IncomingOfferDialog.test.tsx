@@ -122,20 +122,84 @@ describe("IncomingOfferDialog", () => {
     flush();
     expect(screen.getByRole("dialog")).not.toHaveTextContent("second.bin");
 
-    // The answer comes back: the answered offer must disappear immediately,
-    // not stay clickable for the arrival window while the new offer waits.
+    // The answer comes back late in the window: the answered offer must
+    // disappear immediately and must not restart the arrival timer.
+    await vi.advanceTimersByTimeAsync(340);
     resolveAnswer();
     await vi.advanceTimersByTimeAsync(0);
     flush();
     expect(screen.queryByText("movie.bin")).not.toBeInTheDocument();
 
-    await vi.advanceTimersByTimeAsync(320);
+    await vi.advanceTimersByTimeAsync(9);
     flush();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("second.bin")).not.toBeInTheDocument();
 
-    await vi.advanceTimersByTimeAsync(30);
+    await vi.advanceTimersByTimeAsync(1);
     flush();
     expect(screen.getByRole("dialog")).toHaveTextContent("second.bin");
+  });
+
+  it("keeps the arrival window when a new offer lands after the list empties", async () => {
+    vi.useFakeTimers();
+    const first = incomingOffer({ transfer_id: "first" });
+    const second = incomingOffer({
+      transfer_id: "second",
+      file_name: "second.bin",
+      created_at_ms: first.created_at_ms + 1,
+    });
+    const third = incomingOffer({
+      transfer_id: "third",
+      file_name: "third.bin",
+      created_at_ms: first.created_at_ms + 2,
+    });
+    const [transfers, setTransfers] = createSignal<TransferSummary[]>([first]);
+    let resolveAnswer!: () => void;
+    const responded = new Promise<void>((resolve) => {
+      resolveAnswer = resolve;
+    });
+    const respondTransfer = vi.fn(async (transferId: string): Promise<TransferSummary> => {
+      await responded;
+      const answered = { ...first, state: "queued" as const };
+      setTransfers((current) =>
+        current.map((item) => (item.transfer_id === transferId ? answered : item)),
+      );
+      return answered;
+    });
+    const engine = createMockEngine({
+      snapshot: () => makeSnapshot({ transfers: transfers() }),
+      transfers: () => transfers(),
+      incomingOffers: () => pendingOffers(transfers()),
+      respondTransfer,
+    });
+
+    renderWithEngine(() => <IncomingOfferDialog />, engine);
+    fireEvent.click(screen.getByRole("button", { name: "接收" }));
+    flush();
+
+    // B arrives while A's answer is in flight; answering A empties the
+    // visible list while B still waits out its arrival window.
+    setTransfers([first, second]);
+    flush();
+    resolveAnswer();
+    await vi.advanceTimersByTimeAsync(0);
+    flush();
+
+    // C of the same gesture lands before that window expires: it must not
+    // bypass the window and open the prompt early with B+C.
+    await vi.advanceTimersByTimeAsync(100);
+    setTransfers([second, third]);
+    flush();
+    expect(screen.queryByText("second.bin")).not.toBeInTheDocument();
+    expect(screen.queryByText("third.bin")).not.toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(349);
+    flush();
+    expect(screen.queryByText("second.bin")).not.toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(1);
+    flush();
+    expect(screen.getByRole("dialog")).toHaveTextContent("second.bin");
+    expect(screen.getByRole("dialog")).toHaveTextContent("third.bin");
   });
 
   it("names a whole batch in the toast after the prompt closes", async () => {
