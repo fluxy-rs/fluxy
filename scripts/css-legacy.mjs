@@ -65,18 +65,88 @@ const transformProperties = () => ({
       // which this engine also ignores; without a fallback the whole function
       // is invalid and the element is left where it was.
       const fallback = (value, rest) => value.replace(/var\((--tw-[a-z-]+)\)/g, `var($1, ${rest})`);
-      const parts = [];
-      if (translate) parts.push(`translate(${fallback(translate.value, "0")})`);
-      if (rotate) parts.push(`rotate(${fallback(rotate.value, "0deg")})`);
-      if (scale) parts.push(`scale(${fallback(scale.value, "1")})`);
+      // The individual properties take space-separated values, while the
+      // transform functions need commas: `translate(x y)` and `scale(x y)` are
+      // invalid and the browser drops the whole declaration. Split only at
+      // top level so whitespace inside calc()/var() survives.
+      const transformArgs = (value, rest) => {
+        const filled = fallback(value, rest).trim();
+        const args = [];
+        let depth = 0;
+        let current = "";
+        for (const char of filled) {
+          if (char === "(") depth += 1;
+          if (char === ")") depth -= 1;
+          if (/\s/.test(char) && depth === 0) {
+            if (current) args.push(current);
+            current = "";
+            continue;
+          }
+          current += char;
+        }
+        if (current) args.push(current);
+        return args;
+      };
+      const transformPart = (kind, decl) => {
+        if (!decl) return "";
+        const rest = kind === "translate" ? "0" : kind === "scale" ? "1" : "0deg";
+        const args = transformArgs(decl.value, rest);
+        // The individual property's `none` resets that component; wrapping it
+        // in translate()/rotate()/scale() would be invalid CSS.
+        if (args.length === 1 && args[0].toLowerCase() === "none") return "";
+        if (kind === "translate") {
+          return args.length === 3
+            ? `translate3d(${args.join(", ")})`
+            : `translate(${args.join(", ")})`;
+        }
+        if (kind === "scale") {
+          return args.length === 3 ? `scale3d(${args.join(", ")})` : `scale(${args.join(", ")})`;
+        }
+        if (args.length <= 1) return `rotate(${args[0]})`;
+        // Individual rotate allows the axis on either side of the angle and
+        // its keywords are case-insensitive (`45deg x` and `X 45deg` are both
+        // valid). Transform's rotate() only takes an angle, so an axis vector
+        // has to become rotate3d().
+        const lower = args.map((arg) => arg.toLowerCase());
+        const keyword = lower.findIndex((arg) => arg === "x" || arg === "y" || arg === "z");
+        if (keyword !== -1 && args.length === 2) {
+          const axis =
+            lower[keyword] === "x"
+              ? ["1", "0", "0"]
+              : lower[keyword] === "y"
+                ? ["0", "1", "0"]
+                : ["0", "0", "1"];
+          return `rotate3d(${axis.join(", ")}, ${args[keyword === 0 ? 1 : 0]})`;
+        }
+        if (args.length === 4) {
+          const number = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+          const numeric = args
+            .map((arg, index) => (number.test(arg) ? index : -1))
+            .filter((index) => index !== -1);
+          if (numeric.length === 3) {
+            const angle = args.find((_, index) => !numeric.includes(index));
+            return `rotate3d(${numeric.map((index) => args[index]).join(", ")}, ${angle})`;
+          }
+        }
+        // An unrecognised shape may contain a `var(--x,)` that becomes empty
+        // at runtime; dropping the remaining tokens would turn it into an
+        // empty rotate() and lose the angle that followed it.
+        return `rotate(${args.join(" ")})`;
+      };
+      const parts = [
+        transformPart("translate", translate),
+        transformPart("rotate", rotate),
+        transformPart("scale", scale),
+      ].filter(Boolean);
 
       const existing = declarations.find((node) => node.prop === "transform");
+      const existingValue = existing?.value.trim() ?? "";
       if (existing) {
-        parts.push(existing.value);
+        if (existingValue.toLowerCase() !== "none") parts.push(existingValue);
         existing.remove();
       }
       const anchor = translate ?? rotate ?? scale;
-      anchor.cloneBefore({ prop: "transform", value: parts.join(" ") });
+      anchor.cloneBefore({ prop: "transform", value: parts.join(" ") || "none" });
       for (const node of [translate, rotate, scale]) node?.remove();
     });
   },
@@ -196,6 +266,14 @@ function selfTest() {
       ".z{height:100dvh}",
       "--tw-translate-x:-50%;.c{--tw-translate-y:-50%;translate:var(--tw-translate-x) var(--tw-translate-y)}",
       ".s{scale:var(--tw-scale-x) var(--tw-scale-y)}",
+      ".n{translate:calc(100% - 2px) 10px}",
+      ".t3{translate:var(--tw-translate-x) var(--tw-translate-y) var(--tw-translate-z)}",
+      ".s3{scale:var(--tw-scale-x) var(--tw-scale-y) var(--tw-scale-z)}",
+      ".tn{translate:none}.sn{scale:none}.rn{rotate:none}",
+      ".TN{translate:NONE}.SN{scale:NONE}.RN{rotate:NONE}",
+      ".rx{rotate:x 45deg}",
+      ".r1{rotate:45deg x}.r2{rotate:45deg 1 0 0}.r3{rotate:X 45deg}",
+      ".rv{rotate:var(--optional,) 45deg}",
     ].join("\n"),
   ).then((out) => {
     const checks = [
@@ -212,10 +290,51 @@ function selfTest() {
       ["dvh gains a vh fallback", out.includes("height:100vh")],
       [
         "translate becomes transform",
-        out.includes("transform:translate(var(--tw-translate-x, 0) var(--tw-translate-y, 0))"),
+        out.includes("transform:translate(var(--tw-translate-x, 0), var(--tw-translate-y, 0))"),
       ],
       ["the individual property is gone", !out.includes("translate:var(")],
-      ["scale falls back to 1", out.includes("scale(var(--tw-scale-x, 1) var(--tw-scale-y, 1))")],
+      ["scale falls back to 1", out.includes("scale(var(--tw-scale-x, 1), var(--tw-scale-y, 1))")],
+      [
+        "nested function whitespace is kept",
+        out.includes("transform:translate(calc(100% - 2px), 10px)"),
+      ],
+      [
+        "a 3d translation uses translate3d",
+        out.includes(
+          "transform:translate3d(var(--tw-translate-x, 0), var(--tw-translate-y, 0), var(--tw-translate-z, 0))",
+        ),
+      ],
+      [
+        "a 3d scale uses scale3d",
+        out.includes(
+          "transform:scale3d(var(--tw-scale-x, 1), var(--tw-scale-y, 1), var(--tw-scale-z, 1))",
+        ),
+      ],
+      [
+        "none resets instead of wrapping",
+        [".tn{transform:none}", ".sn{transform:none}", ".rn{transform:none}"].every((rule) =>
+          out.includes(rule),
+        ) && !/translate\(none\)|scale\(none\)|rotate\(none\)/i.test(out),
+      ],
+      [
+        "uppercase none also resets",
+        [".TN{transform:none}", ".SN{transform:none}", ".RN{transform:none}"].every((rule) =>
+          out.includes(rule),
+        ) && !/translate\(none\)|scale\(none\)|rotate\(none\)/i.test(out),
+      ],
+      [
+        "a rotate axis becomes rotate3d in either position",
+        [
+          ".rx{transform:rotate3d(1, 0, 0, 45deg)}",
+          ".r1{transform:rotate3d(1, 0, 0, 45deg)}",
+          ".r2{transform:rotate3d(1, 0, 0, 45deg)}",
+          ".r3{transform:rotate3d(1, 0, 0, 45deg)}",
+        ].every((rule) => out.includes(rule)),
+      ],
+      [
+        "an unknown rotate shape keeps every token",
+        out.includes(".rv{transform:rotate(var(--optional,) 45deg)}"),
+      ],
     ];
     let failed = 0;
     for (const [name, ok] of checks) {
