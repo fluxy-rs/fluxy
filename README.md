@@ -186,8 +186,8 @@ cargo run -p fluxy-cli -- serve --ipv6 --data-dir ./.fluxy-a
 ```
 
 In the desktop app the same choice is driven through `set_network_selection` by
-the **Local network** footer at the bottom of the **Devices** list (the settings
-list carries the same trigger). The trigger always shows the adapter and address
+the **Local network** footer at the bottom of the **Devices** list. The trigger
+always shows the adapter and address
 the listener is on; clicking it opens a chooser for the automatic pick or any
 adapter address, with its kind, index, address marks and the recommended/
 default-route badges. Virtual and VPN adapters are hidden by default because

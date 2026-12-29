@@ -7,7 +7,7 @@ import { NetworkSwitchDialog } from "./NetworkSwitchDialog";
 import { isNetworkDown } from "./NetworkSwitcher.utils";
 
 /**
- * The local network, at the bottom of a list rather than across the page.
+ * The local network, at the bottom of the device list rather than across the page.
  *
  * The interface selection used to sit in Settings -> Connection. On a LAN the
  * address walks with the network, so choosing it belongs to the moment of
