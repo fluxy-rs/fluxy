@@ -128,7 +128,10 @@ const transformProperties = () => ({
             return `rotate3d(${numeric.map((index) => args[index]).join(", ")}, ${angle})`;
           }
         }
-        return `rotate(${args[0]})`;
+        // An unrecognised shape may contain a `var(--x,)` that becomes empty
+        // at runtime; dropping the remaining tokens would turn it into an
+        // empty rotate() and lose the angle that followed it.
+        return `rotate(${args.join(" ")})`;
       };
       const parts = [
         transformPart("translate", translate),
@@ -270,6 +273,7 @@ function selfTest() {
       ".TN{translate:NONE}.SN{scale:NONE}.RN{rotate:NONE}",
       ".rx{rotate:x 45deg}",
       ".r1{rotate:45deg x}.r2{rotate:45deg 1 0 0}.r3{rotate:X 45deg}",
+      ".rv{rotate:var(--optional,) 45deg}",
     ].join("\n"),
   ).then((out) => {
     const checks = [
@@ -326,6 +330,10 @@ function selfTest() {
           ".r2{transform:rotate3d(1, 0, 0, 45deg)}",
           ".r3{transform:rotate3d(1, 0, 0, 45deg)}",
         ].every((rule) => out.includes(rule)),
+      ],
+      [
+        "an unknown rotate shape keeps every token",
+        out.includes(".rv{transform:rotate(var(--optional,) 45deg)}"),
       ],
     ];
     let failed = 0;
