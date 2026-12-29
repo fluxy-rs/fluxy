@@ -65,10 +65,32 @@ const transformProperties = () => ({
       // which this engine also ignores; without a fallback the whole function
       // is invalid and the element is left where it was.
       const fallback = (value, rest) => value.replace(/var\((--tw-[a-z-]+)\)/g, `var($1, ${rest})`);
+      // The individual properties take space-separated values, while the
+      // transform functions need commas: `translate(x y)` and `scale(x y)` are
+      // invalid and the browser drops the whole declaration. Split only at
+      // top level so whitespace inside calc()/var() survives.
+      const transformArgs = (value, rest) => {
+        const filled = fallback(value, rest);
+        const args = [];
+        let depth = 0;
+        let current = "";
+        for (const char of filled.trim()) {
+          if (char === "(") depth += 1;
+          if (char === ")") depth -= 1;
+          if (/\s/.test(char) && depth === 0) {
+            if (current) args.push(current);
+            current = "";
+            continue;
+          }
+          current += char;
+        }
+        if (current) args.push(current);
+        return args.join(", ");
+      };
       const parts = [];
-      if (translate) parts.push(`translate(${fallback(translate.value, "0")})`);
+      if (translate) parts.push(`translate(${transformArgs(translate.value, "0")})`);
       if (rotate) parts.push(`rotate(${fallback(rotate.value, "0deg")})`);
-      if (scale) parts.push(`scale(${fallback(scale.value, "1")})`);
+      if (scale) parts.push(`scale(${transformArgs(scale.value, "1")})`);
 
       const existing = declarations.find((node) => node.prop === "transform");
       if (existing) {
@@ -196,6 +218,7 @@ function selfTest() {
       ".z{height:100dvh}",
       "--tw-translate-x:-50%;.c{--tw-translate-y:-50%;translate:var(--tw-translate-x) var(--tw-translate-y)}",
       ".s{scale:var(--tw-scale-x) var(--tw-scale-y)}",
+      ".n{translate:calc(100% - 2px) 10px}",
     ].join("\n"),
   ).then((out) => {
     const checks = [
@@ -212,10 +235,14 @@ function selfTest() {
       ["dvh gains a vh fallback", out.includes("height:100vh")],
       [
         "translate becomes transform",
-        out.includes("transform:translate(var(--tw-translate-x, 0) var(--tw-translate-y, 0))"),
+        out.includes("transform:translate(var(--tw-translate-x, 0), var(--tw-translate-y, 0))"),
       ],
       ["the individual property is gone", !out.includes("translate:var(")],
-      ["scale falls back to 1", out.includes("scale(var(--tw-scale-x, 1) var(--tw-scale-y, 1))")],
+      ["scale falls back to 1", out.includes("scale(var(--tw-scale-x, 1), var(--tw-scale-y, 1))")],
+      [
+        "nested function whitespace is kept",
+        out.includes("transform:translate(calc(100% - 2px), 10px)"),
+      ],
     ];
     let failed = 0;
     for (const [name, ok] of checks) {
