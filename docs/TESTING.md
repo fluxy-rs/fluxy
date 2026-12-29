@@ -1080,8 +1080,8 @@ reports 2003 only if no interface can be used).
 ## Network interface selection and diagnostics (M3-06)
 
 The interface chooser opens from a compact **Local network** footer at the bottom
-of the device list (the settings list carries the same trigger), because an
-address is chosen while sending something. **Settings → Connection** holds the
+of the device list, because an address is chosen while sending something.
+**Settings → Connection** holds the
 virtual-adapter filter and the facts about the current listener. Its tests are
 component tests plus the contract they rely on:
 
@@ -1125,8 +1125,8 @@ cargo test -p fluxy --lib network::tests
   list keeps a floor, so at a short viewport - checked at 390x780, 390x600,
   844x390 and 1024x600 with guidance and the pending warning both shown - the
   dialog body scrolls as a fallback instead of the list painting over the warning.
-- `src/test/device-section.test.tsx` pins the trigger to the device page and opens
-  the chooser from there.
+- `src/test/device-section.test.tsx` pins the trigger to the device list only and
+  opens the chooser from there.
 - `a_bad_network_selection_is_rejected_with_2003` pins the command's own contract,
   which the chooser's guidance depends on: an unknown mode, an unparsable address,
   a manual pick without an interface or without an address, and blank strings all

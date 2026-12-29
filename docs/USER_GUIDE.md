@@ -106,8 +106,8 @@ is refused with code 3002 rather than sending inconsistent bytes.
 ### Choosing a network interface
 
 The **Local network** trigger at the bottom of the **Devices** list shows the
-adapter and IP address this device is listening on (the settings list carries the
-same footer). Click it to open the chooser: pick **Automatic** to follow the
+adapter and IP address this device is listening on. Click it to open the
+chooser: pick **Automatic** to follow the
 automatic pick, or pick one of the listed adapter addresses to pin that
 address. The list also marks the adapter in use, the
 recommended one, the default route, and adapters that are down. Virtual and VPN

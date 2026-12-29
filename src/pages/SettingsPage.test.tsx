@@ -29,14 +29,11 @@ function renderSettings() {
 }
 
 describe("SettingsPage", () => {
-  it("carries the local network trigger at the bottom of the settings list", async () => {
+  it("does not carry the network trigger in the settings list", async () => {
     renderSettings();
 
-    expect(
-      await screen.findByRole("button", {
-        name: "切换网络接口：Ethernet · 192.168.1.20",
-      }),
-    ).toBeInTheDocument();
+    await screen.findByRole("region", { name: "设置" });
+    expect(screen.queryByRole("button", { name: /^切换网络接口：/ })).not.toBeInTheDocument();
   });
 
   it("returns from a compact detail to the settings list", async () => {
