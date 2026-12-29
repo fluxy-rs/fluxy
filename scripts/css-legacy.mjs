@@ -93,7 +93,7 @@ const transformProperties = () => ({
         const args = transformArgs(decl.value, rest);
         // The individual property's `none` resets that component; wrapping it
         // in translate()/rotate()/scale() would be invalid CSS.
-        if (args.length === 1 && args[0] === "none") return "";
+        if (args.length === 1 && args[0].toLowerCase() === "none") return "";
         if (kind === "translate") {
           return args.length === 3
             ? `translate3d(${args.join(", ")})`
@@ -103,21 +103,32 @@ const transformProperties = () => ({
           return args.length === 3 ? `scale3d(${args.join(", ")})` : `scale(${args.join(", ")})`;
         }
         if (args.length <= 1) return `rotate(${args[0]})`;
-        // `rotate: x 45deg` (and the y/z or 1 0 0 forms) is an axis vector;
-        // transform's rotate() only takes an angle, so use rotate3d().
-        const angle = args.pop();
-        let axis = args;
-        if (axis.length === 1) {
-          axis =
-            axis[0] === "x"
+        // Individual rotate allows the axis on either side of the angle and
+        // its keywords are case-insensitive (`45deg x` and `X 45deg` are both
+        // valid). Transform's rotate() only takes an angle, so an axis vector
+        // has to become rotate3d().
+        const lower = args.map((arg) => arg.toLowerCase());
+        const keyword = lower.findIndex((arg) => arg === "x" || arg === "y" || arg === "z");
+        if (keyword !== -1 && args.length === 2) {
+          const axis =
+            lower[keyword] === "x"
               ? ["1", "0", "0"]
-              : axis[0] === "y"
+              : lower[keyword] === "y"
                 ? ["0", "1", "0"]
-                : axis[0] === "z"
-                  ? ["0", "0", "1"]
-                  : axis;
+                : ["0", "0", "1"];
+          return `rotate3d(${axis.join(", ")}, ${args[keyword === 0 ? 1 : 0]})`;
         }
-        return axis.length === 3 ? `rotate3d(${axis.join(", ")}, ${angle})` : `rotate(${angle})`;
+        if (args.length === 4) {
+          const number = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+          const numeric = args
+            .map((arg, index) => (number.test(arg) ? index : -1))
+            .filter((index) => index !== -1);
+          if (numeric.length === 3) {
+            const angle = args.find((_, index) => !numeric.includes(index));
+            return `rotate3d(${numeric.map((index) => args[index]).join(", ")}, ${angle})`;
+          }
+        }
+        return `rotate(${args[0]})`;
       };
       const parts = [
         transformPart("translate", translate),
@@ -128,7 +139,7 @@ const transformProperties = () => ({
       const existing = declarations.find((node) => node.prop === "transform");
       const existingValue = existing?.value.trim() ?? "";
       if (existing) {
-        if (existingValue !== "none") parts.push(existingValue);
+        if (existingValue.toLowerCase() !== "none") parts.push(existingValue);
         existing.remove();
       }
       const anchor = translate ?? rotate ?? scale;
@@ -256,7 +267,9 @@ function selfTest() {
       ".t3{translate:var(--tw-translate-x) var(--tw-translate-y) var(--tw-translate-z)}",
       ".s3{scale:var(--tw-scale-x) var(--tw-scale-y) var(--tw-scale-z)}",
       ".tn{translate:none}.sn{scale:none}.rn{rotate:none}",
+      ".TN{translate:NONE}.SN{scale:NONE}.RN{rotate:NONE}",
       ".rx{rotate:x 45deg}",
+      ".r1{rotate:45deg x}.r2{rotate:45deg 1 0 0}.r3{rotate:X 45deg}",
     ].join("\n"),
   ).then((out) => {
     const checks = [
@@ -295,12 +308,25 @@ function selfTest() {
       ],
       [
         "none resets instead of wrapping",
-        !out.includes("translate(none)") &&
-          !out.includes("scale(none)") &&
-          !out.includes("rotate(none)") &&
-          (out.match(/transform:none/g) ?? []).length === 3,
+        [".tn{transform:none}", ".sn{transform:none}", ".rn{transform:none}"].every((rule) =>
+          out.includes(rule),
+        ) && !/translate\(none\)|scale\(none\)|rotate\(none\)/i.test(out),
       ],
-      ["a rotate axis becomes rotate3d", out.includes("transform:rotate3d(1, 0, 0, 45deg)")],
+      [
+        "uppercase none also resets",
+        [".TN{transform:none}", ".SN{transform:none}", ".RN{transform:none}"].every((rule) =>
+          out.includes(rule),
+        ) && !/translate\(none\)|scale\(none\)|rotate\(none\)/i.test(out),
+      ],
+      [
+        "a rotate axis becomes rotate3d in either position",
+        [
+          ".rx{transform:rotate3d(1, 0, 0, 45deg)}",
+          ".r1{transform:rotate3d(1, 0, 0, 45deg)}",
+          ".r2{transform:rotate3d(1, 0, 0, 45deg)}",
+          ".r3{transform:rotate3d(1, 0, 0, 45deg)}",
+        ].every((rule) => out.includes(rule)),
+      ],
     ];
     let failed = 0;
     for (const [name, ok] of checks) {
