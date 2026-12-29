@@ -158,7 +158,7 @@ cargo run -p fluxy-cli -- serve --interface "Wi-Fi" --data-dir ./.fluxy-a
 cargo run -p fluxy-cli -- serve --address 192.168.1.20 --data-dir ./.fluxy-a
 ```
 
-桌面应用里，同一个选择由 **设备** 列表底部（设置列表底部也有同一个入口）的
+桌面应用里，同一个选择由 **设备** 列表底部的
 「本机网络」触发器通过 `set_network_selection` 驱动。触发器始终显示监听端正在使用
 的网卡和地址；点击它会打开选择器，可以选自动选择，也可以选任一网卡地址，并显示
 网卡的类型、序号、地址以及推荐、默认路由标记。虚拟与 VPN 网卡默认隐藏，因为它们
