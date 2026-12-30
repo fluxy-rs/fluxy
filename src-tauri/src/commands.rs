@@ -274,16 +274,16 @@ pub async fn pick_file(
     }
 }
 
-/// Open the platform picker and register the chosen document as a sendable
-/// file. The descriptor crosses from the plugin and becomes the source; only
-/// the opaque view is returned.
+/// Open the platform picker and register every chosen document as a sendable
+/// file. The descriptors cross from the plugin and become the sources; only
+/// the opaque views are returned.
 /// Android opens the picker; desktop has no picker here and answers 4601.
 #[tauri::command]
 #[specta::specta]
-pub async fn pick_source_file(
+pub async fn pick_source_files(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-) -> Result<Option<RegisteredFileView>, IpcError> {
+) -> Result<Vec<RegisteredFileView>, IpcError> {
     #[cfg(not(target_os = "android"))]
     {
         let _ = (app, state);
@@ -300,44 +300,97 @@ pub async fn pick_source_file(
         use tauri::Manager;
 
         let handle = app.state::<tauri_plugin_fluxy_mobile::FluxyMobile<tauri::Wry>>();
-        let opened = handle.pick_source().await.map_err(|message| IpcError {
-            code: "file_access".into(),
-            code_number: 3003,
-            message,
-            retryable: true,
-        })?;
-        if opened.cancelled {
-            return Ok(None);
-        }
-        if opened.fd <= 0 {
-            return Err(IpcError {
+        let opened = handle
+            .pick_sources(crate::transfer::MAX_BATCH_FILES)
+            .await
+            .map_err(|message| IpcError {
                 code: "file_access".into(),
                 code_number: 3003,
-                message: "the picker returned no descriptor".into(),
+                message,
+                retryable: true,
+            })?;
+        if opened.limit_exceeded {
+            return Err(IpcError {
+                code: "transfer".into(),
+                code_number: 3001,
+                message: format!(
+                    "at most {} files can be sent at once",
+                    crate::transfer::MAX_BATCH_FILES
+                ),
                 retryable: false,
             });
         }
-        // Ownership moves to Rust once the descriptor is handed over.
-        let file = unsafe { std::fs::File::from_raw_fd(opened.fd as i32) };
-        tracing::info!(
-            uri = %opened.uri,
-            name = %opened.name,
-            size = opened.size,
-            "registering a picked document"
-        );
-        match state.transfer.register_descriptor_source(
-            opened.uri,
-            file,
-            opened.name,
-            Some(opened.mime),
-        ) {
-            Ok(view) => {
-                tracing::info!(file_id = %view.file_id, "document registered");
-                Ok(Some(view))
+        if opened.cancelled {
+            return Ok(Vec::new());
+        }
+        if opened.files.len() > crate::transfer::MAX_BATCH_FILES {
+            close_descriptors(opened.files.into_iter());
+            return Err(IpcError {
+                code: "transfer".into(),
+                code_number: 3001,
+                message: format!(
+                    "at most {} files can be sent at once",
+                    crate::transfer::MAX_BATCH_FILES
+                ),
+                retryable: false,
+            });
+        }
+        let mut views: Vec<RegisteredFileView> = Vec::with_capacity(opened.files.len());
+        let mut sources = opened.files.into_iter();
+        while let Some(source) = sources.next() {
+            if source.fd <= 0 {
+                for view in &views {
+                    state.transfer.discard_registered_file(&view.file_id);
+                }
+                close_descriptors(sources);
+                return Err(IpcError {
+                    code: "file_access".into(),
+                    code_number: 3003,
+                    message: "the picker returned no descriptor".into(),
+                    retryable: false,
+                });
             }
-            Err(error) => {
-                tracing::warn!(code = %error.code, message = %error.message, "document registration failed");
-                Err(error)
+            // Ownership moves to Rust once the descriptor is handed over.
+            let file = unsafe { std::fs::File::from_raw_fd(source.fd as i32) };
+            tracing::info!(
+                uri = %source.uri,
+                name = %source.name,
+                size = source.size,
+                "registering a picked document"
+            );
+            match state.transfer.register_descriptor_source(
+                source.uri,
+                file,
+                source.name,
+                Some(source.mime),
+            ) {
+                Ok(view) => {
+                    tracing::info!(file_id = %view.file_id, "document registered");
+                    views.push(view);
+                }
+                Err(error) => {
+                    for view in &views {
+                        state.transfer.discard_registered_file(&view.file_id);
+                    }
+                    close_descriptors(sources);
+                    tracing::warn!(code = %error.code, message = %error.message, "document registration failed");
+                    return Err(error);
+                }
+            }
+        }
+        Ok(views)
+    }
+}
+
+#[cfg(target_os = "android")]
+fn close_descriptors(sources: impl Iterator<Item = tauri_plugin_fluxy_mobile::OpenedSource>) {
+    use std::os::unix::io::FromRawFd;
+    for source in sources {
+        if source.fd > 0 {
+            // SAFETY: the picker detached this descriptor for Rust and it has
+            // not been wrapped in a File yet.
+            unsafe {
+                drop(std::fs::File::from_raw_fd(source.fd as i32));
             }
         }
     }
@@ -1030,7 +1083,7 @@ pub fn specta_builder() -> Builder<Wry> {
             set_debug_logging,
             set_receive_dir,
             pick_receive_dir,
-            pick_source_file,
+            pick_source_files,
             app_log_tail,
             open_log_dir,
             open_shared_source,

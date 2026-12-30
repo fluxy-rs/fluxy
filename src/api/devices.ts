@@ -102,10 +102,9 @@ export async function setAutostart(enabled: boolean): Promise<SettingsSnapshot> 
   return unwrap(await commands.setAutostart(enabled));
 }
 
-/** Open the platform picker and register the chosen file (mobile only). */
-export async function pickSourceFile(): Promise<RegisteredFileView | null> {
-  const result = unwrap(await commands.pickSourceFile());
-  return result ?? null;
+/** Open the multi-select platform picker and register every chosen file (mobile only). */
+export async function pickSourceFiles(): Promise<RegisteredFileView[]> {
+  return unwrap(await commands.pickSourceFiles());
 }
 
 /**

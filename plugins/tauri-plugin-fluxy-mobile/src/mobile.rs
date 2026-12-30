@@ -1,4 +1,7 @@
-use crate::{DiscoveredPeer, LocalNetworkInfo, OpenedSource, PendingChat, SystemInsetsView};
+use crate::{
+    DiscoveredPeer, LocalNetworkInfo, OpenedSource, OpenedSourceBatch, PendingChat,
+    SystemInsetsView,
+};
 use serde::{Deserialize, Serialize};
 use tauri::Runtime;
 use tauri::plugin::PluginHandle;
@@ -87,9 +90,13 @@ impl<R: Runtime> FluxyMobile<R> {
             .map_err(|error| error.to_string())
     }
 
-    pub async fn pick_source(&self) -> Result<OpenedSource, String> {
+    pub async fn pick_sources(&self, limit: usize) -> Result<OpenedSourceBatch, String> {
+        #[derive(Serialize)]
+        struct Limit {
+            limit: usize,
+        }
         self.0
-            .run_mobile_plugin("fsPickSource", Empty {})
+            .run_mobile_plugin("fsPickSource", Limit { limit })
             .map_err(|error| error.to_string())
     }
 

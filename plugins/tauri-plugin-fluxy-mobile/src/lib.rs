@@ -61,6 +61,19 @@ pub struct OpenedSource {
     pub mime: String,
 }
 
+/// The result of one multi-select picker call. `files` is empty when the
+/// picker was dismissed; each entry owns a descriptor the caller must adopt.
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+pub struct OpenedSourceBatch {
+    #[serde(default)]
+    pub cancelled: bool,
+    /// The platform refused the selection before opening any descriptor.
+    #[serde(default, rename = "limitExceeded")]
+    pub limit_exceeded: bool,
+    #[serde(default)]
+    pub files: Vec<OpenedSource>,
+}
+
 /// Read the secret a mobile platform keeps for us. Desktop returns None so the
 /// caller falls back to its own store.
 #[tauri::command]
@@ -95,14 +108,15 @@ async fn secret_set<R: Runtime>(app: AppHandle<R>, value: String) -> Result<(), 
     }
 }
 
-/// Open the system picker and hand back an open descriptor. The caller owns the
-/// descriptor and must close it.
+/// Open the system picker and hand back every chosen descriptor as a batch.
+/// The caller owns each non-zero descriptor and must close it.
 #[tauri::command]
-async fn fs_pick_source<R: Runtime>(app: AppHandle<R>) -> Result<OpenedSource, String> {
+async fn fs_pick_source<R: Runtime>(app: AppHandle<R>) -> Result<OpenedSourceBatch, String> {
     #[cfg(mobile)]
     {
         let handle = app.state::<FluxyMobile<R>>();
-        return handle.pick_source().await;
+        // Raw bridge call: the app command passes the batch cap explicitly.
+        return handle.pick_sources(0).await;
     }
     #[cfg(not(mobile))]
     {

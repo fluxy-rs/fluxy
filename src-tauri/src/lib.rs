@@ -388,13 +388,27 @@ fn probe_picker(app: &tauri::App) {
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         let mobile = handle.state::<tauri_plugin_fluxy_mobile::FluxyMobile<tauri::Wry>>();
-        match mobile.pick_source().await {
+        match mobile.pick_sources(crate::transfer::MAX_BATCH_FILES).await {
             Ok(opened) if opened.cancelled => tracing::info!("picker probe: cancelled"),
-            Ok(opened) => tracing::info!(
-                name = %opened.name,
-                size = opened.size,
-                "picker probe: opened a document"
-            ),
+            Ok(opened) if opened.limit_exceeded => {
+                tracing::info!("picker probe: selection limit exceeded")
+            }
+            Ok(opened) => {
+                let count = opened.files.len();
+                // The probe never registers these; close the descriptors it
+                // opened so debugging does not leak them either.
+                #[cfg(target_os = "android")]
+                for source in opened.files {
+                    if source.fd > 0 {
+                        use std::os::unix::io::FromRawFd;
+                        // SAFETY: the picker detached this descriptor for us.
+                        unsafe {
+                            drop(std::fs::File::from_raw_fd(source.fd as i32));
+                        }
+                    }
+                }
+                tracing::info!(count, "picker probe: opened documents")
+            }
             Err(error) => tracing::warn!(%error, "picker probe: failed"),
         }
     });

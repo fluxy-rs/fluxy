@@ -57,6 +57,11 @@ class SecretSetArgs {
     lateinit var value: String
 }
 
+@InvokeArg
+class PickSourceLimitArgs {
+    var limit: Int = 0
+}
+
 private const val CHAT_CHANNEL_ID = "fluxy-chat"
 private const val CHAT_NOTIFICATION_ID = 4201
 private const val CHAT_REQUEST_CODE = 4202
@@ -74,6 +79,7 @@ class FluxyMobilePlugin(private val host: Activity) : Plugin(host) {
 
     /** Pending picker call, resolved from the registry callback. */
     private var pendingPick: Invoke? = null
+    private var pendingPickLimit: Int = 0
 
     /** Pending receive-folder pick, resolved from the registry callback. */
     private var pendingTree: Invoke? = null
@@ -81,31 +87,54 @@ class FluxyMobilePlugin(private val host: Activity) : Plugin(host) {
     private val pickLauncher = try {
         (host as androidx.activity.ComponentActivity).activityResultRegistry.register(
             "fluxy-pick-source",
-            androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-        ) { uri: android.net.Uri? ->
+            androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
+        ) { uris: List<android.net.Uri> ->
             val invoke = pendingPick
+            val limit = pendingPickLimit
             pendingPick = null
-            android.util.Log.i("FluxyPlugin", "picker returned uri=" + uri + " pending=" + (invoke != null))
+            pendingPickLimit = 0
+            android.util.Log.i("FluxyPlugin", "picker returned uris=" + uris.size + " pending=" + (invoke != null))
             if (invoke == null) return@register
-            if (uri == null) {
+            if (uris.isEmpty()) {
                 val result = JSObject()
                 result.put("cancelled", true)
                 invoke.resolve(result)
                 return@register
             }
-            try {
-                sources.takePersistableRead(uri)
-                val opened = sources.open(uri)
+            if (limit > 0 && uris.size > limit) {
                 val result = JSObject()
                 result.put("cancelled", false)
-                result.put("fd", (opened["fd"] as Int).toLong())
-                result.put("uri", opened["uri"] as String)
-                result.put("name", opened["name"] as String)
-                result.put("size", opened["size"] as Long)
-                result.put("mime", opened["mime"] as String)
+                result.put("limitExceeded", true)
+                invoke.resolve(result)
+                return@register
+            }
+            val files = JSArray()
+            val openedFds = ArrayList<Int>()
+            try {
+                for (uri in uris) {
+                    sources.takePersistableRead(uri)
+                    val opened = sources.open(uri)
+                    val fd = opened["fd"] as Int
+                    openedFds.add(fd)
+                    val entry = JSObject()
+                    entry.put("fd", fd.toLong())
+                    entry.put("uri", opened["uri"] as String)
+                    entry.put("name", opened["name"] as String)
+                    entry.put("size", opened["size"] as Long)
+                    entry.put("mime", opened["mime"] as String)
+                    files.put(entry)
+                }
+                val result = JSObject()
+                result.put("cancelled", false)
+                result.put("files", files)
                 invoke.resolve(result)
             } catch (error: Exception) {
-                android.util.Log.w("FluxyPlugin", "opening the picked document failed: " + error.message)
+                android.util.Log.w("FluxyPlugin", "opening the picked documents failed: " + error.message)
+                for (fd in openedFds) {
+                    // adoptFd closes the original detached descriptor; fromFd
+                    // would only close a dup and leak it.
+                    runCatching { android.os.ParcelFileDescriptor.adoptFd(fd).close() }
+                }
                 invoke.reject(error.message ?: "the document could not be opened")
             }
         }
@@ -417,9 +446,10 @@ class FluxyMobilePlugin(private val host: Activity) : Plugin(host) {
             .onFailure { invoke.reject(it.message ?: "the transfer service could not stop") }
     }
 
-    /** Open the system document picker and hand back an open descriptor. */
+    /** Open the system document picker and hand back the chosen documents' descriptors as a batch (subject to the optional limit). */
     @Command
     fun fsPickSource(invoke: Invoke) {
+        val args = invoke.parseArgs(PickSourceLimitArgs::class.java)
         val launcher = pickLauncher
         if (launcher == null) {
             invoke.reject("the document picker is not available in this activity")
@@ -431,10 +461,12 @@ class FluxyMobilePlugin(private val host: Activity) : Plugin(host) {
         }
         android.util.Log.i("FluxyPlugin", "launching the document picker")
         pendingPick = invoke
+        pendingPickLimit = args.limit
         try {
             launcher.launch(arrayOf("*/*"))
         } catch (error: Exception) {
             pendingPick = null
+            pendingPickLimit = 0
             invoke.reject(error.message ?: "the document picker could not be opened")
         }
     }

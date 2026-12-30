@@ -85,7 +85,7 @@ export type EngineContextValue = {
   setDeviceName: (name: string) => Promise<SettingsSnapshot>;
   pairManual: (address: string, fingerprint: string) => Promise<PairingChallenge>;
   nearbyPeers: () => Promise<NearbyPeerView[]>;
-  pickSourceFile: () => Promise<RegisteredFileView | null>;
+  pickSourceFiles: () => Promise<RegisteredFileView[]>;
   /** Copy a received file into the platform downloads (mobile only). */
   exportFile: (path: string, name: string, mime: string) => Promise<string>;
   /** Free bytes on the receiving volume (mobile only). */

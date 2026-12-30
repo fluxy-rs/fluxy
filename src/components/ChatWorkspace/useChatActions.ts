@@ -3,6 +3,7 @@ import { toast } from "../../ui";
 import type { ChatMessageView, TransferSummary } from "../../bindings";
 import type { useEngine } from "../../state/engine";
 import type { useI18n } from "../../i18n";
+import { attachFiles } from "../../lib/attach";
 import * as commands from "./ChatWorkspace.commands";
 import { failureMessage } from "./ChatWorkspace.utils";
 
@@ -64,7 +65,7 @@ export function createChatActions(input: {
     const peer = input.selectedDeviceId();
     if (!peer) return;
     try {
-      await commands.attachFiles(input.engine, input.t, peer);
+      await attachFiles(input.engine, input.t, peer);
     } catch (cause) {
       toast.error(failureMessage(cause));
     }

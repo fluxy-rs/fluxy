@@ -129,16 +129,12 @@ export const commands = {
 	 */
 	pickReceiveDir: (title: string | null) => typedError<string | null, IpcError>(__TAURI_INVOKE("pick_receive_dir", { title })),
 	/**
-	 *  Open the platform picker and register the chosen document as a sendable
-	 *  file. The descriptor crosses from the plugin and becomes the source; only
-	 *  the opaque view is returned.
+	 *  Open the platform picker and register every chosen document as a sendable
+	 *  file. The descriptors cross from the plugin and become the sources; only
+	 *  the opaque views are returned.
 	 *  Android opens the picker; desktop has no picker here and answers 4601.
 	 */
-	pickSourceFile: () => typedError<{
-	file_id: string,
-	name: string,
-	size: number,
-} | null, IpcError>(__TAURI_INVOKE("pick_source_file")),
+	pickSourceFiles: () => typedError<RegisteredFileView[], IpcError>(__TAURI_INVOKE("pick_source_files")),
 	/**
 	 *  Recent application log lines, oldest first.
 	 * 

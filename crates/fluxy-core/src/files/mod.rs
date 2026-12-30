@@ -246,6 +246,10 @@ pub trait FileAccessManager: Send + Sync {
         Err(FileError::Unsupported)
     }
 
+    /// Release a handle whose registration is being rolled back before any
+    /// transfer referenced it. Platforms holding descriptors release them here.
+    fn unregister_source(&self, _id: FileHandleId) {}
+
     /// Create a receiver-root temporary sink whose name is derived from the
     /// transfer id, so a checkpoint can reopen the same partial file.
     fn create_sink_with_id(

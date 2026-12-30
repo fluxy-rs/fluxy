@@ -57,6 +57,18 @@ impl TransferRuntime {
         })
     }
 
+    /// Roll back a file registered during a picker call that failed before the
+    /// caller got its ids. The manager releases any descriptor it still holds.
+    pub fn discard_registered_file(&self, file_id: &str) {
+        let Ok(id) = Uuid::parse_str(file_id) else {
+            return;
+        };
+        let removed = lock(&self.files).remove(&id);
+        if let Some(registered) = removed {
+            self.manager().unregister_source(registered.handle);
+        }
+    }
+
     /// Register a local file the user picked. Only the opaque handle crosses
     /// the IPC boundary; the path stays in this registry.
     pub fn register_file(&self, path: &str) -> Result<RegisteredFileView, IpcError> {
@@ -205,24 +217,90 @@ impl TransferRuntime {
                     .map(|plan| plan.source_key.clone())
             })
             .collect();
-        let mut files = lock(&self.files);
-        // A picker can register a whole batch before any record references it.
-        // Protect the newest batch-sized window so registering the next file
-        // cannot evict a handle this same call has already promised to return.
-        let mut newest: Vec<Uuid> = files.keys().copied().collect();
-        newest.sort_unstable();
-        let protected: std::collections::HashSet<Uuid> =
-            newest.iter().rev().take(MAX_BATCH_FILES).copied().collect();
-        while files.len() > MAX_REGISTERED_FILES {
-            let oldest = files
-                .iter()
-                .filter(|(id, file)| {
-                    !referenced.contains(&file.source_key) && !protected.contains(id)
-                })
-                .map(|(id, _)| *id)
-                .min();
-            let Some(oldest) = oldest else { break };
-            files.remove(&oldest);
+        let mut evicted = Vec::new();
+        {
+            let mut files = lock(&self.files);
+            let pending = lock(&self.pending);
+            // A picker can register a whole batch before any record references it.
+            // Protect the newest batch-sized window so registering the next file
+            // cannot evict a handle this same call has already promised to return.
+            let mut newest: Vec<Uuid> = files.keys().copied().collect();
+            newest.sort_unstable();
+            let protected: std::collections::HashSet<Uuid> =
+                newest.iter().rev().take(MAX_BATCH_FILES).copied().collect();
+            while files.len() > MAX_REGISTERED_FILES {
+                let oldest = files
+                    .iter()
+                    .filter(|(id, file)| {
+                        !referenced.contains(&file.source_key)
+                            && !protected.contains(id)
+                            && !pending.contains_key(&file.handle)
+                    })
+                    .map(|(id, _)| *id)
+                    .min();
+                let Some(oldest) = oldest else { break };
+                if let Some(registered) = files.remove(&oldest) {
+                    evicted.push(registered.handle);
+                }
+            }
+        }
+        if !evicted.is_empty() {
+            let manager = self.manager();
+            for handle in evicted {
+                manager.unregister_source(handle);
+            }
+        }
+    }
+
+    /// Resolve every opaque id in one send to its registered file, skipping
+    /// duplicate source keys, and pin the selected handles before releasing the
+    /// registry lock so pruning cannot evict them before source plans exist.
+    pub(super) fn resolve_batch_files(
+        &self,
+        file_ids: &[String],
+    ) -> Result<Vec<RegisteredFile>, IpcError> {
+        let mut files = Vec::with_capacity(file_ids.len());
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let registered = lock(&self.files);
+        for file_id in file_ids {
+            let key = parse_uuid(file_id, "file")?;
+            tracing::debug!(%file_id, "start_transfers: resolving file");
+            let file = registered.get(&key).cloned().ok_or_else(|| IpcError {
+                code: "file_access".into(),
+                code_number: 3003,
+                message: "the file handle is no longer registered".into(),
+                retryable: false,
+            })?;
+            if !seen.insert(file.source_key.clone()) {
+                tracing::debug!(file = %file.name, "start_transfers: the batch names this file twice; skipping");
+                continue;
+            }
+            files.push(file);
+        }
+        let handles: Vec<FileHandleId> = files.iter().map(|file| file.handle).collect();
+        self.pin_handles(&handles);
+        Ok(files)
+    }
+
+    /// Keep handles resolved by an in-flight batch safe from pruning until the
+    /// batch installs their source plans. The files lock is held by the caller
+    /// while this runs, so pruning cannot race between resolve and pin.
+    pub(super) fn pin_handles(&self, handles: &[FileHandleId]) {
+        let mut pending = lock(&self.pending);
+        for handle in handles {
+            *pending.entry(*handle).or_insert(0) += 1;
+        }
+    }
+
+    pub(super) fn unpin_handles(&self, handles: &[FileHandleId]) {
+        let mut pending = lock(&self.pending);
+        for handle in handles {
+            if let Some(count) = pending.get_mut(handle) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    pending.remove(handle);
+                }
+            }
         }
     }
 }
