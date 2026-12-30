@@ -34,7 +34,7 @@ ignore = [
     { id = "RUSTSEC-2024-0370", reason = "proc-macro-error 1.0.4 is a build-time proc-macro pulled in by glib-macros 0.18 through the Linux gtk3 stack; it is absent from the Windows and macOS dependency graphs and never linked. Re-check when Tauri moves to gtk4/glib 0.19+." },
     # D-Bus name types, merged into zbus 6; Linux notifications only.
     { id = "RUSTSEC-2026-0371", reason = "zbus_names 4.3.5 reaches Linux builds through notify-rust 4.18.2 (tauri-plugin-notification) and was merged into zbus 6.0. It ships in the Linux binary only. Re-check on the next tauri-plugin-notification release." },
-    { id = "RUSTSEC-2026-0370", reason = "zvariant 5.15.1 reaches Linux builds through notify-rust 4.18.2 and was merged into zbus 6.0 as the wire module. Linux binary only. Re-check on the next tauri-plugin-notification release." },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant 5.15.2 reaches Linux builds through notify-rust 4.18.2 and was merged into zbus 6.0 as the wire module. Linux binary only. Re-check on the next tauri-plugin-notification release." },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5.15.1 is the derive half of zvariant, same Linux-only notify-rust chain. Re-check with the rest of the zbus 6 migration." },
 ]
 

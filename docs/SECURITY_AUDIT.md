@@ -60,7 +60,7 @@ macros; three ship only in the Linux build through the D-Bus notification stack.
 | `paste` 1.0.15 | RUSTSEC-2024-0436 | specta 2.0.0-rc.25 (Tauri command bindings) | all three | No - proc-macro, compiled and discarded |
 | `proc-macro-error` 1.0.4 | RUSTSEC-2024-0370 | glib-macros 0.18 - gtk3 | Linux | No - proc-macro |
 | `zbus_names` 4.3.5 | RUSTSEC-2026-0371 | notify-rust 4.18.2 - tauri-plugin-notification | Linux | Yes, Linux only (D-Bus names) |
-| `zvariant` 5.15.1 | RUSTSEC-2026-0370 | same chain | Linux | Yes, Linux only (D-Bus wire format) |
+| `zvariant` 5.15.2 | RUSTSEC-2026-0370 | same chain | Linux | Yes, Linux only (D-Bus wire format) |
 | `zvariant_derive` 5.15.1 | RUSTSEC-2026-0372 | same chain | Linux | No - proc-macro, but it generates the Linux code above |
 
 None of them has a safe upgrade in this dependency graph: `cargo deny` reports
