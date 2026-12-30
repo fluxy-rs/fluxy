@@ -309,10 +309,13 @@ pub async fn pick_source_files(
         if opened.cancelled {
             return Ok(Vec::new());
         }
-        let mut views = Vec::with_capacity(opened.files.len());
+        let mut views: Vec<RegisteredFileView> = Vec::with_capacity(opened.files.len());
         let mut sources = opened.files.into_iter();
         while let Some(source) = sources.next() {
             if source.fd <= 0 {
+                for view in &views {
+                    state.transfer.discard_registered_file(&view.file_id);
+                }
                 close_descriptors(sources);
                 return Err(IpcError {
                     code: "file_access".into(),
@@ -340,6 +343,9 @@ pub async fn pick_source_files(
                     views.push(view);
                 }
                 Err(error) => {
+                    for view in &views {
+                        state.transfer.discard_registered_file(&view.file_id);
+                    }
                     close_descriptors(sources);
                     tracing::warn!(code = %error.code, message = %error.message, "document registration failed");
                     return Err(error);

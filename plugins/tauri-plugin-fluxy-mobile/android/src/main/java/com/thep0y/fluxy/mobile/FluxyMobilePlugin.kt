@@ -116,7 +116,9 @@ class FluxyMobilePlugin(private val host: Activity) : Plugin(host) {
             } catch (error: Exception) {
                 android.util.Log.w("FluxyPlugin", "opening the picked documents failed: " + error.message)
                 for (fd in openedFds) {
-                    runCatching { android.os.ParcelFileDescriptor.fromFd(fd).close() }
+                    // adoptFd closes the original detached descriptor; fromFd
+                    // would only close a dup and leak it.
+                    runCatching { android.os.ParcelFileDescriptor.adoptFd(fd).close() }
                 }
                 invoke.reject(error.message ?: "the document could not be opened")
             }

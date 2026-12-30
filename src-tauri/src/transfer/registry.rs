@@ -57,6 +57,18 @@ impl TransferRuntime {
         })
     }
 
+    /// Roll back a file registered during a picker call that failed before the
+    /// caller got its ids. The manager releases any descriptor it still holds.
+    pub fn discard_registered_file(&self, file_id: &str) {
+        let Ok(id) = Uuid::parse_str(file_id) else {
+            return;
+        };
+        let removed = lock(&self.files).remove(&id);
+        if let Some(registered) = removed {
+            self.manager().unregister_source(registered.handle);
+        }
+    }
+
     /// Register a local file the user picked. Only the opaque handle crosses
     /// the IPC boundary; the path stays in this registry.
     pub fn register_file(&self, path: &str) -> Result<RegisteredFileView, IpcError> {

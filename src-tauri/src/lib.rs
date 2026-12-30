@@ -391,7 +391,20 @@ fn probe_picker(app: &tauri::App) {
         match mobile.pick_sources().await {
             Ok(opened) if opened.cancelled => tracing::info!("picker probe: cancelled"),
             Ok(opened) => {
-                tracing::info!(count = opened.files.len(), "picker probe: opened documents")
+                let count = opened.files.len();
+                // The probe never registers these; close the descriptors it
+                // opened so debugging does not leak them either.
+                #[cfg(target_os = "android")]
+                for source in opened.files {
+                    if source.fd > 0 {
+                        use std::os::unix::io::FromRawFd;
+                        // SAFETY: the picker detached this descriptor for us.
+                        unsafe {
+                            drop(std::fs::File::from_raw_fd(source.fd as i32));
+                        }
+                    }
+                }
+                tracing::info!(count, "picker probe: opened documents")
             }
             Err(error) => tracing::warn!(%error, "picker probe: failed"),
         }

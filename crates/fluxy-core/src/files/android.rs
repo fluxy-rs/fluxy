@@ -133,6 +133,10 @@ impl FileAccessManager for AndroidFileAccessManager {
         }
     }
 
+    fn unregister_source(&self, id: FileHandleId) {
+        self.drop_source(id);
+    }
+
     fn open_source(&self, id: FileHandleId) -> Result<Box<dyn FileSource>, FileError> {
         let registered = self
             .registry()?
