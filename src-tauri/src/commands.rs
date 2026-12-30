@@ -383,20 +383,20 @@ pub fn open_log_dir(state: State<'_, AppState>) -> Result<(), IpcError> {
     #[cfg(not(target_os = "android"))]
     {
         let dir = state.engine_log_dir().ok_or_else(|| IpcError {
-            code: "log".into(),
-            code_number: 4901,
+            code: "open_failed".into(),
+            code_number: 4003,
             message: "the log directory is unavailable".into(),
             retryable: true,
         })?;
         std::fs::create_dir_all(&dir).map_err(|error| IpcError {
-            code: "log".into(),
-            code_number: 4901,
+            code: "open_failed".into(),
+            code_number: 4003,
             message: format!("cannot create the log directory: {error}"),
             retryable: true,
         })?;
         open_directory(&dir).map_err(|error| IpcError {
-            code: "log".into(),
-            code_number: 4901,
+            code: "open_failed".into(),
+            code_number: 4003,
             message: format!("cannot open the log directory: {error}"),
             retryable: true,
         })
