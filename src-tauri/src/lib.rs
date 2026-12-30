@@ -388,8 +388,11 @@ fn probe_picker(app: &tauri::App) {
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         let mobile = handle.state::<tauri_plugin_fluxy_mobile::FluxyMobile<tauri::Wry>>();
-        match mobile.pick_sources().await {
+        match mobile.pick_sources(crate::transfer::MAX_BATCH_FILES).await {
             Ok(opened) if opened.cancelled => tracing::info!("picker probe: cancelled"),
+            Ok(opened) if opened.limit_exceeded => {
+                tracing::info!("picker probe: selection limit exceeded")
+            }
             Ok(opened) => {
                 let count = opened.files.len();
                 // The probe never registers these; close the descriptors it

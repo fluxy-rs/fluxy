@@ -300,12 +300,26 @@ pub async fn pick_source_files(
         use tauri::Manager;
 
         let handle = app.state::<tauri_plugin_fluxy_mobile::FluxyMobile<tauri::Wry>>();
-        let opened = handle.pick_sources().await.map_err(|message| IpcError {
-            code: "file_access".into(),
-            code_number: 3003,
-            message,
-            retryable: true,
-        })?;
+        let opened = handle
+            .pick_sources(crate::transfer::MAX_BATCH_FILES)
+            .await
+            .map_err(|message| IpcError {
+                code: "file_access".into(),
+                code_number: 3003,
+                message,
+                retryable: true,
+            })?;
+        if opened.limit_exceeded {
+            return Err(IpcError {
+                code: "transfer".into(),
+                code_number: 3001,
+                message: format!(
+                    "at most {} files can be sent at once",
+                    crate::transfer::MAX_BATCH_FILES
+                ),
+                retryable: false,
+            });
+        }
         if opened.cancelled {
             return Ok(Vec::new());
         }

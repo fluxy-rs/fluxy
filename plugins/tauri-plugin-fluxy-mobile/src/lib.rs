@@ -67,6 +67,9 @@ pub struct OpenedSource {
 pub struct OpenedSourceBatch {
     #[serde(default)]
     pub cancelled: bool,
+    /// The platform refused the selection before opening any descriptor.
+    #[serde(default, rename = "limitExceeded")]
+    pub limit_exceeded: bool,
     #[serde(default)]
     pub files: Vec<OpenedSource>,
 }
@@ -112,7 +115,8 @@ async fn fs_pick_source<R: Runtime>(app: AppHandle<R>) -> Result<OpenedSourceBat
     #[cfg(mobile)]
     {
         let handle = app.state::<FluxyMobile<R>>();
-        return handle.pick_sources().await;
+        // Raw bridge call: the app command passes the batch cap explicitly.
+        return handle.pick_sources(0).await;
     }
     #[cfg(not(mobile))]
     {

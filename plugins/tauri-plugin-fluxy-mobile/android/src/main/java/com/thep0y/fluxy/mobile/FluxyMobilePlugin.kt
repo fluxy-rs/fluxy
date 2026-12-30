@@ -57,6 +57,11 @@ class SecretSetArgs {
     lateinit var value: String
 }
 
+@InvokeArg
+class PickSourceLimitArgs {
+    var limit: Int = 0
+}
+
 private const val CHAT_CHANNEL_ID = "fluxy-chat"
 private const val CHAT_NOTIFICATION_ID = 4201
 private const val CHAT_REQUEST_CODE = 4202
@@ -74,6 +79,7 @@ class FluxyMobilePlugin(private val host: Activity) : Plugin(host) {
 
     /** Pending picker call, resolved from the registry callback. */
     private var pendingPick: Invoke? = null
+    private var pendingPickLimit: Int = 0
 
     /** Pending receive-folder pick, resolved from the registry callback. */
     private var pendingTree: Invoke? = null
@@ -84,12 +90,21 @@ class FluxyMobilePlugin(private val host: Activity) : Plugin(host) {
             androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
         ) { uris: List<android.net.Uri> ->
             val invoke = pendingPick
+            val limit = pendingPickLimit
             pendingPick = null
+            pendingPickLimit = 0
             android.util.Log.i("FluxyPlugin", "picker returned uris=" + uris.size + " pending=" + (invoke != null))
             if (invoke == null) return@register
             if (uris.isEmpty()) {
                 val result = JSObject()
                 result.put("cancelled", true)
+                invoke.resolve(result)
+                return@register
+            }
+            if (limit > 0 && uris.size > limit) {
+                val result = JSObject()
+                result.put("cancelled", false)
+                result.put("limitExceeded", true)
                 invoke.resolve(result)
                 return@register
             }
@@ -434,6 +449,7 @@ class FluxyMobilePlugin(private val host: Activity) : Plugin(host) {
     /** Open the system document picker and hand back an open descriptor. */
     @Command
     fun fsPickSource(invoke: Invoke) {
+        val args = invoke.parseArgs(PickSourceLimitArgs::class.java)
         val launcher = pickLauncher
         if (launcher == null) {
             invoke.reject("the document picker is not available in this activity")
@@ -445,10 +461,12 @@ class FluxyMobilePlugin(private val host: Activity) : Plugin(host) {
         }
         android.util.Log.i("FluxyPlugin", "launching the document picker")
         pendingPick = invoke
+        pendingPickLimit = args.limit
         try {
             launcher.launch(arrayOf("*/*"))
         } catch (error: Exception) {
             pendingPick = null
+            pendingPickLimit = 0
             invoke.reject(error.message ?: "the document picker could not be opened")
         }
     }

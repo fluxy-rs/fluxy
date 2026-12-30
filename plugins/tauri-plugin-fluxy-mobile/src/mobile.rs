@@ -90,9 +90,13 @@ impl<R: Runtime> FluxyMobile<R> {
             .map_err(|error| error.to_string())
     }
 
-    pub async fn pick_sources(&self) -> Result<OpenedSourceBatch, String> {
+    pub async fn pick_sources(&self, limit: usize) -> Result<OpenedSourceBatch, String> {
+        #[derive(Serialize)]
+        struct Limit {
+            limit: usize,
+        }
         self.0
-            .run_mobile_plugin("fsPickSource", Empty {})
+            .run_mobile_plugin("fsPickSource", Limit { limit })
             .map_err(|error| error.to_string())
     }
 
