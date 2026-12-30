@@ -147,6 +147,14 @@ export const commands = {
 	 */
 	appLogTail: (limit: number) => typedError<string[], IpcError>(__TAURI_INVOKE("app_log_tail", { limit })),
 	/**
+	 *  Open the runtime log directory in the platform's file manager.
+	 * 
+	 *  Desktop keeps the rotating files on disk for a maintainer to inspect; a
+	 *  phone cannot open the app's private log directory, so Android reads the
+	 *  tail through `app_log_tail` instead.
+	 */
+	openLogDir: () => typedError<null, IpcError>(__TAURI_INVOKE("open_log_dir")),
+	/**
 	 *  Register a document handed to us by URI (share sheet or a deep link).
 	 * 
 	 *  `fs_open_source` only opens the descriptor; the file has to be registered with

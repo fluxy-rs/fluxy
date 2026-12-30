@@ -132,6 +132,13 @@ impl AppState {
             .map(|engine| engine.paths().data_dir.clone())
     }
 
+    /// Directory holding the rotating runtime log files.
+    pub fn engine_log_dir(&self) -> Option<PathBuf> {
+        self.lock_engine()
+            .ok()
+            .map(|engine| engine.paths().log_dir.clone())
+    }
+
     pub(super) fn settings_view(&self, config: &AppConfig) -> SettingsSnapshot {
         let mut settings = SettingsSnapshot::from(config);
         settings.autostart_location = self.startup.location();

@@ -56,6 +56,11 @@ export async function appLogTail(limit = 200): Promise<string[]> {
   return unwrap(await commands.appLogTail(limit));
 }
 
+/** Open the runtime log directory in the platform file manager (desktop only). */
+export async function openLogDir(): Promise<void> {
+  unwrap(await commands.openLogDir());
+}
+
 /** Whether Android lets the app use the local network (mobile only). */
 export async function localNetworkGranted(): Promise<boolean> {
   const state = await invoke<{ granted: boolean }>("plugin:fluxy-mobile|local_network_granted");

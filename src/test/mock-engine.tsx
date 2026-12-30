@@ -101,6 +101,7 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
     exportFile: vi.fn(async () => "content://mock/export"),
     storageAvailable: vi.fn(async () => 1024 * 1024 * 1024),
     appLogTail: vi.fn(async () => []),
+    openLogDir: vi.fn(async () => {}),
     localNetworkGranted: vi.fn(async () => true),
     sharedFiles: vi.fn(async () => ({ uris: [], device: null })),
     openSourceFile: vi.fn(async () => null),

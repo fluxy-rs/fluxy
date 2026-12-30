@@ -95,6 +95,8 @@ export type EngineContextValue = {
 
   /** Recent application log lines, oldest first. */
   appLogTail: (limit?: number) => Promise<string[]>;
+  /** Open the runtime log directory in the platform file manager (desktop only). */
+  openLogDir: () => Promise<void>;
 
   /** Shared URIs plus any device a deep link named (mobile only). */
   sharedFiles: () => Promise<{ uris: string[]; device: string | null }>;

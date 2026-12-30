@@ -362,6 +362,80 @@ pub async fn app_log_tail(limit: usize) -> Result<Vec<String>, IpcError> {
     .await
 }
 
+/// Open the runtime log directory in the platform's file manager.
+///
+/// Desktop keeps the rotating files on disk for a maintainer to inspect; a
+/// phone cannot open the app's private log directory, so Android reads the
+/// tail through `app_log_tail` instead.
+#[tauri::command]
+#[specta::specta]
+pub async fn open_log_dir(state: State<'_, AppState>) -> Result<(), IpcError> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = &state;
+        Err(IpcError {
+            code: "unsupported".into(),
+            code_number: 3001,
+            message: "opening the log directory is a desktop action".into(),
+            retryable: false,
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let dir = state.engine_log_dir().ok_or_else(|| IpcError {
+            code: "open_failed".into(),
+            code_number: 4003,
+            message: "the log directory is unavailable".into(),
+            retryable: true,
+        })?;
+        off_thread(move || {
+            std::fs::create_dir_all(&dir).map_err(|error| IpcError {
+                code: "open_failed".into(),
+                code_number: 4003,
+                message: format!("cannot create the log directory: {error}"),
+                retryable: true,
+            })?;
+            open_directory(&dir).map_err(|error| IpcError {
+                code: "open_failed".into(),
+                code_number: 4003,
+                message: format!("cannot open the log directory: {error}"),
+                retryable: true,
+            })
+        })
+        .await
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn open_directory(path: &std::path::Path) -> std::io::Result<()> {
+    let mut child = std::process::Command::new("explorer").arg(path).spawn()?;
+    // Explorer can outlive the shell; reap it without applying Unix exit-status
+    // rules to it or blocking the UI thread.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+fn open_directory(path: &std::path::Path) -> std::io::Result<()> {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    // open/xdg-open are short-lived helpers; waiting lets a failure after spawn
+    // (for example xdg-open exit 3/4) reach the UI, and status() reaps the child.
+    let status = std::process::Command::new(program).arg(path).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "{program} exited with {status}"
+        )))
+    }
+}
+
 /// Run one filesystem-bound call off the UI thread.
 ///
 /// A synchronous Tauri command runs on the main thread, so a folder scan of a
@@ -958,6 +1032,7 @@ pub fn specta_builder() -> Builder<Wry> {
             pick_receive_dir,
             pick_source_file,
             app_log_tail,
+            open_log_dir,
             open_shared_source,
             system_insets,
             set_chrome_color,
