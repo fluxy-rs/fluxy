@@ -369,7 +369,7 @@ pub async fn app_log_tail(limit: usize) -> Result<Vec<String>, IpcError> {
 /// tail through `app_log_tail` instead.
 #[tauri::command]
 #[specta::specta]
-pub fn open_log_dir(state: State<'_, AppState>) -> Result<(), IpcError> {
+pub async fn open_log_dir(state: State<'_, AppState>) -> Result<(), IpcError> {
     #[cfg(target_os = "android")]
     {
         let _ = &state;
@@ -388,48 +388,52 @@ pub fn open_log_dir(state: State<'_, AppState>) -> Result<(), IpcError> {
             message: "the log directory is unavailable".into(),
             retryable: true,
         })?;
-        std::fs::create_dir_all(&dir).map_err(|error| IpcError {
-            code: "open_failed".into(),
-            code_number: 4003,
-            message: format!("cannot create the log directory: {error}"),
-            retryable: true,
-        })?;
-        open_directory(&dir).map_err(|error| IpcError {
-            code: "open_failed".into(),
-            code_number: 4003,
-            message: format!("cannot open the log directory: {error}"),
-            retryable: true,
+        off_thread(move || {
+            std::fs::create_dir_all(&dir).map_err(|error| IpcError {
+                code: "open_failed".into(),
+                code_number: 4003,
+                message: format!("cannot create the log directory: {error}"),
+                retryable: true,
+            })?;
+            open_directory(&dir).map_err(|error| IpcError {
+                code: "open_failed".into(),
+                code_number: 4003,
+                message: format!("cannot open the log directory: {error}"),
+                retryable: true,
+            })
         })
+        .await
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "windows")]
 fn open_directory(path: &std::path::Path) -> std::io::Result<()> {
-    #[cfg(target_os = "windows")]
-    let mut command = {
-        let mut command = std::process::Command::new("explorer");
-        command.arg(path);
-        command
-    };
-    #[cfg(target_os = "macos")]
-    let mut command = {
-        let mut command = std::process::Command::new("open");
-        command.arg(path);
-        command
-    };
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let mut command = {
-        let mut command = std::process::Command::new("xdg-open");
-        command.arg(path);
-        command
-    };
-    let mut child = command.spawn()?;
-    // Let the file manager exit without leaving a zombie in a long-lived tray
-    // process (open/xdg-open on Unix are short-lived helpers).
+    let mut child = std::process::Command::new("explorer").arg(path).spawn()?;
+    // Explorer can outlive the shell; reap it without applying Unix exit-status
+    // rules to it or blocking the UI thread.
     std::thread::spawn(move || {
         let _ = child.wait();
     });
     Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+fn open_directory(path: &std::path::Path) -> std::io::Result<()> {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    // open/xdg-open are short-lived helpers; waiting lets a failure after spawn
+    // (for example xdg-open exit 3/4) reach the UI, and status() reaps the child.
+    let status = std::process::Command::new(program).arg(path).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "{program} exited with {status}"
+        )))
+    }
 }
 
 /// Run one filesystem-bound call off the UI thread.
