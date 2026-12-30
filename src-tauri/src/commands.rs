@@ -423,7 +423,13 @@ fn open_directory(path: &std::path::Path) -> std::io::Result<()> {
         command.arg(path);
         command
     };
-    command.spawn().map(|_| ())
+    let mut child = command.spawn()?;
+    // Let the file manager exit without leaving a zombie in a long-lived tray
+    // process (open/xdg-open on Unix are short-lived helpers).
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 /// Run one filesystem-bound call off the UI thread.
