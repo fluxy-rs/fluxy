@@ -152,6 +152,96 @@ fn registered_file_handles_are_bounded_but_referenced_ones_survive() {
     assert!(files.contains_key(&keep_id));
 }
 
+#[derive(Default)]
+struct CountingManager {
+    unregistered: Mutex<Vec<FileHandleId>>,
+}
+
+impl FileAccessManager for CountingManager {
+    fn register_source(&self, _: FileReference) -> Result<FileHandleId, fluxy_core::FileError> {
+        unimplemented!()
+    }
+
+    fn open_source(&self, _: FileHandleId) -> Result<Box<dyn FileSource>, fluxy_core::FileError> {
+        unimplemented!()
+    }
+
+    fn create_sink_with_id(
+        &self,
+        _: Uuid,
+        _: &str,
+        _: u64,
+    ) -> Result<Box<dyn fluxy_core::FileSink>, fluxy_core::FileError> {
+        unimplemented!()
+    }
+
+    fn resume_sink(
+        &self,
+        _: Uuid,
+        _: &str,
+        _: u64,
+        _: &[(u64, u64)],
+    ) -> Result<Box<dyn fluxy_core::FileSink>, fluxy_core::FileError> {
+        unimplemented!()
+    }
+
+    fn export(&self, _: &std::path::Path) -> Result<(), fluxy_core::FileError> {
+        unimplemented!()
+    }
+
+    fn unregister_source(&self, id: FileHandleId) {
+        self.unregistered.lock().unwrap().push(id);
+    }
+}
+
+#[test]
+fn pruned_registered_files_release_their_manager_handles() {
+    let (runtime, _dir) = runtime();
+    let manager = Arc::new(CountingManager::default());
+    runtime.set_manager(manager.clone());
+    let mut handles = Vec::new();
+    for index in 0..=MAX_REGISTERED_FILES {
+        let handle = FileHandleId::default();
+        handles.push(handle);
+        lock(&runtime.files).insert(
+            Uuid::now_v7(),
+            RegisteredFile {
+                source_key: format!("picked-{index}"),
+                handle,
+                name: "picked.bin".into(),
+                size: 1,
+            },
+        );
+    }
+    runtime.prune_registered_files();
+    let dropped = manager.unregistered.lock().unwrap();
+    assert_eq!(dropped.len(), 1);
+    assert!(handles.contains(&dropped[0]));
+}
+
+#[test]
+fn discarding_registered_descriptor_releases_the_manager_handle() {
+    let (runtime, dir) = runtime();
+    let manager = Arc::new(fluxy_core::files::AndroidFileAccessManager::new(
+        dir.path().join("received"),
+    ));
+    runtime.set_manager(manager.clone());
+    let path = dir.path().join("picked.bin");
+    std::fs::write(&path, b"hello").unwrap();
+    let file = std::fs::File::open(&path).unwrap();
+    let view = runtime
+        .register_descriptor_source("content://picked".into(), file, "picked.bin".into(), None)
+        .unwrap();
+    let id = Uuid::parse_str(&view.file_id).unwrap();
+    let handle = lock(&runtime.files).get(&id).unwrap().handle;
+    assert!(manager.open_source(handle).is_ok());
+
+    runtime.discard_registered_file(&view.file_id);
+
+    assert!(!lock(&runtime.files).contains_key(&id));
+    assert!(manager.open_source(handle).is_err());
+}
+
 #[test]
 fn folder_selections_are_bounded_but_an_active_batch_survives() {
     let (runtime, dir) = runtime();

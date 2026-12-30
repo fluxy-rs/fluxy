@@ -309,6 +309,18 @@ pub async fn pick_source_files(
         if opened.cancelled {
             return Ok(Vec::new());
         }
+        if opened.files.len() > crate::transfer::MAX_BATCH_FILES {
+            close_descriptors(opened.files.into_iter());
+            return Err(IpcError {
+                code: "transfer".into(),
+                code_number: 3001,
+                message: format!(
+                    "at most {} files can be sent at once",
+                    crate::transfer::MAX_BATCH_FILES
+                ),
+                retryable: false,
+            });
+        }
         let mut views: Vec<RegisteredFileView> = Vec::with_capacity(opened.files.len());
         let mut sources = opened.files.into_iter();
         while let Some(source) = sources.next() {

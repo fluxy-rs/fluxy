@@ -217,24 +217,35 @@ impl TransferRuntime {
                     .map(|plan| plan.source_key.clone())
             })
             .collect();
-        let mut files = lock(&self.files);
-        // A picker can register a whole batch before any record references it.
-        // Protect the newest batch-sized window so registering the next file
-        // cannot evict a handle this same call has already promised to return.
-        let mut newest: Vec<Uuid> = files.keys().copied().collect();
-        newest.sort_unstable();
-        let protected: std::collections::HashSet<Uuid> =
-            newest.iter().rev().take(MAX_BATCH_FILES).copied().collect();
-        while files.len() > MAX_REGISTERED_FILES {
-            let oldest = files
-                .iter()
-                .filter(|(id, file)| {
-                    !referenced.contains(&file.source_key) && !protected.contains(id)
-                })
-                .map(|(id, _)| *id)
-                .min();
-            let Some(oldest) = oldest else { break };
-            files.remove(&oldest);
+        let mut evicted = Vec::new();
+        {
+            let mut files = lock(&self.files);
+            // A picker can register a whole batch before any record references it.
+            // Protect the newest batch-sized window so registering the next file
+            // cannot evict a handle this same call has already promised to return.
+            let mut newest: Vec<Uuid> = files.keys().copied().collect();
+            newest.sort_unstable();
+            let protected: std::collections::HashSet<Uuid> =
+                newest.iter().rev().take(MAX_BATCH_FILES).copied().collect();
+            while files.len() > MAX_REGISTERED_FILES {
+                let oldest = files
+                    .iter()
+                    .filter(|(id, file)| {
+                        !referenced.contains(&file.source_key) && !protected.contains(id)
+                    })
+                    .map(|(id, _)| *id)
+                    .min();
+                let Some(oldest) = oldest else { break };
+                if let Some(registered) = files.remove(&oldest) {
+                    evicted.push(registered.handle);
+                }
+            }
+        }
+        if !evicted.is_empty() {
+            let manager = self.manager();
+            for handle in evicted {
+                manager.unregister_source(handle);
+            }
         }
     }
 }
