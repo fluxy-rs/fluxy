@@ -3,41 +3,43 @@ name = "fluxy-net"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-authors.workspace = true
 
 [dependencies]
-fluxy-sysinfo.workspace = true
+blake3.workspace = true
+bytes.workspace = true
+default-net.workspace = true
 fluxy-core.workspace = true
 fluxy-proto.workspace = true
-thiserror.workspace = true
+fluxy-sysinfo.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+if-addrs.workspace = true
+mdns-sd.workspace = true
+quinn.workspace = true
+rand_core.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
+rustls-pki-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-uuid.workspace = true
-tracing.workspace = true
-tokio.workspace = true
-bytes.workspace = true
-quinn.workspace = true
-rustls.workspace = true
-rcgen.workspace = true
-rustls-pki-types.workspace = true
-blake3.workspace = true
-getrandom.workspace = true
-rand_core.workspace = true
-mdns-sd.workspace = true
-if-addrs.workspace = true
-default-net.workspace = true
 socket2.workspace = true
-hex.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-libc.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
-    "Win32_Networking_WinSock",
-    "Win32_NetworkManagement_IpHelper",
-    "Win32_NetworkManagement_Ndis",
-] }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target."cfg(unix)".dependencies]
+libc.workspace = true
+
+[target."cfg(windows)".dependencies]
+windows-sys = {
+  version = "0.61",
+  features = [
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+  ]
+}

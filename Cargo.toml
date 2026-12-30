@@ -1,85 +1,84 @@
 [workspace]
 resolver = "2"
 members = [
-  "crates/fluxy-proto",
-  "crates/fluxy-sysinfo",
-  "crates/fluxy-core",
-  "crates/fluxy-net",
   "crates/fluxy-app",
   "crates/fluxy-cli",
-  "src-tauri",
+  "crates/fluxy-core",
+  "crates/fluxy-net",
+  "crates/fluxy-proto",
+  "crates/fluxy-sysinfo",
   "plugins/tauri-plugin-fluxy-mobile",
+  "src-tauri",
   "tools/udp-chaos",
 ]
 
 [workspace.package]
 version = "0.2.0-alpha.15"
 edition = "2024"
+rust-version = "1.100"
 license = "AGPL-3.0-only"
-authors = ["Fluxy contributors"]
-rust-version = "1.85"
 
 [workspace.dependencies]
-# Free-space query for the pre-accept check: statvfs on unix (including
-# Android), GetDiskFreeSpaceEx on Windows.
-fs2 = "0.4"
 # The version is repeated here because cargo-deny treats a path-only
 # dependency as a wildcard, and an internal crate without a version cannot be
 # published. Keep it in step with [workspace.package] version.
-fluxy-proto = { path = "crates/fluxy-proto", version = "0.2.0-alpha.15" }
+fluxy-app = { path = "crates/fluxy-app", version = "0.2.0-alpha.15" }
 fluxy-core = { path = "crates/fluxy-core", version = "0.2.0-alpha.15" }
 fluxy-net = { path = "crates/fluxy-net", version = "0.2.0-alpha.15" }
-fluxy-app = { path = "crates/fluxy-app", version = "0.2.0-alpha.15" }
+fluxy-proto = { path = "crates/fluxy-proto", version = "0.2.0-alpha.15" }
+fluxy-sysinfo = { path = "crates/fluxy-sysinfo", version = "0.2.0-alpha.15" }
+# Free-space query for the pre-accept check: statvfs on unix (including
+# Android), GetDiskFreeSpaceEx on Windows.
+fs2 = "0.4"
 # The two plugins and the hardware crate are path dependencies as well, and
 # cargo-deny treats a path-only dependency as a wildcard. They carry the
 # workspace version for the same reason the entries above do.
-fluxy-sysinfo = { path = "crates/fluxy-sysinfo", version = "0.2.0-alpha.15" }
-tauri-plugin-fluxy-mobile = { path = "plugins/tauri-plugin-fluxy-mobile", version = "0.2.0-alpha.15" }
 # The vendored scanner tracks its upstream crate and npm package (both 2.5.3);
 # Tauri refuses to build when the two disagree, so it does not follow the app
 # version the way our own plugins do.
 tauri-plugin-barcode-scanner = { path = "plugins/tauri-plugin-barcode-scanner", version = "2.5.3" }
+tauri-plugin-fluxy-mobile = { path = "plugins/tauri-plugin-fluxy-mobile", version = "0.2.0-alpha.15" }
 
 prost = "0.14"
 prost-build = "0.14"
 protoc-bin-vendored = "3"
 
-thiserror = "2"
+blake3 = { version = "1", features = ["rayon"] }
+ed25519-dalek = { version = "3", features = ["rand_core", "zeroize"] }
+getrandom = { version = "0.4", features = ["sys_rng"] }
+hex = "0.4"
+rand_core = { version = "0.10", features = [] }
+rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-uuid = { version = "1", features = ["v7", "serde"] }
-ed25519-dalek = { version = "3", features = ["rand_core", "zeroize"] }
-rand_core = { version = "0.10", features = [] }
-getrandom = { version = "0.4", features = ["sys_rng"] }
-blake3 = { version = "1", features = ["rayon"] }
-rayon = "1"
-hex = "0.4"
+thiserror = "2"
+uuid = { version = "1", features = ["serde", "v7"] }
 
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tracing-appender = "0.2"
-dirs = "7"
-tempfile = "3"
-clap = { version = "4", features = ["derive"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal"] }
-bytes = "1"
-quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring", "log"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
-rcgen = "0.14"
-rustls-pki-types = "1"
-mdns-sd = "0.21"
-if-addrs = "0.15"
-default-net = "0.22"
-socket2 = "0.6"
-libc = "0.2"
 arboard = { version = "3.7", default-features = false }
+bytes = "1"
+clap = { version = "4", features = ["derive"] }
+default-net = "0.22"
+dirs = "7"
+if-addrs = "0.15"
+libc = "0.2"
+mdns-sd = "0.21"
+quinn = { version = "0.11", default-features = false, features = ["log", "runtime-tokio", "rustls-ring"] }
+rcgen = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls-pki-types = "1"
+socket2 = "0.6"
 specta = "=2.0.0-rc.25"
 specta-typescript = "=0.0.12"
 tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [profile.release]
-codegen-units = 1
-lto = true
 opt-level = 3
-panic = "abort"
 strip = true
+lto = true
+panic = "abort"
+codegen-units = 1

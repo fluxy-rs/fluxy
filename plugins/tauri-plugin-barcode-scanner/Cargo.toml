@@ -10,29 +10,28 @@
 # See Cargo.toml.orig for the original contents.
 
 [package]
-edition = "2024"
-rust-version = "1.90"
 name = "tauri-plugin-barcode-scanner"
 version = "2.5.3"
-authors = ["Tauri Programme within The Commons Conservancy"]
+edition = "2024"
+rust-version = "1.90"
+description = "Scan QR codes, EAN-13 and other kinds of barcodes on Android and iOS"
+readme = "README.md"
+repository = "https://github.com/tauri-apps/plugins-workspace"
+license = "Apache-2.0 OR MIT"
 build = "build.rs"
 links = "tauri-plugin-barcode-scanner"
 exclude = [
-    "/banner.png",
-    "/guest-js",
-    "/package.json",
-    "/rollup.config.js",
-    "/tsconfig.json",
+  "/banner.png",
+  "/guest-js",
+  "/package.json",
+  "/rollup.config.js",
+  "/tsconfig.json",
 ]
 autolib = false
 autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Scan QR codes, EAN-13 and other kinds of barcodes on Android and iOS"
-readme = "README.md"
-license = "Apache-2.0 OR MIT"
-repository = "https://github.com/tauri-apps/plugins-workspace"
 
 [package.metadata.docs.rs]
 targets = ["x86_64-linux-android"]
@@ -61,6 +60,10 @@ notes = ""
 name = "tauri_plugin_barcode_scanner"
 path = "src/lib.rs"
 
+[build-dependencies.tauri-plugin]
+version = "2.7.1"
+features = ["build"]
+
 # The crate is `#![cfg(mobile)]`, so on every other target it is empty and these
 # would be compiled for nothing. `cfg(mobile)` is a custom cfg Cargo does not
 # evaluate, hence the platform list.
@@ -71,11 +74,7 @@ serde_json = "1"
 tauri = { version = "2.12", default-features = false }
 thiserror = "2"
 
-[build-dependencies.tauri-plugin]
-version = "2.7.1"
-features = ["build"]
-
 [target.'cfg(target_os = "ios")'.dependencies.tauri]
 version = "2.12"
-features = ["wry"]
 default-features = false
+features = ["wry"]

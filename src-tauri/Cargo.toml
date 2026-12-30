@@ -2,74 +2,64 @@
 name = "fluxy"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
-authors.workspace = true
 description = "Fluxy desktop application"
+license.workspace = true
 
 [lib]
+crate-type = ["cdylib", "rlib", "staticlib"]
 name = "fluxy_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
-[build-dependencies]
-tauri-build = { version = "2", features = [] }
-[target.'cfg(windows)'.build-dependencies]
-embed-resource = "3"
+[dependencies]
+# Tauri publishes the minisign key/signature base64-wrapped; the verifier
+# itself wants the decoded text.
+base64 = "0.22"
+blake3.workspace = true
+fluxy-app.workspace = true
+fluxy-core.workspace = true
+fluxy-net.workspace = true
+fluxy-proto.workspace = true
+fs2.workspace = true
+if-addrs.workspace = true
+# APK signatures are minisign, the same format the desktop updater verifies.
+minisign-verify = "0.2"
+quinn.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+# Automatic updates: the plugin owns download, signature verification and the
+# platform install; `src/update` only decides where it looks.
+tauri-plugin-updater = "2"
+tauri-specta.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+# Opening links from a message: the WebView must never navigate away from the app.
+webbrowser = "1"
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
-    "Win32_System_DataExchange",
-    "Win32_UI_WindowsAndMessaging",
-    "Win32_UI_Shell",
-] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3", default-features = false, features = [
-    "std",
-    "NSPasteboard",
-] }
+# The platform clipboard is a desktop capability; Android provides its own
+# through the mobile plugin (docs/MOBILE_PLAN.md, ClipboardPort).
+tauri-plugin-fluxy-mobile.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 uuid.workspace = true
 
-[dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
-specta.workspace = true
-specta-typescript.workspace = true
-tauri-specta.workspace = true
-tokio.workspace = true
-fluxy-app.workspace = true
-fluxy-core.workspace = true
-fluxy-proto.workspace = true
-fluxy-net.workspace = true
-if-addrs.workspace = true
-blake3.workspace = true
-quinn.workspace = true
-uuid.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-tracing.workspace = true
-fs2.workspace = true
-tauri-plugin-notification = "2"
-# Opening links from a message: the WebView must never navigate away from the app.
-webbrowser = "1"
-tauri-plugin-dialog = "2"
-# Automatic updates: the plugin owns download, signature verification and the
-# platform install; `src/update` only decides where it looks.
-tauri-plugin-updater = "2"
-semver = "1"
-# APK signatures are minisign, the same format the desktop updater verifies.
-minisign-verify = "0.2"
-# Tauri publishes the minisign key/signature base64-wrapped; the verifier
-# itself wants the decoded text.
-base64 = "0.22"
-thiserror.workspace = true
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
 
-
-# The platform clipboard is a desktop capability; Android provides its own
-# through the mobile plugin (docs/MOBILE_PLAN.md, ClipboardPort).
-tauri-plugin-fluxy-mobile.workspace = true
+[target.'cfg(not(target_os = "android"))'.dependencies]
+arboard.workspace = true
+# A second launch must surface the running window instead of fighting it for
+# the UDP port and failing to bind. Desktop only - the crate has no Android
+# build, and Android already keeps one task per app.
+tauri-plugin-single-instance = "2"
 
 # The scanner crate is #![cfg(mobile)]: it has no symbols on a desktop build,
 # and declaring it there only built its dependency tree for nothing.
@@ -78,9 +68,25 @@ tauri-plugin-fluxy-mobile.workspace = true
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-barcode-scanner.workspace = true
 
-[target.'cfg(not(target_os = "android"))'.dependencies]
-arboard.workspace = true
-# A second launch must surface the running window instead of fighting it for
-# the UDP port and failing to bind. Desktop only - the crate has no Android
-# build, and Android already keeps one task per app.
-tauri-plugin-single-instance = "2"
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = {
+  version = "0.3",
+  default-features = false,
+  features = [
+    "NSPasteboard",
+    "std",
+  ]
+}
+
+[target."cfg(windows)".build-dependencies]
+embed-resource = "3"
+
+[target."cfg(windows)".dependencies]
+windows-sys = {
+  version = "0.61",
+  features = [
+    "Win32_System_DataExchange",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+  ]
+}

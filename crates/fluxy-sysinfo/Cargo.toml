@@ -3,12 +3,11 @@ name = "fluxy-sysinfo"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
-authors.workspace = true
 description = "Hardware and OS identification for pairing UIs"
+license.workspace = true
 publish = false
 
 [dependencies]
 
-[target.'cfg(windows)'.dependencies]
+[target."cfg(windows)".dependencies]
 winreg = "0.52"
