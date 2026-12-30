@@ -105,8 +105,8 @@ async fn secret_set<R: Runtime>(app: AppHandle<R>, value: String) -> Result<(), 
     }
 }
 
-/// Open the system picker and hand back an open descriptor. The caller owns the
-/// descriptor and must close it.
+/// Open the system picker and hand back every chosen descriptor as a batch.
+/// The caller owns each non-zero descriptor and must close it.
 #[tauri::command]
 async fn fs_pick_source<R: Runtime>(app: AppHandle<R>) -> Result<OpenedSourceBatch, String> {
     #[cfg(mobile)]

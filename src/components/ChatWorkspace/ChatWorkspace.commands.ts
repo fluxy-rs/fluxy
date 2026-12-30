@@ -110,38 +110,3 @@ export function controlTransfer(engine: Engine, transfer: TransferSummary, actio
 export async function retryMessage(engine: Engine, deviceId: string, messageId: string) {
   await engine.retryChat(deviceId, messageId);
 }
-
-/// Attach files to a conversation.
-///
-/// A phone has no file dialog the desktop UI can drive, so it uses the platform
-/// multi-select picker and gets descriptors back; the desktop opens its own.
-/// The platform decides this, not the IPC bridge: both builds expose
-/// __TAURI_INTERNALS__, so engine.desktop is true on Android too.
-export async function attachFiles(engine: Engine, t: Translator, deviceId: string) {
-  const onAndroid = engine.snapshot()?.status.platform === "android";
-  if (onAndroid) {
-    const files = await engine.pickSourceFiles();
-    if (files.length === 0) return;
-    await engine.startTransfers(
-      deviceId,
-      files.map((file) => file.file_id),
-    );
-    toast.success(
-      files.length === 1
-        ? t("chat.attachSent", { name: files[0].name })
-        : t("chat.attachSentMany", { count: files.length }),
-    );
-    return;
-  }
-  const files = await engine.pickFiles(t("chat.attachTitle"));
-  if (files.length === 0) return;
-  await engine.startTransfers(
-    deviceId,
-    files.map((file) => file.file_id),
-  );
-  toast.success(
-    files.length === 1
-      ? t("chat.attachSent", { name: files[0].name })
-      : t("chat.attachSentMany", { count: files.length }),
-  );
-}

@@ -474,6 +474,9 @@ pub struct TransferRuntime {
     hub: Arc<EventHub>,
     chat: Mutex<Option<Arc<ChatRuntime>>>,
     files: Mutex<HashMap<Uuid, RegisteredFile>>,
+    /// Handles already resolved by a batch that has not installed its
+    /// `SourcePlan`s yet; pruning must not evict them in that window.
+    pending: Mutex<HashMap<FileHandleId, usize>>,
     records: Mutex<HashMap<Uuid, Arc<TransferRecord>>>,
     drag_active: std::sync::atomic::AtomicBool,
     notifier: Mutex<Option<Arc<Notifier>>>,
@@ -567,6 +570,7 @@ impl TransferRuntime {
             hub,
             chat: Mutex::new(None),
             files: Mutex::new(HashMap::new()),
+            pending: Mutex::new(HashMap::new()),
             records: Mutex::new(HashMap::new()),
             drag_active: std::sync::atomic::AtomicBool::new(false),
             notifier: Mutex::new(None),
@@ -858,29 +862,8 @@ impl TransferRuntime {
         // Resolve every file before creating a record: a batch must not leave
         // half of its records queued behind a barrier that will never fill, and
         // the barrier has to know how many members to wait for.
-        let mut files = Vec::with_capacity(file_ids.len());
-        // The same file can be registered twice under different ids. Sending it
-        // twice in one batch would queue two transfers for one file, and the
-        // receiver can only reject the second after the first has landed.
-        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for file_id in file_ids {
-            let key = parse_uuid(file_id, "file")?;
-            tracing::debug!(%file_id, "start_transfers: resolving file");
-            let file = lock(&self.files)
-                .get(&key)
-                .cloned()
-                .ok_or_else(|| IpcError {
-                    code: "file_access".into(),
-                    code_number: 3003,
-                    message: "the file handle is no longer registered".into(),
-                    retryable: false,
-                })?;
-            if !seen.insert(file.source_key.clone()) {
-                tracing::debug!(file = %file.name, "start_transfers: the batch names this file twice; skipping");
-                continue;
-            }
-            files.push(file);
-        }
+        let files = self.resolve_batch_files(file_ids)?;
+        let pinned: Vec<FileHandleId> = files.iter().map(|file| file.handle).collect();
         // One id for the whole call. It is what the receiver shows one
         // confirmation for and counts as one offer slot, and what holds the
         // senders at the barrier so every offer of the gesture goes out
@@ -958,6 +941,7 @@ impl TransferRuntime {
             });
             ids.push(transfer_id);
         }
+        self.unpin_handles(&pinned);
         tracing::debug!(count = ids.len(), "start_transfers: queued, pumping");
         self.pump_queue();
         tracing::debug!("start_transfers: pumped");

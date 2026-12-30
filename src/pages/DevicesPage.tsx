@@ -7,6 +7,7 @@ import { Workspace } from "../components/Workspace";
 import { DeviceList } from "../components/DeviceWorkspace/DeviceList";
 import { DeviceWorkspace } from "../components/DeviceWorkspace/DeviceWorkspace";
 import { AddDeviceDialog } from "../components/AddDeviceDialog";
+import { attachFiles } from "../lib/attach";
 import { createCompact } from "../lib/viewport";
 
 /**
@@ -43,31 +44,7 @@ export function DevicesPage() {
     const peer = peers().find((item) => item.device_id === deviceId);
     if (!peer) return;
     try {
-      if (engine.snapshot()?.status.platform === "android") {
-        const files = await engine.pickSourceFiles();
-        if (files.length === 0) return;
-        await engine.startTransfers(
-          deviceId,
-          files.map((file) => file.file_id),
-        );
-        toast.success(
-          files.length === 1
-            ? t("chat.attachSent", { name: files[0].name })
-            : t("chat.attachSentMany", { count: files.length }),
-        );
-        return;
-      }
-      const files = await engine.pickFiles(t("chat.attachTitle"));
-      if (files.length === 0) return;
-      await engine.startTransfers(
-        deviceId,
-        files.map((file) => file.file_id),
-      );
-      toast.success(
-        files.length === 1
-          ? t("chat.attachSent", { name: files[0].name })
-          : t("chat.attachSentMany", { count: files.length }),
-      );
+      await attachFiles(engine, t, deviceId);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : String(cause));
     }

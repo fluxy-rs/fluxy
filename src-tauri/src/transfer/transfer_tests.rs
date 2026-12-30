@@ -220,6 +220,42 @@ fn pruned_registered_files_release_their_manager_handles() {
 }
 
 #[test]
+fn pruning_keeps_handles_pinned_by_an_in_flight_batch() {
+    let (runtime, _dir) = runtime();
+    let manager = Arc::new(CountingManager::default());
+    runtime.set_manager(manager.clone());
+    let pinned_handle = FileHandleId::default();
+    let pinned_id = Uuid::now_v7();
+    lock(&runtime.files).insert(
+        pinned_id,
+        RegisteredFile {
+            source_key: "pinned".into(),
+            handle: pinned_handle,
+            name: "pinned.bin".into(),
+            size: 1,
+        },
+    );
+    lock(&runtime.pending).insert(pinned_handle, 1);
+    for index in 0..=MAX_REGISTERED_FILES {
+        lock(&runtime.files).insert(
+            Uuid::now_v7(),
+            RegisteredFile {
+                source_key: format!("picked-{index}"),
+                handle: FileHandleId::default(),
+                name: "picked.bin".into(),
+                size: 1,
+            },
+        );
+    }
+    runtime.prune_registered_files();
+
+    assert!(lock(&runtime.files).contains_key(&pinned_id));
+    let dropped = manager.unregistered.lock().unwrap();
+    assert_eq!(dropped.len(), 2);
+    assert!(!dropped.contains(&pinned_handle));
+}
+
+#[test]
 fn discarding_registered_descriptor_releases_the_manager_handle() {
     let (runtime, dir) = runtime();
     let manager = Arc::new(fluxy_core::files::AndroidFileAccessManager::new(
