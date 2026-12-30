@@ -388,13 +388,11 @@ fn probe_picker(app: &tauri::App) {
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         let mobile = handle.state::<tauri_plugin_fluxy_mobile::FluxyMobile<tauri::Wry>>();
-        match mobile.pick_source().await {
+        match mobile.pick_sources().await {
             Ok(opened) if opened.cancelled => tracing::info!("picker probe: cancelled"),
-            Ok(opened) => tracing::info!(
-                name = %opened.name,
-                size = opened.size,
-                "picker probe: opened a document"
-            ),
+            Ok(opened) => {
+                tracing::info!(count = opened.files.len(), "picker probe: opened documents")
+            }
             Err(error) => tracing::warn!(%error, "picker probe: failed"),
         }
     });

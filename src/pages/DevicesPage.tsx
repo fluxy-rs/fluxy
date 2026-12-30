@@ -44,10 +44,17 @@ export function DevicesPage() {
     if (!peer) return;
     try {
       if (engine.snapshot()?.status.platform === "android") {
-        const file = await engine.pickSourceFile();
-        if (!file) return;
-        await engine.startTransfers(deviceId, [file.file_id]);
-        toast.success(t("chat.attachSent", { name: file.name }));
+        const files = await engine.pickSourceFiles();
+        if (files.length === 0) return;
+        await engine.startTransfers(
+          deviceId,
+          files.map((file) => file.file_id),
+        );
+        toast.success(
+          files.length === 1
+            ? t("chat.attachSent", { name: files[0].name })
+            : t("chat.attachSentMany", { count: files.length }),
+        );
         return;
       }
       const files = await engine.pickFiles(t("chat.attachTitle"));

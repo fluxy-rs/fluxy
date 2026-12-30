@@ -4,7 +4,7 @@ import {
   pickFile as pickFileCommand,
   pickFiles as pickFilesCommand,
   pickFolder as pickFolderCommand,
-  pickSourceFile as pickSourceFileCommand,
+  pickSourceFiles as pickSourceFilesCommand,
   registerFile as registerFileCommand,
   sharedFiles as sharedFilesCommand,
   storageAvailable as storageAvailableCommand,
@@ -16,7 +16,7 @@ export interface FileCommands {
   registerFile: (path: string) => Promise<RegisteredFileView>;
   pickFiles: (title: string | null) => Promise<RegisteredFileView[]>;
   pickFolder: (title: string | null) => Promise<RegisteredFolderView | null>;
-  pickSourceFile: () => Promise<RegisteredFileView | null>;
+  pickSourceFiles: () => Promise<RegisteredFileView[]>;
   exportFile: (path: string, name: string, mime: string) => Promise<string>;
   storageAvailable: () => Promise<number>;
   sharedFiles: () => Promise<{ uris: string[]; device: string | null }>;
@@ -30,7 +30,7 @@ export function createFileCommands(): FileCommands {
     registerFile: (path) => registerFileCommand(path),
     pickFiles: (title) => pickFilesCommand(title),
     pickFolder: (title) => pickFolderCommand(title),
-    pickSourceFile: () => pickSourceFileCommand(),
+    pickSourceFiles: () => pickSourceFilesCommand(),
     exportFile: (path, name, mime) => exportFileCommand(path, name, mime),
     storageAvailable: () => storageAvailableCommand(),
     sharedFiles: () => sharedFilesCommand(),

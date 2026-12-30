@@ -97,7 +97,7 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
         expires_at_ms: Date.now() + 120_000,
       }),
     ),
-    pickSourceFile: vi.fn(async () => null),
+    pickSourceFiles: vi.fn(async () => []),
     exportFile: vi.fn(async () => "content://mock/export"),
     storageAvailable: vi.fn(async () => 1024 * 1024 * 1024),
     appLogTail: vi.fn(async () => []),

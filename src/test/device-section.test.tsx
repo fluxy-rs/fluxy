@@ -1,12 +1,12 @@
-import { fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { createRouter, memoryHistory } from "@solidjs/router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AppShell } from "../components/AppShell";
 import { DevicesPage } from "../pages/DevicesPage";
 import { I18nProvider } from "../i18n";
 import { ThemeProvider } from "../theme";
 import { MockEngineProvider, createMockEngine } from "./mock-engine";
-import { makeMessage, makePeer, makeSnapshot, makeTransfer } from "./fixtures";
+import { makeMessage, makePeer, makeRegisteredFile, makeSnapshot, makeTransfer } from "./fixtures";
 import type { EngineContextValue } from "../state/engine";
 
 /**
@@ -117,5 +117,34 @@ describe("device section", () => {
     expect(document.querySelector('[data-slot="conversation-network"]')).toBeNull();
     fireEvent.click(triggers[0]);
     expect(await screen.findByRole("dialog")).toHaveTextContent("网络接口");
+  });
+
+  it("sends every file picked on Android", async () => {
+    const picked = [
+      makeRegisteredFile({ file_id: "file-a", name: "one.txt" }),
+      makeRegisteredFile({ file_id: "file-b", name: "two.txt" }),
+    ];
+    const pickSourceFiles = vi.fn(async () => picked);
+    const pickFiles = vi.fn(async () => []);
+    const startTransfers = vi.fn(async () => [makeTransfer()]);
+    const base = snapshotWithMessages();
+    renderAt(
+      {
+        snapshot: () => ({ ...base, status: { ...base.status, platform: "android" } }),
+        mobile: () => true,
+        pickSourceFiles,
+        pickFiles,
+        startTransfers,
+      },
+      "/devices/peer-1",
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "发送文件" }));
+
+    await waitFor(() =>
+      expect(startTransfers).toHaveBeenCalledWith("peer-1", ["file-a", "file-b"]),
+    );
+    expect(pickSourceFiles).toHaveBeenCalledTimes(1);
+    expect(pickFiles).not.toHaveBeenCalled();
   });
 });
