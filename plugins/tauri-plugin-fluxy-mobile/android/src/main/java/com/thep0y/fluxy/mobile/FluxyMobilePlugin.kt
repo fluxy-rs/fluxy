@@ -446,7 +446,7 @@ class FluxyMobilePlugin(private val host: Activity) : Plugin(host) {
             .onFailure { invoke.reject(it.message ?: "the transfer service could not stop") }
     }
 
-    /** Open the system document picker and hand back an open descriptor. */
+    /** Open the system document picker and hand back the chosen documents' descriptors as a batch (subject to the optional limit). */
     @Command
     fun fsPickSource(invoke: Invoke) {
         val args = invoke.parseArgs(PickSourceLimitArgs::class.java)
