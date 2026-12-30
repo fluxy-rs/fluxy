@@ -362,6 +362,70 @@ pub async fn app_log_tail(limit: usize) -> Result<Vec<String>, IpcError> {
     .await
 }
 
+/// Open the runtime log directory in the platform's file manager.
+///
+/// Desktop keeps the rotating files on disk for a maintainer to inspect; a
+/// phone cannot open the app's private log directory, so Android reads the
+/// tail through `app_log_tail` instead.
+#[tauri::command]
+#[specta::specta]
+pub fn open_log_dir(state: State<'_, AppState>) -> Result<(), IpcError> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = &state;
+        Err(IpcError {
+            code: "unsupported".into(),
+            code_number: 3001,
+            message: "opening the log directory is a desktop action".into(),
+            retryable: false,
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let dir = state.engine_log_dir().ok_or_else(|| IpcError {
+            code: "log".into(),
+            code_number: 4901,
+            message: "the log directory is unavailable".into(),
+            retryable: true,
+        })?;
+        std::fs::create_dir_all(&dir).map_err(|error| IpcError {
+            code: "log".into(),
+            code_number: 4901,
+            message: format!("cannot create the log directory: {error}"),
+            retryable: true,
+        })?;
+        open_directory(&dir).map_err(|error| IpcError {
+            code: "log".into(),
+            code_number: 4901,
+            message: format!("cannot open the log directory: {error}"),
+            retryable: true,
+        })
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn open_directory(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = std::process::Command::new("explorer");
+        command.arg(path);
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.arg(path);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(path);
+        command
+    };
+    command.spawn().map(|_| ())
+}
+
 /// Run one filesystem-bound call off the UI thread.
 ///
 /// A synchronous Tauri command runs on the main thread, so a folder scan of a
@@ -958,6 +1022,7 @@ pub fn specta_builder() -> Builder<Wry> {
             pick_receive_dir,
             pick_source_file,
             app_log_tail,
+            open_log_dir,
             open_shared_source,
             system_insets,
             set_chrome_color,

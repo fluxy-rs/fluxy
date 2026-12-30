@@ -87,6 +87,10 @@ const zh: Messages = {
   "settings.logTitle": "运行日志",
   "settings.logBody":
     "最近的日志行：复制日志时会丢弃调试级日志并替换其中的完整路径；诊断数据里的数据目录等其他字段不会被替换。",
+  "settings.logDirBody": "运行日志按天写入数据目录下的 logs 目录。",
+  "settings.logDirHint": "在文件管理器中打开它，查看或附上完整日志文件。",
+  "settings.openLogDir": "打开日志目录",
+  "settings.openLogDirFailed": "打开日志目录失败：{message}",
   "drop.noDevice": "没有在线的受信设备。先让对端打开 Fluxy，或等它重新上线。",
   "drop.sendTo": "发送到这里",
   "help.showRules": "显示防火墙命令",
@@ -767,6 +771,11 @@ const en: Messages = {
   "settings.logTitle": "Runtime log",
   "settings.logBody":
     "The most recent lines. Copied log text drops debug-level lines and replaces full paths in the log text; other diagnostics fields such as the data directory are not redacted.",
+  "settings.logDirBody":
+    "Runtime logs are written daily to the logs directory inside the data directory.",
+  "settings.logDirHint": "Open it in your file manager to read or attach the full log files.",
+  "settings.openLogDir": "Open log directory",
+  "settings.openLogDirFailed": "Could not open the log directory: {message}",
   "drop.noDevice":
     "No trusted device is online. Open Fluxy on the other machine, or wait for it to come back.",
   "drop.sendTo": "Send here",

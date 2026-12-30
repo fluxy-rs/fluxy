@@ -3,6 +3,7 @@ import type { Setter } from "solid-js";
 import {
   appLogTail as appLogTailCommand,
   localNetworkGranted as localNetworkGrantedCommand,
+  openLogDir as openLogDirCommand,
   pickReceiveDir as pickReceiveDirCommand,
   removeTrust as removeTrustCommand,
   rotateIdentity,
@@ -39,6 +40,7 @@ export interface DeviceCommands {
   setChromeColor: (color: string) => Promise<void>;
   systemInsets: () => Promise<SystemInsets>;
   appLogTail: (limit?: number) => Promise<string[]>;
+  openLogDir: () => Promise<void>;
   localNetworkGranted: () => Promise<boolean>;
   setReceiveDir: (directory: string | null) => Promise<SettingsSnapshot>;
   pickReceiveDir: (title: string | null) => Promise<string | null>;
@@ -80,6 +82,7 @@ export function createDeviceCommands({ setSnapshot, refresh }: DeviceCommandsDep
     setChromeColor: (color) => setChromeColorCommand(color),
     systemInsets: () => systemInsetsCommand(),
     appLogTail: (limit) => appLogTailCommand(limit),
+    openLogDir: () => openLogDirCommand(),
     localNetworkGranted: () => localNetworkGrantedCommand(),
     async setReceiveDir(directory) {
       return adoptSettings(await setReceiveDirCommand(directory));

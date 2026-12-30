@@ -8,6 +8,7 @@ import { ShieldAlert } from "../../lib/icons";
 import { copyText, errorDetails, eventName } from "../../lib/format";
 import { DiagnosticsTable } from "./DiagnosticsTable";
 import { IdentityRotate } from "./IdentityRotate";
+import { LogDirectoryPanel } from "./LogDirectoryPanel";
 
 /**
  * Everything a bug report needs, in one place.
@@ -89,8 +90,14 @@ export function DiagnosticsSettings() {
         </Section>
       </Show>
 
-      <Section id="diag-log" title={t("settings.logTitle")} description={t("settings.logBody")}>
-        <LogPanel />
+      <Section
+        id="diag-log"
+        title={t("settings.logTitle")}
+        description={engine.mobile() ? t("settings.logBody") : t("settings.logDirBody")}
+      >
+        <Show when={engine.mobile()} fallback={<LogDirectoryPanel />}>
+          <LogPanel />
+        </Show>
       </Section>
 
       <IdentityRotate />
