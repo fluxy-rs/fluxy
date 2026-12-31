@@ -54,13 +54,14 @@ pub fn current_abi() -> &'static str {
     }
 }
 
-/// Where the APK is written: inside the app's files directory, under
-/// `Download/Fluxy/`, which is exactly what the plugin's FileProvider exposes.
+/// Where the APK is written: inside the app's cache directory, under
+/// `Download/Fluxy/`, which the plugin's FileProvider exposes. A downloaded
+/// installer is temporary, so cache storage is the right home for it.
 pub fn apk_path(app: &AppHandle, version: &str) -> Result<PathBuf, String> {
     let dir = app
         .path()
-        .app_data_dir()
-        .map_err(|error| format!("app data dir: {error}"))?
+        .app_cache_dir()
+        .map_err(|error| format!("app cache dir: {error}"))?
         .join("Download")
         .join("Fluxy");
     std::fs::create_dir_all(&dir).map_err(|error| format!("create {}: {error}", dir.display()))?;
