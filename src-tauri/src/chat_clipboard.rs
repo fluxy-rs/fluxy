@@ -3,6 +3,54 @@
 use super::*;
 
 impl ChatRuntime {
+    /// Act on a clipboard offer that arrived on a session.
+    ///
+    /// Returns the acknowledgement to send, or `None` when none is needed:
+    /// the offer was ignored, is waiting for the user, or was surfaced by an
+    /// auto-accept. A decline that the user never sees must not keep or show
+    /// the preview, because for short text the preview is the whole body.
+    pub(super) fn handle_clipboard_offer(
+        &self,
+        peer_name: &str,
+        device_id: Uuid,
+        offer: IncomingClipboardOffer,
+    ) -> Result<Option<ClipboardAckDraft>, IpcError> {
+        let local_id = self.identity().ok().map(|identity| identity.device_id());
+        let echo = offer.origin_id.is_some() && offer.origin_id == local_id;
+        let duplicate = self.clipboard.is_recent_applied(&offer.digest);
+        let policy = self.clipboard_policy(device_id);
+        match decide_offer(policy, echo, duplicate) {
+            OfferDecision::Reject { code, message } => {
+                Ok(self
+                    .clipboard
+                    .decline_offer(offer.offer_id, offer.size_bytes, code, message))
+            }
+            decision @ (OfferDecision::Ask | OfferDecision::Auto) => {
+                let events = self.clipboard.receive_offer(
+                    device_id,
+                    offer.offer_id,
+                    offer.size_bytes,
+                    offer.digest,
+                    offer.preview,
+                    offer.ttl_ms,
+                );
+                if events.is_empty() {
+                    return Ok(None);
+                }
+                for event in events {
+                    self.emit_clipboard(event);
+                }
+                if decision == OfferDecision::Ask {
+                    self.notifier.notify_clipboard_offer(peer_name);
+                    return Ok(None);
+                }
+                let (ack, event) = self.clipboard.accept(device_id, offer.offer_id)?;
+                self.emit_clipboard(event);
+                Ok(Some(ack))
+            }
+        }
+    }
+
     /// The clipboard payload budget this peer negotiated in the handshake.
     /// Falls back to the protocol default before the first session exists.
     fn clipboard_limit_for(&self, device_id: Uuid) -> usize {

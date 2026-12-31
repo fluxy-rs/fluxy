@@ -341,6 +341,151 @@ fn clipboard_policy_decisions_are_explicit() {
     ));
 }
 
+fn offer(text: &str, origin_id: Option<Uuid>) -> IncomingClipboardOffer {
+    IncomingClipboardOffer {
+        offer_id: Uuid::now_v7(),
+        size_bytes: text.len() as u64,
+        digest: *blake3::hash(text.as_bytes()).as_bytes(),
+        preview: text.to_string(),
+        ttl_ms: 120_000,
+        origin_id,
+    }
+}
+
+fn trust_with_policy(runtime: &ChatRuntime, device: Uuid, policy: fluxy_core::ClipboardPolicy) {
+    let mut engine = runtime.engine.lock().unwrap();
+    engine.insert_trust(entry(device)).unwrap();
+    engine.set_clipboard_policy(&device, policy).unwrap();
+}
+
+#[test]
+fn policy_rejection_keeps_the_preview_out_of_shares_and_events() {
+    let (_dir, runtime) = runtime();
+    let device = Uuid::now_v7();
+    trust_with_policy(&runtime, device, fluxy_core::ClipboardPolicy::Reject);
+    let mut events = runtime.hub.subscribe();
+
+    let ack = runtime
+        .handle_clipboard_offer("Peer", device, offer("secret", None))
+        .unwrap()
+        .expect("a policy rejection is acknowledged");
+
+    assert!(!ack.accepted);
+    assert_eq!(ack.code, "policy_reject");
+    assert!(runtime.clipboard.snapshot().shares.is_empty());
+    assert!(runtime.clipboard.share(ack.offer_id).is_none());
+    assert!(
+        events.try_recv().is_err(),
+        "a rejected offer must not be surfaced to the UI"
+    );
+}
+
+#[test]
+fn echo_and_duplicate_offers_are_declined_without_keeping_a_preview() {
+    let (_dir, runtime) = runtime();
+    let device = Uuid::now_v7();
+    trust_with_policy(&runtime, device, fluxy_core::ClipboardPolicy::Auto);
+
+    let local_id = runtime.identity().unwrap().device_id();
+    let echo = runtime
+        .handle_clipboard_offer("Peer", device, offer("secret", Some(local_id)))
+        .unwrap()
+        .expect("an echo is acknowledged");
+    assert!(!echo.accepted);
+    assert_eq!(echo.code, "echo_suppressed");
+    assert!(runtime.clipboard.snapshot().shares.is_empty());
+
+    let text = "already here";
+    let digest = *blake3::hash(text.as_bytes()).as_bytes();
+    let first = Uuid::now_v7();
+    runtime.clipboard.receive_offer(
+        device,
+        first,
+        text.len() as u64,
+        digest,
+        text.into(),
+        120_000,
+    );
+    runtime.clipboard.accept(device, first).unwrap();
+    let (_, ack) = runtime
+        .clipboard
+        .apply_text(device, first, text.into(), digest);
+    assert!(ack.applied);
+
+    let duplicate = runtime
+        .handle_clipboard_offer("Peer", device, offer(text, None))
+        .unwrap()
+        .expect("a duplicate is acknowledged");
+    assert!(!duplicate.accepted);
+    assert_eq!(duplicate.code, "duplicate_content");
+    assert_eq!(
+        runtime.clipboard.snapshot().shares.len(),
+        1,
+        "the duplicate must not add a share carrying its preview"
+    );
+}
+
+#[test]
+fn ask_policy_still_surfaces_the_preview_for_the_user_to_decide() {
+    let (_dir, runtime) = runtime();
+    let device = Uuid::now_v7();
+    trust_with_policy(&runtime, device, fluxy_core::ClipboardPolicy::Ask);
+    let mut events = runtime.hub.subscribe();
+
+    assert!(
+        runtime
+            .handle_clipboard_offer("Peer", device, offer("secret", None))
+            .unwrap()
+            .is_none(),
+        "Ask waits for the user and sends no acknowledgement yet"
+    );
+
+    let shares = runtime.clipboard.snapshot().shares;
+    assert_eq!(shares.len(), 1);
+    assert_eq!(shares[0].preview, "secret");
+    assert!(matches!(
+        events.try_recv().map(|envelope| envelope.event),
+        Ok(AppEvent::Clipboard {
+            data: ClipboardEvent::OfferReceived { .. }
+        })
+    ));
+    runtime
+        .clipboard
+        .accept(device, Uuid::parse_str(&shares[0].offer_id).unwrap())
+        .expect("the offer stays pending until the user answers");
+}
+
+#[test]
+fn auto_policy_accepts_and_still_keeps_the_offer_for_the_share_history() {
+    let (_dir, runtime) = runtime();
+    let device = Uuid::now_v7();
+    trust_with_policy(&runtime, device, fluxy_core::ClipboardPolicy::Auto);
+    let mut events = runtime.hub.subscribe();
+
+    let ack = runtime
+        .handle_clipboard_offer("Peer", device, offer("secret", None))
+        .unwrap()
+        .expect("auto-accept acknowledges the offer");
+
+    assert!(ack.accepted);
+    assert!(!ack.applied);
+    let share = runtime.clipboard.share(ack.offer_id).unwrap();
+    assert_eq!(share.state, crate::contract::ClipboardShareState::Accepted);
+    assert_eq!(share.preview, "secret");
+    assert!(matches!(
+        events.try_recv().map(|envelope| envelope.event),
+        Ok(AppEvent::Clipboard {
+            data: ClipboardEvent::OfferReceived { .. }
+        })
+    ));
+    assert!(matches!(
+        events.try_recv().map(|envelope| envelope.event),
+        Ok(AppEvent::Clipboard {
+            data: ClipboardEvent::Accepted { .. }
+        })
+    ));
+}
+
 #[test]
 fn deleting_a_message_removes_it_from_the_transcript_and_preview() {
     let (_dir, runtime) = runtime();
