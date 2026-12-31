@@ -5,6 +5,7 @@
 // whose about box reports a different version.
 
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 function readJson(file) {
   return JSON.parse(readFileSync(file, "utf8"));
@@ -22,7 +23,14 @@ const internal = [
   ...cargo.matchAll(/^([a-z0-9-]+) = \{ path = "[^"]+", version = "([^"]+)" \}/gm),
 ].filter((match) => match[1] !== "tauri-plugin-barcode-scanner");
 const packageJson = readJson("package.json").version;
-const tauri = readJson("src-tauri/tauri.conf.json").version;
+const tauriConf = readJson("src-tauri/tauri.conf.json");
+// Tauri 2 accepts either a semver or a path to a package.json relative to
+// tauri.conf.json. Resolve the reference so this check compares the version
+// Tauri will bundle, not the path string.
+const tauri =
+  typeof tauriConf.version === "string" && tauriConf.version.endsWith("package.json")
+    ? readJson(resolve("src-tauri", tauriConf.version)).version
+    : tauriConf.version;
 
 const seen = {
   "Cargo.toml workspace.package": workspaceVersion,
