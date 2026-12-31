@@ -10,10 +10,10 @@ import type { ClipboardShareView } from "../../bindings";
 /**
  * Offers that are waiting for an answer.
  *
- * The body is not here and cannot be: the runtime sends a preview and a size,
- * and the text only arrives once this machine accepts. That is the whole point
- * of the two-step exchange, so the card shows exactly what a person can decide
- * from.
+ * The runtime sends a preview, a size, and a digest before consent. The
+ * preview is the first 160 characters of the text, so a short value is already
+ * visible here in full; anything beyond it only arrives once this machine
+ * accepts. The card shows exactly what a person can decide from.
  */
 export function ClipboardIncoming(props: {
   incoming: ClipboardShareView[];

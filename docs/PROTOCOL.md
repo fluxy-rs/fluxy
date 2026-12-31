@@ -215,7 +215,10 @@ because it arrived.
    to 5000 to 600000; it uses 120000), the UUID of the device that first copied
    the text (`origin_id`), and `hop` (0 for a local share). The Envelope
    `message_id` is the offer id. The offer contains no body text beyond the
-   preview. A pending offer is kept in memory only. Receivers reject `hop > 1`;
+   preview. That preview is the first 160 characters of the text and is not
+   redacted, so a value of 160 characters or fewer is present in the offer in
+   full; only text beyond it is withheld until acceptance. A pending offer is
+   kept in memory only. Receivers reject `hop > 1`;
    this version never forwards an offer to a third device.
 2. The receiver consults its persisted per-device policy. **Ask** is the
    default and shows the peer, preview, and size until the user explicitly
