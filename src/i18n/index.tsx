@@ -60,7 +60,7 @@ const zh: Messages = {
   "clipboard.autoSendToggle": "自动发送剪贴板",
   "clipboard.autoConfirmTitle": "开启自动发送？",
   "clipboard.autoConfirmBody":
-    "开启后，你在这台设备上复制的文字会作为预览自动发往在线的受信设备。预览是文字开头最多 160 个字符，短文本会完整显示。",
+    "开启后，你在这台设备上复制的文字会作为预览自动发往在线的受信设备。预览是文字开头最多 160 个字符；文本不超过 160 个字符时，预览就是完整正文。",
   "clipboard.autoConfirmNote":
     "从对端收到的内容不会被再发出去；同一段内容只发一次。随时可以在同一位置关闭。",
   "clipboard.autoConfirm": "开启自动发送",
@@ -388,15 +388,15 @@ const zh: Messages = {
   "clipboard.incomingTitle": "接收邀约",
   "clipboard.sendTitle": "发送当前剪贴板",
   "clipboard.sendBody":
-    "读取本机剪贴板中的文字，先发送含预览、大小和摘要的邀约。预览是文字开头最多 160 个字符，短文本会完整显示。",
+    "读取本机剪贴板中的文字，先发送含预览、大小和摘要的邀约。预览是文字开头最多 160 个字符；文本不超过 160 个字符时，预览就是完整正文。",
   "clipboard.noOnlineBody": "让已配对设备打开 Fluxy，并接入同一个 Wi-Fi、热点或以太网。",
   "clipboard.readHint":
-    "点击发送时才会读取系统剪贴板；正文不写入磁盘或日志，“最近共享”只保留预览。",
+    "关闭自动发送时，点击发送才会读取系统剪贴板；正文不写入磁盘或日志，“最近共享”只保留预览。",
   "clipboard.sendButton": "发送当前剪贴板",
   "clipboard.sentToast": "已向 {name} 发送剪贴板邀约。",
   "clipboard.sendFailed": "发送失败：{message}",
   "clipboard.incomingBody":
-    "确认前你只会收到预览：文字开头最多 160 个字符，短文本会完整显示。超出预览的部分，只有你确认后对方才会传来。",
+    "确认前你只会收到预览：文字开头最多 160 个字符；文本不超过 160 个字符时，预览就是完整正文。超出预览的部分，只有你确认后对方才会传来。",
   "clipboard.accept": "接收并写入",
   "clipboard.reject": "拒绝",
   "clipboard.acceptedToast": "已接收来自 {name} 的剪贴板内容。",
@@ -405,7 +405,8 @@ const zh: Messages = {
   "clipboard.waitingText": "已接受，等待发送方传来内容…",
   "clipboard.expiresIn": "{seconds} 秒后失效",
   "clipboard.historyTitle": "最近共享",
-  "clipboard.historyBody": "只保留内存中的预览和状态，不保存正文。",
+  "clipboard.historyBody":
+    "“最近共享”只保留内存中的预览和状态（160 个字符以内的文本，预览就是完整正文），不另存正文。",
   "clipboard.historyEmpty": "还没有共享记录。",
   "clipboard.direction.sent": "发出",
   "clipboard.direction.received": "收到",
@@ -745,7 +746,7 @@ const en: Messages = {
   "clipboard.autoSendToggle": "Send the clipboard automatically",
   "clipboard.autoConfirmTitle": "Turn on automatic sending?",
   "clipboard.autoConfirmBody":
-    "Text you copy on this device is offered as a preview to online trusted devices without asking. The preview is the first 160 characters of the text, so short text is fully visible.",
+    "Text you copy on this device is offered as a preview to online trusted devices without asking. The preview is the first 160 characters; for text of 160 characters or fewer, it is the whole body.",
   "clipboard.autoConfirmNote":
     "What arrives from a peer is never sent back out, and the same value is only sent once. You can turn this off in the same place.",
   "clipboard.autoConfirm": "Turn it on",
@@ -1101,16 +1102,16 @@ const en: Messages = {
   "clipboard.incomingTitle": "Incoming offers",
   "clipboard.sendTitle": "Send current clipboard",
   "clipboard.sendBody":
-    "Read text from this device and send an offer with a preview, size, and digest. The preview is the first 160 characters of the text, so short text is fully visible.",
+    "Read text from this device and send an offer with a preview, size, and digest. The preview is the first 160 characters; for text of 160 characters or fewer, it is the whole body.",
   "clipboard.noOnlineBody":
     "Open Fluxy on a paired device and connect it to the same Wi-Fi, hotspot, or Ethernet.",
   "clipboard.readHint":
-    "The system clipboard is read only when you press send; the text is not written to disk or logs, and Recent shares keeps only the preview.",
+    "With auto send off, the system clipboard is read only when you press send; the text is not written to disk or logs, and Recent shares keeps only the preview.",
   "clipboard.sendButton": "Send current clipboard",
   "clipboard.sentToast": "Clipboard offer sent to {name}.",
   "clipboard.sendFailed": "Send failed: {message}",
   "clipboard.incomingBody":
-    "Before you accept you receive only a preview: the first 160 characters of the text, so short text is fully visible. Anything beyond the preview is sent only after you accept.",
+    "Before you accept you receive only a preview: the first 160 characters; for text of 160 characters or fewer, it is the whole body. Anything beyond the preview is sent only after you accept.",
   "clipboard.accept": "Accept and write",
   "clipboard.reject": "Reject",
   "clipboard.acceptedToast": "Clipboard content from {name} was accepted.",
@@ -1120,7 +1121,7 @@ const en: Messages = {
   "clipboard.expiresIn": "Expires in {seconds}s",
   "clipboard.historyTitle": "Recent shares",
   "clipboard.historyBody":
-    "Only previews and state stay in memory; message bodies are not retained.",
+    '"Recent shares" keeps only the preview and status in memory (for text of 160 characters or fewer, the preview is the whole body); the full text is not stored separately.',
   "clipboard.historyEmpty": "No clipboard shares yet.",
   "clipboard.direction.sent": "Sent",
   "clipboard.direction.received": "Received",

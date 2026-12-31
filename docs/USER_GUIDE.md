@@ -51,8 +51,8 @@ auto-apply for that device.
 
 The offer shows the receiver a preview before they accept: the first 160
 characters of the text, unredacted. Text of 160 characters or fewer is therefore
-fully visible to the recipient before they accept; anything beyond the preview
-is only transmitted after acceptance.
+present in the offer in full before acceptance; anything beyond the preview is
+only transmitted after acceptance.
 
 | Per-device policy | Behaviour |
 | --- | --- |

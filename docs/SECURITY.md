@@ -208,7 +208,9 @@ is not a claim that any risk is eliminated.
 - Loopback is explicit, never advertised, and still uses the production
   TLS/SAS path.
 - Chat and clipboard text are memory-only; logs do not record message or
-  clipboard bodies. Clipboard offers carry only a bounded preview. The receiver
+  clipboard bodies. Clipboard offers carry a bounded preview: the unredacted
+  first 160 characters, which is the whole value for text of 160 characters or
+  fewer. The receiver
   writes the OS clipboard only after an explicit accept, or after the user has
   explicitly set that trusted device to Auto; Ask is the default.
 - Desktop notifications are emitted only while the main window is unfocused.

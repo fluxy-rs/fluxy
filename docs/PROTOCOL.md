@@ -239,7 +239,8 @@ because it arrived.
 - The receiver sends at most one ACCEPT and one final ACK per offer. The sender
   must not send text twice for the same offer.
 - Clipboard text is memory-only on both sides. It is not written to the
-  transcript, disk, or logs; only the bounded preview and status may be shown.
+  transcript, disk, or logs; only the preview (the first 160 unredacted
+  characters, so a short value is shown in full) and status may be shown.
 - Automatic clipboard sharing (background read/send) remains off by default
   and is a desktop auto-sync feature, not part of the M1 clipboard flow. Each
   device has its own receive policy; auto-receive is never the default.

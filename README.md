@@ -374,8 +374,9 @@ the application-level `MESSAGE_ACK`. The legacy `connect` command combines
 pairing or resume with an optional `--message` for compatibility.
 
 Clipboard sharing is a two-step exchange. The sender offers a preview (the first
-160 characters, unredacted, so short text is fully visible), size, and BLAKE3
-digest; the receiver must accept before the full text is sent:
+160 characters, unredacted, so for text of 160 characters or fewer the preview
+is the whole text), size, and BLAKE3 digest; the receiver must accept before the
+full text is sent:
 
 ```bash
 cargo run -p fluxy-cli -- clipboard 127.0.0.1:xxxxx \
@@ -463,9 +464,9 @@ The clipboard route lists online trusted peers and sends the current system
 clipboard only after **Send current clipboard** is clicked. The sender reads the
 clipboard at that moment, sends a preview/size/digest offer, and sends the full
 text only after the receiver accepts. The preview is the first 160 characters,
-unredacted, so short text is already fully visible before acceptance. Incoming
-offers show the peer, preview, size, and a countdown; nothing is written to the
-system clipboard until **Accept**.
+unredacted, so for text of 160 characters or fewer the whole text is in the
+offer before acceptance. Incoming offers show the peer, preview, size, and a
+countdown; nothing is written to the system clipboard until **Accept**.
 Accepted text is verified against the offer digest, and the history keeps only
 in-memory previews and status. Each trusted device has a persisted receive
 policy: **Ask** (default) shows the incoming queue, **Auto** requires an
