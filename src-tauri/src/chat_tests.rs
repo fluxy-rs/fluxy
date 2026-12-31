@@ -382,7 +382,10 @@ fn policy_rejection_keeps_the_preview_out_of_shares_and_events() {
 
 #[test]
 fn echo_and_duplicate_offers_are_declined_without_keeping_a_preview() {
-    let (_dir, runtime) = runtime();
+    // The duplicate setup applies text through the clipboard backend, so use
+    // the fake backend: the system clipboard may not exist on CI (or a
+    // developer's), and the test must not overwrite it.
+    let (_dir, runtime, _backend) = watching_runtime("");
     let device = Uuid::now_v7();
     trust_with_policy(&runtime, device, fluxy_core::ClipboardPolicy::Auto);
 
