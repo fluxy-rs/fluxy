@@ -16,7 +16,7 @@ them in order; a failure stops the release rather than being noted and skipped.
 | 7 | Dependency policy | `cargo deny check licenses bans sources` | licenses/bans/sources ok |
 | 8 | Advisories | `cargo deny check advisories` (or `--offline` against a cached database) | no vulnerabilities; five unmaintained crates reasoned in deny.toml |
 | 9 | CI matrix | `rust` and `e2e` green on all three OSes, `web` on Linux | [RELEASE_MATRIX.md](RELEASE_MATRIX.md) |
-| 9a | Version consistency | `bun run check:versions` | one version across Cargo.toml, package.json, tauri.conf.json |
+| 9a | Version consistency | `bun run check:versions` | one version across Cargo.toml, package.json and internal dependencies; tauri.conf.json reads `../package.json` |
 | 9b | Soak | `bun run soak --minutes 1440 --size-mib 8 --interval-seconds 30` | 24 h, `failures: 0`, flat RSS |
 
 ## 2. Build and package
@@ -55,7 +55,7 @@ them in order; a failure stops the release rather than being noted and skipped.
 
 | # | Check |
 | --- | --- |
-| 27 | Version bumped in `Cargo.toml` (workspace and internal dependency versions), `package.json`, and `src-tauri/tauri.conf.json` - all three must agree |
+| 27 | Version bumped in `Cargo.toml` (workspace and internal dependency versions), `package.json`, and the `udp-chaos` dev-dependencies in `tools/udp-chaos/Cargo.toml`; `src-tauri/tauri.conf.json` keeps `"version": "../package.json"` and carries no literal version |
 | 28 | `CHANGELOG` or release notes cover every milestone since the last tag |
 | 29 | Tag `v0.2.0` on the release commit; the bundle job runs on tags |
 | 30 | Release created with the installers, checksums, and the known-issues link |
