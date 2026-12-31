@@ -8,8 +8,9 @@ import type { PeerSummary } from "../../bindings";
 /**
  * What went across, in which direction, and what became of it.
  *
- * Only the preview is kept: the interface offers a summary of the exchange, not
- * a clipboard archive, and the runtime never stores the body.
+ * Only the preview and status are kept: the interface offers a summary of the
+ * exchange, not a clipboard archive. For text of 160 characters or fewer the
+ * preview is the whole body, so no separate body is stored.
  */
 export function ClipboardHistory() {
   const engine = useEngine();

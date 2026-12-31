@@ -215,7 +215,10 @@ because it arrived.
    to 5000 to 600000; it uses 120000), the UUID of the device that first copied
    the text (`origin_id`), and `hop` (0 for a local share). The Envelope
    `message_id` is the offer id. The offer contains no body text beyond the
-   preview. A pending offer is kept in memory only. Receivers reject `hop > 1`;
+   preview. That preview is the first 160 characters of the text and is not
+   redacted, so a value of 160 characters or fewer is present in the offer in
+   full; only text beyond it is withheld until acceptance. A pending offer is
+   kept in memory only. Receivers reject `hop > 1`;
    this version never forwards an offer to a third device.
 2. The receiver consults its persisted per-device policy. **Ask** is the
    default and shows the peer, preview, and size until the user explicitly
@@ -238,7 +241,8 @@ because it arrived.
 - The receiver sends at most one ACCEPT and one final ACK per offer. The sender
   must not send text twice for the same offer.
 - Clipboard text is memory-only on both sides. It is not written to the
-  transcript, disk, or logs; only the bounded preview and status may be shown.
+  transcript, disk, or logs; only the preview (the first 160 unredacted
+  characters, so a short value is shown in full) and status may be shown.
 - Automatic clipboard sharing (background read/send) remains off by default
   and is a desktop auto-sync feature, not part of the M1 clipboard flow. Each
   device has its own receive policy; auto-receive is never the default.

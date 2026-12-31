@@ -55,10 +55,12 @@ const zh: Messages = {
   "transfers.badgeHint": "{count} 个传输需要查看",
   "transfers.queueHint": "{count} 个传输正在进行",
   "transfers.runningNow": "{count} 个进行中",
-  "clipboard.autoSendBody": "开启后每 300 毫秒读取一次剪贴板，把稳定的新内容发给在线的受信设备。",
+  "clipboard.autoSendBody":
+    "开启后每 300 毫秒读取一次剪贴板，把稳定的新内容作为预览发给在线的受信设备。",
   "clipboard.autoSendToggle": "自动发送剪贴板",
   "clipboard.autoConfirmTitle": "开启自动发送？",
-  "clipboard.autoConfirmBody": "开启后，你在这台设备上复制的文字会自动发往在线的受信设备。",
+  "clipboard.autoConfirmBody":
+    "开启后，你在这台设备上复制的文字会作为预览自动发往在线的受信设备。预览是文字开头最多 160 个字符；文本不超过 160 个字符时，预览就是完整正文。",
   "clipboard.autoConfirmNote":
     "从对端收到的内容不会被再发出去；同一段内容只发一次。随时可以在同一位置关闭。",
   "clipboard.autoConfirm": "开启自动发送",
@@ -367,7 +369,7 @@ const zh: Messages = {
   "clipboard.policyWarning": "自动接收会覆盖本机当前剪贴板，只对明确选择“自动接收”的设备生效。",
   "clipboard.autoSendLabel": "自动发送",
   "clipboard.autoSendOff": "关闭：不会在后台读取剪贴板",
-  "clipboard.autoSendOn": "开启：每 300 毫秒检查一次，内容稳定后自动发送",
+  "clipboard.autoSendOn": "开启：每 300 毫秒检查一次，内容稳定后自动发出邀约",
   "tray.open": "打开 Fluxy",
   "tray.autoClipboard": "自动发送剪贴板",
   "tray.autostart": "开机启动",
@@ -385,13 +387,16 @@ const zh: Messages = {
   "notification.transferFailedBody": "{file} · 与 {name} 的传输失败",
   "clipboard.incomingTitle": "接收邀约",
   "clipboard.sendTitle": "发送当前剪贴板",
-  "clipboard.sendBody": "读取本机剪贴板中的文字，先发送只含预览、大小和摘要的邀约。",
+  "clipboard.sendBody":
+    "读取本机剪贴板中的文字，先发送含预览、大小和摘要的邀约。预览是文字开头最多 160 个字符；文本不超过 160 个字符时，预览就是完整正文。",
   "clipboard.noOnlineBody": "让已配对设备打开 Fluxy，并接入同一个 Wi-Fi、热点或以太网。",
-  "clipboard.readHint": "点击发送时才会读取系统剪贴板；内容不会写入历史或日志。",
+  "clipboard.readHint":
+    "关闭自动发送时，点击发送才会读取系统剪贴板；正文不写入磁盘或日志，“最近共享”只保留预览。",
   "clipboard.sendButton": "发送当前剪贴板",
   "clipboard.sentToast": "已向 {name} 发送剪贴板邀约。",
   "clipboard.sendFailed": "发送失败：{message}",
-  "clipboard.incomingBody": "对方只有在你确认后才会传来正文。",
+  "clipboard.incomingBody":
+    "确认前你只会收到预览：文字开头最多 160 个字符；文本不超过 160 个字符时，预览就是完整正文。超出预览的部分，只有你确认后对方才会传来。",
   "clipboard.accept": "接收并写入",
   "clipboard.reject": "拒绝",
   "clipboard.acceptedToast": "已接收来自 {name} 的剪贴板内容。",
@@ -400,7 +405,8 @@ const zh: Messages = {
   "clipboard.waitingText": "已接受，等待发送方传来内容…",
   "clipboard.expiresIn": "{seconds} 秒后失效",
   "clipboard.historyTitle": "最近共享",
-  "clipboard.historyBody": "只保留内存中的预览和状态，不保存正文。",
+  "clipboard.historyBody":
+    "“最近共享”只保留内存中的预览和状态（160 个字符以内的文本，预览就是完整正文），不另存正文。",
   "clipboard.historyEmpty": "还没有共享记录。",
   "clipboard.direction.sent": "发出",
   "clipboard.direction.received": "收到",
@@ -736,11 +742,11 @@ const en: Messages = {
   "transfers.queueHint": "{count} transfers in progress",
   "transfers.runningNow": "{count} running",
   "clipboard.autoSendBody":
-    "When on, the clipboard is read every 300 ms and a stable new value is offered to online trusted devices.",
+    "When on, the clipboard is read every 300 ms and a stable new value is offered as a preview to online trusted devices.",
   "clipboard.autoSendToggle": "Send the clipboard automatically",
   "clipboard.autoConfirmTitle": "Turn on automatic sending?",
   "clipboard.autoConfirmBody":
-    "Text you copy on this device will be sent to online trusted devices without asking.",
+    "Text you copy on this device is offered as a preview to online trusted devices without asking. The preview is the first 160 characters; for text of 160 characters or fewer, it is the whole body.",
   "clipboard.autoConfirmNote":
     "What arrives from a peer is never sent back out, and the same value is only sent once. You can turn this off in the same place.",
   "clipboard.autoConfirm": "Turn it on",
@@ -1077,7 +1083,7 @@ const en: Messages = {
     "Auto-receive overwrites the current clipboard and applies only to devices you explicitly authorize.",
   "clipboard.autoSendLabel": "Auto send",
   "clipboard.autoSendOff": "Off: the clipboard is never read in the background",
-  "clipboard.autoSendOn": "On: checked every 300 ms and sent once the value is stable",
+  "clipboard.autoSendOn": "On: checked every 300 ms and offered once the value is stable",
   "tray.open": "Open Fluxy",
   "tray.autoClipboard": "Auto send clipboard",
   "tray.autostart": "Start at login",
@@ -1096,15 +1102,16 @@ const en: Messages = {
   "clipboard.incomingTitle": "Incoming offers",
   "clipboard.sendTitle": "Send current clipboard",
   "clipboard.sendBody":
-    "Read text from this device and first send an offer containing only a preview, size, and digest.",
+    "Read text from this device and send an offer with a preview, size, and digest. The preview is the first 160 characters; for text of 160 characters or fewer, it is the whole body.",
   "clipboard.noOnlineBody":
     "Open Fluxy on a paired device and connect it to the same Wi-Fi, hotspot, or Ethernet.",
   "clipboard.readHint":
-    "The system clipboard is read only when you press send; content is never written to history or logs.",
+    "With auto send off, the system clipboard is read only when you press send; the text is not written to disk or logs, and Recent shares keeps only the preview.",
   "clipboard.sendButton": "Send current clipboard",
   "clipboard.sentToast": "Clipboard offer sent to {name}.",
   "clipboard.sendFailed": "Send failed: {message}",
-  "clipboard.incomingBody": "The sender only transmits the text after you confirm.",
+  "clipboard.incomingBody":
+    "Before you accept you receive only a preview: the first 160 characters; for text of 160 characters or fewer, it is the whole body. Anything beyond the preview is sent only after you accept.",
   "clipboard.accept": "Accept and write",
   "clipboard.reject": "Reject",
   "clipboard.acceptedToast": "Clipboard content from {name} was accepted.",
@@ -1114,7 +1121,7 @@ const en: Messages = {
   "clipboard.expiresIn": "Expires in {seconds}s",
   "clipboard.historyTitle": "Recent shares",
   "clipboard.historyBody":
-    "Only previews and state stay in memory; message bodies are not retained.",
+    '"Recent shares" keeps only the preview and status in memory (for text of 160 characters or fewer, the preview is the whole body); the full text is not stored separately.',
   "clipboard.historyEmpty": "No clipboard shares yet.",
   "clipboard.direction.sent": "Sent",
   "clipboard.direction.received": "Received",

@@ -49,6 +49,11 @@ Clipboard sharing is manual by default. **Share clipboard** offers the current t
 (up to 1 MiB) to one device; the receiver sees a prompt unless it has opted into
 auto-apply for that device.
 
+The offer shows the receiver a preview before they accept: the first 160
+characters of the text, unredacted. Text of 160 characters or fewer is therefore
+present in the offer in full before acceptance; anything beyond the preview is
+only transmitted after acceptance.
+
 | Per-device policy | Behaviour |
 | --- | --- |
 | Ask (default) | The receiver is prompted before the clipboard changes |

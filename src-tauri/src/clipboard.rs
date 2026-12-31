@@ -1,9 +1,10 @@
 //! System clipboard access and the in-memory clipboard sharing state.
 //!
-//! Clipboard text is never persisted. An offer carries only a preview, size,
-//! and BLAKE3 digest; the receiver must explicitly accept before the sender
-//! sends the text. Incoming text is verified against the offer digest before
-//! it can be written to the OS clipboard.
+//! Clipboard text is never persisted. An offer carries a preview (the first
+//! 160 characters, unredacted, so a short value is present in full), a
+//! size, and a BLAKE3 digest; the full text is transmitted only after the
+//! receiver explicitly accepts. Incoming text is verified against the offer
+//! digest before it can be written to the OS clipboard.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
