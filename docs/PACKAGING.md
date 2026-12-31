@@ -89,7 +89,9 @@ check below, which still needs a host that never had Fluxy.
 
 ## What the bundle config sets
 
-`src-tauri/tauri.conf.json` is the single source of truth:
+`src-tauri/tauri.conf.json` is the single source of truth for the bundle
+metadata. Its `"version": "../package.json"` reference makes `package.json` the
+single source of the app version:
 
 - `publisher`, `copyright`, `category`, `shortDescription`,
   `longDescription` and `licenseFile` feed the installer metadata and the

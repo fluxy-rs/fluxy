@@ -13,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0-alpha.15"
+version = "0.2.0-alpha.16"
 edition = "2024"
 rust-version = "1.100"
 license = "AGPL-3.0-only"
@@ -22,11 +22,11 @@ license = "AGPL-3.0-only"
 # The version is repeated here because cargo-deny treats a path-only
 # dependency as a wildcard, and an internal crate without a version cannot be
 # published. Keep it in step with [workspace.package] version.
-fluxy-app = { path = "crates/fluxy-app", version = "0.2.0-alpha.15" }
-fluxy-core = { path = "crates/fluxy-core", version = "0.2.0-alpha.15" }
-fluxy-net = { path = "crates/fluxy-net", version = "0.2.0-alpha.15" }
-fluxy-proto = { path = "crates/fluxy-proto", version = "0.2.0-alpha.15" }
-fluxy-sysinfo = { path = "crates/fluxy-sysinfo", version = "0.2.0-alpha.15" }
+fluxy-app = { path = "crates/fluxy-app", version = "0.2.0-alpha.16" }
+fluxy-core = { path = "crates/fluxy-core", version = "0.2.0-alpha.16" }
+fluxy-net = { path = "crates/fluxy-net", version = "0.2.0-alpha.16" }
+fluxy-proto = { path = "crates/fluxy-proto", version = "0.2.0-alpha.16" }
+fluxy-sysinfo = { path = "crates/fluxy-sysinfo", version = "0.2.0-alpha.16" }
 # Free-space query for the pre-accept check: statvfs on unix (including
 # Android), GetDiskFreeSpaceEx on Windows.
 fs2 = "0.4"
@@ -37,7 +37,7 @@ fs2 = "0.4"
 # Tauri refuses to build when the two disagree, so it does not follow the app
 # version the way our own plugins do.
 tauri-plugin-barcode-scanner = { path = "plugins/tauri-plugin-barcode-scanner", version = "2.5.3" }
-tauri-plugin-fluxy-mobile = { path = "plugins/tauri-plugin-fluxy-mobile", version = "0.2.0-alpha.15" }
+tauri-plugin-fluxy-mobile = { path = "plugins/tauri-plugin-fluxy-mobile", version = "0.2.0-alpha.16" }
 
 prost = "0.14"
 prost-build = "0.14"

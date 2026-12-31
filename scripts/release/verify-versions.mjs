@@ -4,7 +4,8 @@
 // reads all of them and fails if they disagree, so a tag cannot ship a binary
 // whose about box reports a different version.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 function readJson(file) {
   return JSON.parse(readFileSync(file, "utf8"));
@@ -22,7 +23,17 @@ const internal = [
   ...cargo.matchAll(/^([a-z0-9-]+) = \{ path = "[^"]+", version = "([^"]+)" \}/gm),
 ].filter((match) => match[1] !== "tauri-plugin-barcode-scanner");
 const packageJson = readJson("package.json").version;
-const tauri = readJson("src-tauri/tauri.conf.json").version;
+const tauriConf = readJson("src-tauri/tauri.conf.json");
+// Tauri 2 treats `version` as a JSON file path when that path exists relative to
+// tauri.conf.json, and as a semver string otherwise. Mirror that lookup so the
+// check compares the version Tauri will bundle and does not mistake a valid
+// semver that happens to end in "package.json" for a path.
+const tauriVersionPath =
+  typeof tauriConf.version === "string" ? resolve("src-tauri", tauriConf.version) : null;
+const tauri =
+  tauriVersionPath && existsSync(tauriVersionPath)
+    ? readJson(tauriVersionPath).version
+    : tauriConf.version;
 
 const seen = {
   "Cargo.toml workspace.package": workspaceVersion,
