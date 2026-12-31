@@ -35,8 +35,8 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::clipboard::{
-    ClipboardFollowUp, ClipboardState, ClipboardWatchCache, ClipboardWatcher, SystemClipboard,
-    TextClipboard,
+    ClipboardAckDraft, ClipboardFollowUp, ClipboardState, ClipboardWatchCache, ClipboardWatcher,
+    SystemClipboard, TextClipboard,
 };
 use crate::contract::{
     AppEvent, ChatConversationView, ChatDirection, ChatEvent, ChatMessageState, ChatMessageView,
@@ -81,6 +81,16 @@ fn decide_offer(policy: ClipboardReceivePolicy, echo: bool, duplicate: bool) -> 
             },
         }
     }
+}
+
+/// One incoming clipboard offer, as carried by a session event.
+struct IncomingClipboardOffer {
+    offer_id: Uuid,
+    size_bytes: u64,
+    digest: [u8; 32],
+    preview: String,
+    ttl_ms: u64,
+    origin_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]

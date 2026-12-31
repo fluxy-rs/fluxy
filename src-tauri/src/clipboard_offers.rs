@@ -84,6 +84,12 @@ impl ClipboardState {
         })
     }
 
+    /// Receive an offer that will be shown to the user or auto-accepted.
+    ///
+    /// Offers the receiver has already decided to reject must go through
+    /// [`Self::decline_offer`] instead: this retains the preview for the
+    /// offer card and the share history, and for short text the preview is
+    /// the whole body.
     pub fn receive_offer(
         &self,
         device_id: Uuid,
@@ -143,6 +149,33 @@ impl ClipboardState {
             size_bytes,
             expires_at_ms,
         }]
+    }
+
+    /// Decline an offer without keeping it, its preview, or a share entry.
+    ///
+    /// The connection decides rejections the user never sees - the per-device
+    /// policy, an echo, or already-applied content - before the offer can be
+    /// received. For text of 160 characters or fewer the preview is the whole
+    /// body, so retaining it here would expose content the user never agreed
+    /// to see. Returns `None` for an offer that would have been ignored
+    /// anyway, so the caller sends no acknowledgement.
+    pub fn decline_offer(
+        &self,
+        offer_id: Uuid,
+        size_bytes: u64,
+        code: &str,
+        message: &str,
+    ) -> Option<ClipboardAckDraft> {
+        if size_bytes > fluxy_net::MAX_CLIPBOARD_BYTES as u64 || self.shares_contains(offer_id) {
+            return None;
+        }
+        Some(ClipboardAckDraft {
+            offer_id,
+            accepted: false,
+            applied: false,
+            code: code.into(),
+            message: message.into(),
+        })
     }
 
     pub fn accept(

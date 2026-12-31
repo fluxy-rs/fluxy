@@ -221,7 +221,9 @@ because it arrived.
    default and shows the peer, preview, and size until the user explicitly
    accepts or rejects. **Auto** is only available after the user explicitly
    authorizes that trusted device and accepts without a per-offer prompt.
-   **Reject** declines without prompting. Accepting sends `CLIPBOARD_ACK`
+   **Reject** declines without prompting. An offer declined without being
+   shown - by policy, echo suppression, or duplicate detection - is not
+   retained or displayed, preview included. Accepting sends `CLIPBOARD_ACK`
    (kind 32) with `accepted = true` and `applied = false`; rejecting sends
    `accepted = false` with a stable code. A receiver that has no consent UI
    (for example headless `fluxy-cli serve`) rejects with `cli_no_consent`.

@@ -478,57 +478,32 @@ impl ChatRuntime {
                     origin_id,
                     hop: _hop,
                 } => {
-                    let local_id = self.identity().ok().map(|identity| identity.device_id());
-                    let echo = origin_id.is_some() && origin_id == local_id;
-                    let duplicate = self.clipboard.is_recent_applied(&digest);
-                    let policy = self.clipboard_policy(device_id);
-                    let events = self
-                        .clipboard
-                        .receive_offer(device_id, offer_id, size_bytes, digest, preview, ttl_ms);
-                    let pending = !events.is_empty();
-                    for event in events {
-                        self.emit_clipboard(event);
-                    }
-                    if !pending {
-                        continue;
-                    }
-                    let decision = decide_offer(policy, echo, duplicate);
-                    if decision == OfferDecision::Ask {
-                        self.notifier.notify_clipboard_offer(&peer_name);
-                    }
-                    let action = match decision {
-                        OfferDecision::Ask => continue,
-                        OfferDecision::Auto => self.clipboard.accept(device_id, offer_id),
-                        OfferDecision::Reject { code, message } => self
-                            .clipboard
-                            .reject(device_id, offer_id)
-                            .map(|(ack, event)| {
-                                let ack = crate::clipboard::ClipboardAckDraft {
-                                    code: code.into(),
-                                    message: message.into(),
-                                    ..ack
-                                };
-                                (ack, event)
-                            }),
+                    let offer = IncomingClipboardOffer {
+                        offer_id,
+                        size_bytes,
+                        digest,
+                        preview,
+                        ttl_ms,
+                        origin_id,
                     };
-                    let (ack, event) = match action {
-                        Ok(value) => value,
+                    let ack = match self.handle_clipboard_offer(&peer_name, device_id, offer) {
+                        Ok(ack) => ack,
                         Err(error) => {
                             reason = format!("clipboard policy action failed: {}", error.message);
                             break;
                         }
                     };
-                    self.emit_clipboard(event);
-                    if let Err(error) = session
-                        .sender()
-                        .send_clipboard_ack(
-                            ack.offer_id,
-                            ack.accepted,
-                            ack.applied,
-                            ack.code,
-                            ack.message,
-                        )
-                        .await
+                    if let Some(ack) = ack
+                        && let Err(error) = session
+                            .sender()
+                            .send_clipboard_ack(
+                                ack.offer_id,
+                                ack.accepted,
+                                ack.applied,
+                                ack.code,
+                                ack.message,
+                            )
+                            .await
                     {
                         reason = format!("clipboard policy acknowledgement failed: {error}");
                         break;
