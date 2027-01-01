@@ -774,3 +774,32 @@ fn an_unchanged_token_tick_keeps_the_cached_source_mark() {
     assert_eq!(candidate.text, "hunter2");
     assert_eq!(candidate.source_mark, ClipboardSourceMark::AndroidSensitive);
 }
+
+#[test]
+fn network_reset_keeps_manual_marks_but_session_reset_clears_them() {
+    let (_dir, runtime, backend) = watching_runtime("hunter2");
+    backend.set("hunter2");
+    runtime
+        .mark_clipboard_current(ClipboardManualMark::Sensitive)
+        .unwrap();
+    let device = Uuid::now_v7();
+    let before = runtime
+        .clipboard
+        .begin_outgoing_with_policy(device, "hunter2".into(), 1024, true, false)
+        .unwrap();
+    assert_eq!(before.preview, "[••••••••]");
+    // A listener rebind / network selection change is not a session end.
+    runtime.reset_connections();
+    let after_network = runtime
+        .clipboard
+        .begin_outgoing_with_policy(device, "hunter2".into(), 1024, true, false)
+        .unwrap();
+    assert_eq!(after_network.preview, "[••••••••]");
+    // Identity rotation ends the session and drops the in-memory mark.
+    runtime.reset();
+    let after_session = runtime
+        .clipboard
+        .begin_outgoing_with_policy(device, "hunter2".into(), 1024, true, false)
+        .unwrap();
+    assert_eq!(after_session.preview, "hunter2");
+}

@@ -1002,3 +1002,19 @@ fn marking_a_redacted_share_sensitive_hides_its_partial_preview() {
         vec![ClipboardSensitivityKind::Custom]
     );
 }
+
+#[test]
+fn manual_marks_are_never_evicted_during_the_session() {
+    let (backend, state) = fixture();
+    for index in 0..32 {
+        *backend.text.lock().unwrap() = format!("unprefixed-secret-{index}");
+        state
+            .mark_current_clipboard(ClipboardManualMark::Sensitive)
+            .unwrap();
+    }
+    let device = Uuid::now_v7();
+    let draft = state
+        .begin_outgoing_with_policy(device, "unprefixed-secret-0".into(), 1024, true, false)
+        .unwrap();
+    assert_eq!(draft.preview, "[••••••••]");
+}

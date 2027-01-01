@@ -37,8 +37,6 @@ pub(crate) use clipboard_manual::mark_unavailable;
 
 const MAX_SHARES: usize = 64;
 const MAX_PENDING_OFFERS: usize = 32;
-/// Remembered manual marks for recently copied values this session.
-const MAX_MANUAL_MARKS: usize = 16;
 const OFFER_TTL_MS: i64 = 120_000;
 const MIN_OFFER_TTL_MS: i64 = 5_000;
 const MAX_OFFER_TTL_MS: i64 = 600_000;
@@ -450,7 +448,7 @@ pub struct ClipboardState {
     provenance: Mutex<HashMap<Uuid, ShareProvenance>>,
     /// Session-local manual marks for clipboard values, keyed by digest. A mark
     /// applies to sends of the same text and disappears on restart.
-    manual_marks: Mutex<VecDeque<([u8; 32], ClipboardManualMark)>>,
+    manual_marks: Mutex<HashMap<[u8; 32], ClipboardManualMark>>,
 }
 
 impl ClipboardState {
@@ -462,7 +460,7 @@ impl ClipboardState {
             outgoing: Mutex::new(HashMap::new()),
             recent_applied: Arc::new(Mutex::new(VecDeque::new())),
             provenance: Mutex::new(HashMap::new()),
-            manual_marks: Mutex::new(VecDeque::new()),
+            manual_marks: Mutex::new(HashMap::new()),
         }
     }
 
@@ -630,7 +628,21 @@ impl ClipboardState {
         }
     }
 
+    /// Clear transient clipboard state for a listener rebind or address-family
+    /// change. Manual sensitivity marks belong to the app session and survive.
+    pub fn reset_connections(&self) {
+        self.reset_clipboard_state();
+    }
+
+    /// End the session: clear transient clipboard state and manual marks.
     pub fn reset(&self) {
+        self.reset_clipboard_state();
+        if let Ok(mut manual) = self.manual_marks.lock() {
+            manual.clear();
+        }
+    }
+
+    fn reset_clipboard_state(&self) {
         if let Ok(mut shares) = self.shares.lock() {
             shares.clear();
         }
@@ -645,9 +657,6 @@ impl ClipboardState {
         }
         if let Ok(mut provenance) = self.provenance.lock() {
             provenance.clear();
-        }
-        if let Ok(mut manual) = self.manual_marks.lock() {
-            manual.clear();
         }
     }
 

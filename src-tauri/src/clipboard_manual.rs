@@ -116,14 +116,8 @@ impl ClipboardState {
 
     /// The manual mark saved for this exact clipboard text, if any.
     pub(crate) fn manual_mark_for_text(&self, text: &str) -> Option<ClipboardManualMark> {
-        let digest = blake3::hash(text.as_bytes());
-        let digest: [u8; 32] = *digest.as_bytes();
-        let marks = self.manual_marks.lock().ok()?;
-        marks
-            .iter()
-            .rev()
-            .find(|(saved, _)| *saved == digest)
-            .map(|(_, mark)| *mark)
+        let digest: [u8; 32] = *blake3::hash(text.as_bytes()).as_bytes();
+        self.manual_marks.lock().ok()?.get(&digest).copied()
     }
 
     pub(crate) fn record_share_provenance(&self, offer_id: Uuid, provenance: ShareProvenance) {
@@ -143,11 +137,9 @@ impl ClipboardState {
     fn remember_manual_mark(&self, text: &str, mark: ClipboardManualMark) {
         let digest: [u8; 32] = *blake3::hash(text.as_bytes()).as_bytes();
         if let Ok(mut marks) = self.manual_marks.lock() {
-            marks.retain(|(saved, _)| *saved != digest);
-            marks.push_back((digest, mark));
-            while marks.len() > MAX_MANUAL_MARKS {
-                marks.pop_front();
-            }
+            // Session-long: an accepted mark is never evicted. Entries are
+            // digest-sized and only user actions add them.
+            marks.insert(digest, mark);
         }
     }
 }
