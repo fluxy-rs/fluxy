@@ -70,6 +70,10 @@ fn default_autostart() -> bool {
     false
 }
 
+fn default_clipboard_detect_sensitive() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppConfig {
     pub version: u32,
@@ -78,6 +82,15 @@ pub struct AppConfig {
     pub discovery_port: u16,
     pub clipboard_max_bytes: u64,
     pub auto_clipboard: bool,
+    /// Detect sensitive clipboard content, mask previews and label offers.
+    /// Defaulted so an older config still loads; a master switch in settings
+    /// turns all detection off.
+    #[serde(default = "default_clipboard_detect_sensitive")]
+    pub clipboard_detect_sensitive: bool,
+    /// Also replace sensitive spans in the transmitted payload. Off by default:
+    /// the default only masks the preview and labels the offer.
+    #[serde(default)]
+    pub clipboard_redact_sensitive: bool,
     /// Global cap on simultaneous active transfers. Defaulted so a config
     /// written by an earlier version still loads.
     #[serde(default = "default_max_active_transfers")]
@@ -186,6 +199,8 @@ impl Default for AppConfig {
             discovery_port: fluxy_net::DISCOVERY_PORT,
             clipboard_max_bytes: 1024 * 1024,
             auto_clipboard: false,
+            clipboard_detect_sensitive: true,
+            clipboard_redact_sensitive: false,
             max_active_transfers: DEFAULT_ACTIVE_TRANSFERS,
             auto_accept_transfers: false,
             notifications: true,
@@ -337,6 +352,8 @@ mod tests {
         assert_eq!(config.version, CONFIG_VERSION);
         assert_eq!(config.clipboard_max_bytes, 1024 * 1024);
         assert!(!config.auto_clipboard);
+        assert!(config.clipboard_detect_sensitive);
+        assert!(!config.clipboard_redact_sensitive);
         assert!(!config.dev_allow_loopback);
         assert_eq!(config.max_active_transfers, DEFAULT_ACTIVE_TRANSFERS);
         assert!(config.notifications);
@@ -390,6 +407,33 @@ mod tests {
         let config = AppConfig::load_or_default(&path).unwrap();
         assert_eq!(config.max_active_transfers, DEFAULT_ACTIVE_TRANSFERS);
         assert!(config.notifications);
+        assert!(config.clipboard_detect_sensitive);
+        assert!(!config.clipboard_redact_sensitive);
+    }
+
+    #[test]
+    fn the_clipboard_sensitivity_switches_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let config = AppConfig {
+            clipboard_detect_sensitive: true,
+            clipboard_redact_sensitive: true,
+            ..AppConfig::default()
+        };
+        config.save(&path).unwrap();
+        let loaded = AppConfig::load_or_default(&path).unwrap();
+        assert!(loaded.clipboard_detect_sensitive);
+        assert!(loaded.clipboard_redact_sensitive);
+
+        let cleared = AppConfig {
+            clipboard_detect_sensitive: false,
+            clipboard_redact_sensitive: true,
+            ..AppConfig::default()
+        };
+        cleared.save(&path).unwrap();
+        let loaded = AppConfig::load_or_default(&path).unwrap();
+        assert!(!loaded.clipboard_detect_sensitive);
+        assert!(loaded.clipboard_redact_sensitive);
     }
 
     #[test]

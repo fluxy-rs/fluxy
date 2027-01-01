@@ -177,6 +177,35 @@ export const commands = {
 	 */
 	setAutoClipboard: (enabled: boolean) => typedError<SettingsSnapshot, IpcError>(__TAURI_INVOKE("set_auto_clipboard", { enabled })),
 	/**
+	 *  Turn the sensitive-content detection and preview-masking master switch on
+	 *  or off. Off restores the pre-feature behaviour for the next offer.
+	 */
+	setClipboardDetectSensitive: (enabled: boolean) => typedError<SettingsSnapshot, IpcError>(__TAURI_INVOKE("set_clipboard_detect_sensitive", { enabled })),
+	/**
+	 *  Redact sensitive spans from the transmitted payload as well. Off by
+	 *  default; ignored while detection is off.
+	 */
+	setClipboardRedactSensitive: (enabled: boolean) => typedError<SettingsSnapshot, IpcError>(__TAURI_INVOKE("set_clipboard_redact_sensitive", { enabled })),
+	/**
+	 *  Where the local false-positive report file lives and how many entries it
+	 *  has. Nothing is uploaded from here.
+	 */
+	clipboardReportsInfo: () => typedError<ClipboardReportInfo, IpcError>(__TAURI_INVOKE("clipboard_reports_info")),
+	/**
+	 *  Append one user-reported false positive for the named share. The user opens
+	 *  the file, checks it contains nothing sensitive, then attaches it to an
+	 *  issue manually; the app never uploads it.
+	 */
+	clipboardReportFalsePositive: (offerId: string) => typedError<ClipboardReportInfo, IpcError>(__TAURI_INVOKE("clipboard_report_false_positive", { offerId })),
+	/**  Remove the local false-positive report file. User-initiated from settings. */
+	clipboardReportsClear: () => typedError<ClipboardReportInfo, IpcError>(__TAURI_INVOKE("clipboard_reports_clear")),
+	/**
+	 *  Open the local false-positive report file in a text editor so the user can
+	 *  review it before attaching it to an issue. Android cannot open arbitrary
+	 *  files; the path is still shown in settings.
+	 */
+	openClipboardReports: () => typedError<null, IpcError>(__TAURI_INVOKE("open_clipboard_reports")),
+	/**
 	 *  Register or remove the login item and persist the choice. Off by default; the
 	 *  login item starts the app with --hidden so it lands in the tray.
 	 */
@@ -285,13 +314,32 @@ export type ChatSnapshot = {
 
 export type ClipboardDirection = "sent" | "received";
 
-export type ClipboardEvent = { type: "offered"; offer_id: string; device_id: string; preview: string; size_bytes: number; expires_at_ms: number } | { type: "offer_received"; offer_id: string; device_id: string; text_preview: string; size_bytes: number; expires_at_ms: number } | { type: "accepted"; offer_id: string; device_id: string } | { type: "applied"; offer_id: string; device_id: string } | { type: "apply_failed"; offer_id: string; device_id: string; code: string; message: string } | { type: "rejected"; offer_id: string; device_id: string };
+export type ClipboardEvent = { type: "offered"; offer_id: string; device_id: string; preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | { type: "offer_received"; offer_id: string; device_id: string; text_preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | { type: "accepted"; offer_id: string; device_id: string } | { type: "applied"; offer_id: string; device_id: string } | { type: "apply_failed"; offer_id: string; device_id: string; code: string; message: string } | { type: "rejected"; offer_id: string; device_id: string };
 
 /**
  *  Per-device receiver policy. `Ask` prompts for every offer; `Auto` is only
  *  selected explicitly by the user; `Reject` refuses without prompting.
  */
 export type ClipboardReceivePolicy = "ask" | "auto" | "reject";
+
+/**  Where the local false-positive reports live and how many were recorded. */
+export type ClipboardReportInfo = {
+	path: string,
+	count: number,
+};
+
+/**
+ *  Sensitivity level exposed to the interface. The wire's UNSPECIFIED level is
+ *  never shown: an offer from an older sender is classified locally, and a
+ *  normal result maps to Normal.
+ */
+export type ClipboardSensitivity = "normal" | "personal" | "secret" | "ephemeral";
+
+/**
+ *  The kind of sensitive content shown as a badge. This mirrors the detector's
+ *  SensitivityKind; Unspecified is not exposed.
+ */
+export type ClipboardSensitivityKind = "password" | "api_key" | "private_key" | "jwt" | "otp" | "bank_card" | "national_id" | "credential_url" | "secret_assignment" | "custom" | "other";
 
 export type ClipboardShareState = "offered" | "accepted" | "sending" | "applied" | "failed" | "rejected" | "expired";
 
@@ -301,6 +349,19 @@ export type ClipboardShareView = {
 	direction: ClipboardDirection,
 	state: ClipboardShareState,
 	preview: string,
+	/**
+	 *  Raw preview for explicit reveal. None when the text is not sensitive,
+	 *  when the sender redacted the content, or when the preview would not
+	 *  differ from the masked one.
+	 */
+	raw_preview: string | null,
+	sensitivity: ClipboardSensitivity,
+	sensitivity_kinds: ClipboardSensitivityKind[],
+	/**
+	 *  The sender masked the payload (and the preview) before sending; the
+	 *  receiver cannot recover the original text.
+	 */
+	content_redacted: boolean,
 	size_bytes: number,
 	created_at_ms: number,
 	expires_at_ms: number,
@@ -514,6 +575,10 @@ export type SettingsSnapshot = {
 	discovery_port: number,
 	clipboard_max_bytes: number,
 	auto_clipboard: boolean,
+	/**  Whether sensitive clipboard content is detected and previews are masked. */
+	clipboard_detect_sensitive: boolean,
+	/**  Whether sensitive spans are also stripped from the transmitted payload. */
+	clipboard_redact_sensitive: boolean,
 	max_active_transfers: number,
 	notifications: boolean,
 	/**

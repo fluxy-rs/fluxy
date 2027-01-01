@@ -31,12 +31,13 @@ use fluxy_net::{
     ClipboardShareOffer, ControlSender, ControlSession, InterfaceBinding, PeerSession,
     SessionError, SessionEvent, connect_trusted_bound,
 };
+use fluxy_sensitive::{SensitivityKind, SensitivityLevel};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::clipboard::{
     ClipboardAckDraft, ClipboardFollowUp, ClipboardState, ClipboardWatchCache, ClipboardWatcher,
-    SystemClipboard, TextClipboard,
+    IncomingOffer, IncomingOfferMeta, SystemClipboard, TextClipboard,
 };
 use crate::contract::{
     AppEvent, ChatConversationView, ChatDirection, ChatEvent, ChatMessageState, ChatMessageView,
@@ -91,6 +92,10 @@ struct IncomingClipboardOffer {
     preview: String,
     ttl_ms: u64,
     origin_id: Option<Uuid>,
+    raw_preview: String,
+    sensitivity: SensitivityLevel,
+    sensitivity_kinds: Vec<SensitivityKind>,
+    content_redacted: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -124,6 +129,10 @@ enum ChatCommand {
         size_bytes: u64,
         digest: [u8; 32],
         preview: String,
+        raw_preview: String,
+        sensitivity: SensitivityLevel,
+        sensitivity_kinds: Vec<SensitivityKind>,
+        content_redacted: bool,
         ttl_ms: u64,
         origin_id: Uuid,
         hop: u32,

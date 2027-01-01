@@ -1,5 +1,6 @@
 //! Session wire payload structs shared by the control loop and its callers.
 
+use fluxy_sensitive::{SensitivityKind, SensitivityLevel};
 use uuid::Uuid;
 
 /// Everything needed to send one clipboard offer. Keeping this in one struct
@@ -13,6 +14,18 @@ pub struct ClipboardShareOffer {
     pub ttl_ms: u64,
     pub origin_id: Uuid,
     pub hop: u32,
+    /// Classified sensitivity of the original text. UNSPECIFIED means an
+    /// older sender that did not classify it.
+    pub sensitivity: SensitivityLevel,
+    pub sensitivity_kinds: Vec<SensitivityKind>,
+    /// True when the sender masked the payload (and the preview) before
+    /// sending; the receiver must not offer a reveal and cannot recover the
+    /// original.
+    pub content_redacted: bool,
+    /// Raw, unredacted preview kept for explicit reveal. Empty when
+    /// content_redacted is true, when the text is not sensitive, or when the
+    /// sender is old.
+    pub raw_preview: String,
 }
 
 /// Everything needed to offer one file transfer. The manifest travels as

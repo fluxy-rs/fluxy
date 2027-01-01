@@ -7,6 +7,7 @@ use fluxy_proto::{
     ChatText, ClipboardAck, ClipboardOffer, ClipboardText, Envelope, Error as WireError,
     MessageAck, MessageKind, decode_payload, encode_payload,
 };
+use fluxy_sensitive::{SensitivityKind, SensitivityLevel};
 use quinn::SendStream;
 use tokio::sync::mpsc;
 use uuid::Uuid;
@@ -147,9 +148,28 @@ pub(super) async fn handle_envelope(
             let Ok(digest) = <[u8; 32]>::try_from(offer.digest.as_slice()) else {
                 return true;
             };
-            if offer.preview.len() > 4096 || offer.ttl_ms == 0 || offer.hop > MAX_CLIPBOARD_HOP {
+            if offer.preview.len() > 4096
+                || offer.raw_preview.len() > 4096
+                || offer.ttl_ms == 0
+                || offer.hop > MAX_CLIPBOARD_HOP
+            {
                 return true;
             }
+            let sensitivity = SensitivityLevel::try_from(offer.sensitivity)
+                .unwrap_or(SensitivityLevel::Unspecified);
+            let sensitivity_kinds: Vec<SensitivityKind> = offer
+                .sensitivity_kinds
+                .iter()
+                .filter_map(|kind| SensitivityKind::try_from(*kind).ok())
+                .take(32)
+                .collect();
+            // A redacted offer has no raw preview to reveal, whatever a
+            // malformed or malicious sender put in the field.
+            let raw_preview = if offer.content_redacted {
+                String::new()
+            } else {
+                offer.raw_preview
+            };
             let origin_id = if offer.origin_id.is_empty() {
                 None
             } else {
@@ -168,6 +188,10 @@ pub(super) async fn handle_envelope(
                     ttl_ms: offer.ttl_ms,
                     origin_id,
                     hop: offer.hop,
+                    sensitivity,
+                    sensitivity_kinds,
+                    content_redacted: offer.content_redacted,
+                    raw_preview,
                 })
                 .await;
             true

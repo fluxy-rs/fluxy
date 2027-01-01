@@ -442,7 +442,15 @@ async fn clipboard(
 
     let digest = *blake3::hash(text.as_bytes()).as_bytes();
     let offer_id = Uuid::now_v7();
-    let preview: String = text.chars().take(160).collect();
+    let report = fluxy_sensitive::classify(&text);
+    let masked = fluxy_sensitive::apply_masks(&text, &report);
+    let preview: String = masked.chars().take(160).collect();
+    let raw_preview: String = text.chars().take(160).collect();
+    let raw_preview = if report.is_sensitive() && raw_preview != preview {
+        raw_preview
+    } else {
+        String::new()
+    };
     let origin_id = identity.device_id();
     let offer = ClipboardShareOffer {
         offer_id,
@@ -452,6 +460,10 @@ async fn clipboard(
         ttl_ms: 120_000,
         origin_id,
         hop: 0,
+        sensitivity: report.level,
+        sensitivity_kinds: report.kinds,
+        content_redacted: false,
+        raw_preview,
     };
     session.send_clipboard_offer(offer).await?;
     println!(

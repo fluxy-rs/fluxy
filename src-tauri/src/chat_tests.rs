@@ -1,4 +1,5 @@
 use super::*;
+use crate::contract::{ClipboardSensitivity, ClipboardSensitivityKind};
 use fluxy_app::AppPaths;
 use std::time::Duration;
 
@@ -349,6 +350,10 @@ fn offer(text: &str, origin_id: Option<Uuid>) -> IncomingClipboardOffer {
         preview: text.to_string(),
         ttl_ms: 120_000,
         origin_id,
+        raw_preview: String::new(),
+        sensitivity: SensitivityLevel::Unspecified,
+        sensitivity_kinds: Vec::new(),
+        content_redacted: false,
     }
 }
 
@@ -356,6 +361,177 @@ fn trust_with_policy(runtime: &ChatRuntime, device: Uuid, policy: fluxy_core::Cl
     let mut engine = runtime.engine.lock().unwrap();
     engine.insert_trust(entry(device)).unwrap();
     engine.set_clipboard_policy(&device, policy).unwrap();
+}
+
+const KEY_TEXT: &str = "OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz1234";
+const KEY_MASKED: &str = "OPENAI_API_KEY=sk-••••••1234";
+
+fn sensitive_offer(content_redacted: bool, raw_preview: Option<&str>) -> IncomingClipboardOffer {
+    IncomingClipboardOffer {
+        offer_id: Uuid::now_v7(),
+        size_bytes: KEY_TEXT.len() as u64,
+        digest: *blake3::hash(KEY_TEXT.as_bytes()).as_bytes(),
+        preview: KEY_MASKED.to_string(),
+        ttl_ms: 120_000,
+        origin_id: None,
+        raw_preview: raw_preview.unwrap_or_default().to_string(),
+        sensitivity: SensitivityLevel::Secret,
+        sensitivity_kinds: vec![SensitivityKind::ApiKey],
+        content_redacted,
+    }
+}
+
+#[test]
+fn old_sender_preview_is_classified_locally_and_masked_for_display() {
+    let (_dir, runtime, _backend) = watching_runtime("");
+    let device = Uuid::now_v7();
+    trust_with_policy(&runtime, device, fluxy_core::ClipboardPolicy::Ask);
+    let mut events = runtime.hub.subscribe();
+
+    assert!(
+        runtime
+            .handle_clipboard_offer("Peer", device, offer(KEY_TEXT, None))
+            .unwrap()
+            .is_none(),
+        "Ask waits for the user"
+    );
+    let share = runtime.clipboard.snapshot().shares.remove(0);
+    assert_eq!(share.preview, KEY_MASKED);
+    assert_eq!(share.raw_preview.as_deref(), Some(KEY_TEXT));
+    assert_eq!(share.sensitivity, ClipboardSensitivity::Secret);
+    assert_eq!(
+        share.sensitivity_kinds,
+        vec![ClipboardSensitivityKind::ApiKey]
+    );
+    assert!(!share.content_redacted);
+    assert!(matches!(
+        events.try_recv().map(|envelope| envelope.event),
+        Ok(AppEvent::Clipboard {
+            data: ClipboardEvent::OfferReceived {
+                text_preview,
+                raw_preview,
+                ..
+            }
+        }) if text_preview == KEY_MASKED && raw_preview.as_deref() == Some(KEY_TEXT)
+    ));
+}
+
+#[test]
+fn new_metadata_offer_keeps_reveal_preview_and_redacted_offer_hides_it() {
+    let (_dir, runtime, _backend) = watching_runtime("");
+    let device = Uuid::now_v7();
+    trust_with_policy(&runtime, device, fluxy_core::ClipboardPolicy::Ask);
+
+    assert!(
+        runtime
+            .handle_clipboard_offer("Peer", device, sensitive_offer(false, Some(KEY_TEXT)),)
+            .unwrap()
+            .is_none()
+    );
+    let revealed = runtime.clipboard.snapshot().shares.remove(0);
+    assert_eq!(revealed.preview, KEY_MASKED);
+    assert_eq!(revealed.raw_preview.as_deref(), Some(KEY_TEXT));
+    assert_eq!(revealed.sensitivity, ClipboardSensitivity::Secret);
+    assert!(!revealed.content_redacted);
+
+    assert!(
+        runtime
+            .handle_clipboard_offer("Peer", device, sensitive_offer(true, Some(KEY_TEXT)),)
+            .unwrap()
+            .is_none()
+    );
+    let redacted = runtime.clipboard.snapshot().shares.pop().unwrap();
+    assert_eq!(redacted.preview, KEY_MASKED);
+    assert!(redacted.raw_preview.is_none());
+    assert!(redacted.content_redacted);
+}
+
+#[test]
+fn sensitivity_policy_follows_the_global_settings_and_defaults() {
+    let (_dir, runtime) = runtime();
+    assert_eq!(runtime.clipboard_sensitivity_policy(), (true, false));
+    {
+        let mut engine = runtime.engine.lock().unwrap();
+        engine.set_clipboard_detect_sensitive(false).unwrap();
+        engine.set_clipboard_redact_sensitive(true).unwrap();
+    }
+    assert_eq!(runtime.clipboard_sensitivity_policy(), (false, true));
+}
+
+#[test]
+fn local_detection_off_shows_the_raw_preview_without_a_label() {
+    let (_dir, runtime, _backend) = watching_runtime("");
+    let device = Uuid::now_v7();
+    trust_with_policy(&runtime, device, fluxy_core::ClipboardPolicy::Ask);
+    runtime
+        .engine
+        .lock()
+        .unwrap()
+        .set_clipboard_detect_sensitive(false)
+        .unwrap();
+
+    assert!(
+        runtime
+            .handle_clipboard_offer("Peer", device, sensitive_offer(false, Some(KEY_TEXT)))
+            .unwrap()
+            .is_none()
+    );
+    let raw = runtime.clipboard.snapshot().shares.pop().unwrap();
+    assert_eq!(raw.preview, KEY_TEXT);
+    assert!(raw.raw_preview.is_none());
+    assert_eq!(raw.sensitivity, ClipboardSensitivity::Normal);
+    assert!(raw.sensitivity_kinds.is_empty());
+    assert!(!raw.content_redacted);
+
+    // A sender that already redacted has no raw preview to show; the local
+    // switch cannot undo that, but it does not label the content either.
+    assert!(
+        runtime
+            .handle_clipboard_offer("Peer", device, sensitive_offer(true, Some(KEY_TEXT)))
+            .unwrap()
+            .is_none()
+    );
+    let redacted = runtime.clipboard.snapshot().shares.pop().unwrap();
+    assert_eq!(redacted.preview, KEY_MASKED);
+    assert!(redacted.raw_preview.is_none());
+    assert_eq!(redacted.sensitivity, ClipboardSensitivity::Normal);
+    assert!(redacted.sensitivity_kinds.is_empty());
+    assert!(redacted.content_redacted);
+}
+
+#[test]
+fn local_detection_on_masks_a_normal_sender_preview() {
+    let (_dir, runtime, _backend) = watching_runtime("");
+    let device = Uuid::now_v7();
+    trust_with_policy(&runtime, device, fluxy_core::ClipboardPolicy::Ask);
+
+    let normal = IncomingClipboardOffer {
+        offer_id: Uuid::now_v7(),
+        size_bytes: KEY_TEXT.len() as u64,
+        digest: *blake3::hash(KEY_TEXT.as_bytes()).as_bytes(),
+        preview: KEY_TEXT.to_string(),
+        ttl_ms: 120_000,
+        origin_id: None,
+        raw_preview: String::new(),
+        sensitivity: SensitivityLevel::Normal,
+        sensitivity_kinds: Vec::new(),
+        content_redacted: false,
+    };
+    assert!(
+        runtime
+            .handle_clipboard_offer("Peer", device, normal)
+            .unwrap()
+            .is_none()
+    );
+    let share = runtime.clipboard.snapshot().shares.pop().unwrap();
+    assert_eq!(share.preview, KEY_MASKED);
+    assert_eq!(share.raw_preview.as_deref(), Some(KEY_TEXT));
+    assert_eq!(share.sensitivity, ClipboardSensitivity::Secret);
+    assert_eq!(
+        share.sensitivity_kinds,
+        vec![ClipboardSensitivityKind::ApiKey]
+    );
+    assert!(!share.content_redacted);
 }
 
 #[test]

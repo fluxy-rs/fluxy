@@ -2,6 +2,9 @@
 
 use fluxy_app::{AppConfig, EngineStatus, Error};
 use fluxy_core::{ClipboardPolicy, TrustEntry};
+use fluxy_sensitive::{
+    SensitivityKind as WireSensitivityKind, SensitivityLevel as WireSensitivityLevel,
+};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -88,6 +91,10 @@ pub struct SettingsSnapshot {
     pub discovery_port: u16,
     pub clipboard_max_bytes: u64,
     pub auto_clipboard: bool,
+    /// Whether sensitive clipboard content is detected and previews are masked.
+    pub clipboard_detect_sensitive: bool,
+    /// Whether sensitive spans are also stripped from the transmitted payload.
+    pub clipboard_redact_sensitive: bool,
     pub max_active_transfers: u32,
     pub notifications: bool,
     /// Whether per-transfer steps are written at debug level. Persisted, and
@@ -120,6 +127,8 @@ impl From<&AppConfig> for SettingsSnapshot {
             discovery_port: value.discovery_port,
             clipboard_max_bytes: value.clipboard_max_bytes,
             auto_clipboard: value.auto_clipboard,
+            clipboard_detect_sensitive: value.clipboard_detect_sensitive,
+            clipboard_redact_sensitive: value.clipboard_redact_sensitive,
             max_active_transfers: value.max_active_transfers,
             notifications: value.notifications,
             debug_logging: value.debug_logging,
@@ -628,6 +637,94 @@ pub enum ClipboardShareState {
     Expired,
 }
 
+/// Sensitivity level exposed to the interface. The wire's UNSPECIFIED level is
+/// never shown: an offer from an older sender is classified locally, and a
+/// normal result maps to Normal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipboardSensitivity {
+    Normal,
+    Personal,
+    Secret,
+    Ephemeral,
+}
+
+impl From<WireSensitivityLevel> for ClipboardSensitivity {
+    fn from(value: WireSensitivityLevel) -> Self {
+        match value {
+            WireSensitivityLevel::Personal => Self::Personal,
+            WireSensitivityLevel::Secret => Self::Secret,
+            WireSensitivityLevel::Ephemeral => Self::Ephemeral,
+            WireSensitivityLevel::Unspecified | WireSensitivityLevel::Normal => Self::Normal,
+        }
+    }
+}
+
+impl From<ClipboardSensitivity> for WireSensitivityLevel {
+    fn from(value: ClipboardSensitivity) -> Self {
+        match value {
+            ClipboardSensitivity::Normal => Self::Normal,
+            ClipboardSensitivity::Personal => Self::Personal,
+            ClipboardSensitivity::Secret => Self::Secret,
+            ClipboardSensitivity::Ephemeral => Self::Ephemeral,
+        }
+    }
+}
+
+/// The kind of sensitive content shown as a badge. This mirrors the detector's
+/// SensitivityKind; Unspecified is not exposed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipboardSensitivityKind {
+    Password,
+    ApiKey,
+    PrivateKey,
+    Jwt,
+    Otp,
+    BankCard,
+    NationalId,
+    CredentialUrl,
+    SecretAssignment,
+    Custom,
+    Other,
+}
+
+impl From<WireSensitivityKind> for ClipboardSensitivityKind {
+    fn from(value: WireSensitivityKind) -> Self {
+        match value {
+            WireSensitivityKind::Password => Self::Password,
+            WireSensitivityKind::ApiKey => Self::ApiKey,
+            WireSensitivityKind::PrivateKey => Self::PrivateKey,
+            WireSensitivityKind::Jwt => Self::Jwt,
+            WireSensitivityKind::Otp => Self::Otp,
+            WireSensitivityKind::BankCard => Self::BankCard,
+            WireSensitivityKind::NationalId => Self::NationalId,
+            WireSensitivityKind::CredentialUrl => Self::CredentialUrl,
+            WireSensitivityKind::SecretAssignment => Self::SecretAssignment,
+            WireSensitivityKind::Custom => Self::Custom,
+            WireSensitivityKind::Unspecified | WireSensitivityKind::Other => Self::Other,
+        }
+    }
+}
+
+impl From<ClipboardSensitivityKind> for WireSensitivityKind {
+    fn from(value: ClipboardSensitivityKind) -> Self {
+        match value {
+            ClipboardSensitivityKind::Password => Self::Password,
+            ClipboardSensitivityKind::ApiKey => Self::ApiKey,
+            ClipboardSensitivityKind::PrivateKey => Self::PrivateKey,
+            ClipboardSensitivityKind::Jwt => Self::Jwt,
+            ClipboardSensitivityKind::Otp => Self::Otp,
+            ClipboardSensitivityKind::BankCard => Self::BankCard,
+            ClipboardSensitivityKind::NationalId => Self::NationalId,
+            ClipboardSensitivityKind::CredentialUrl => Self::CredentialUrl,
+            ClipboardSensitivityKind::SecretAssignment => Self::SecretAssignment,
+            ClipboardSensitivityKind::Custom => Self::Custom,
+            ClipboardSensitivityKind::Other => Self::Other,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct ClipboardShareView {
     pub offer_id: String,
@@ -635,6 +732,15 @@ pub struct ClipboardShareView {
     pub direction: ClipboardDirection,
     pub state: ClipboardShareState,
     pub preview: String,
+    /// Raw preview for explicit reveal. None when the text is not sensitive,
+    /// when the sender redacted the content, or when the preview would not
+    /// differ from the masked one.
+    pub raw_preview: Option<String>,
+    pub sensitivity: ClipboardSensitivity,
+    pub sensitivity_kinds: Vec<ClipboardSensitivityKind>,
+    /// The sender masked the payload (and the preview) before sending; the
+    /// receiver cannot recover the original text.
+    pub content_redacted: bool,
     pub size_bytes: u64,
     pub created_at_ms: i64,
     pub expires_at_ms: i64,
@@ -654,6 +760,10 @@ pub enum ClipboardEvent {
         offer_id: String,
         device_id: String,
         preview: String,
+        raw_preview: Option<String>,
+        sensitivity: ClipboardSensitivity,
+        sensitivity_kinds: Vec<ClipboardSensitivityKind>,
+        content_redacted: bool,
         size_bytes: u64,
         expires_at_ms: i64,
     },
@@ -661,6 +771,10 @@ pub enum ClipboardEvent {
         offer_id: String,
         device_id: String,
         text_preview: String,
+        raw_preview: Option<String>,
+        sensitivity: ClipboardSensitivity,
+        sensitivity_kinds: Vec<ClipboardSensitivityKind>,
+        content_redacted: bool,
         size_bytes: u64,
         expires_at_ms: i64,
     },
@@ -682,6 +796,13 @@ pub enum ClipboardEvent {
         offer_id: String,
         device_id: String,
     },
+}
+
+/// Where the local false-positive reports live and how many were recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct ClipboardReportInfo {
+    pub path: String,
+    pub count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]

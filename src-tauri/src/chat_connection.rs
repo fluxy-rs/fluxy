@@ -477,6 +477,10 @@ impl ChatRuntime {
                     ttl_ms,
                     origin_id,
                     hop: _hop,
+                    sensitivity,
+                    sensitivity_kinds,
+                    content_redacted,
+                    raw_preview,
                 } => {
                     let offer = IncomingClipboardOffer {
                         offer_id,
@@ -485,6 +489,10 @@ impl ChatRuntime {
                         preview,
                         ttl_ms,
                         origin_id,
+                        raw_preview,
+                        sensitivity,
+                        sensitivity_kinds,
+                        content_redacted,
                     };
                     let ack = match self.handle_clipboard_offer(&peer_name, device_id, offer) {
                         Ok(ack) => ack,
@@ -664,6 +672,10 @@ impl ChatRuntime {
                     size_bytes,
                     digest,
                     preview,
+                    raw_preview,
+                    sensitivity,
+                    sensitivity_kinds,
+                    content_redacted,
                     ttl_ms,
                     origin_id,
                     hop,
@@ -699,6 +711,10 @@ impl ChatRuntime {
                         ttl_ms,
                         origin_id,
                         hop,
+                        sensitivity,
+                        sensitivity_kinds,
+                        content_redacted,
+                        raw_preview,
                     };
                     // The command loop had no logging at all: a command that was
                     // never queued and one that was queued but whose send failed

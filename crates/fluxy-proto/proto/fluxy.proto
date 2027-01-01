@@ -124,11 +124,45 @@ message MessageAck {
 message ClipboardOffer {
   uint64 size_bytes = 1;
   bytes digest = 2; // BLAKE3-256 of the UTF-8 text
-  string preview = 3; // bounded, display-only excerpt
+  string preview = 3; // bounded, display-only excerpt; masked for sensitive content
   uint64 sequence = 4;
   uint64 ttl_ms = 5;
   bytes origin_id = 6; // device UUID that first copied the text
   uint32 hop = 7;      // 0 for a local share; forwarders increment, max 1
+
+  // Optional sensitive-content metadata (added after the original offer).
+  // Older peers ignore these fields. When sensitivity is UNSPECIFIED the
+  // receiver treats preview as an older sender's raw preview and classifies
+  // it locally. raw_preview is only sent when content_redacted is false,
+  // the content was classified as sensitive, and the preview differs; it
+  // exists so the receiver can explicitly reveal the original preview.
+  SensitivityLevel sensitivity = 8;
+  repeated SensitivityKind sensitivity_kinds = 9;
+  bool content_redacted = 10;
+  string raw_preview = 11;
+}
+
+enum SensitivityLevel {
+  SENSITIVITY_LEVEL_UNSPECIFIED = 0;
+  SENSITIVITY_LEVEL_NORMAL = 1;
+  SENSITIVITY_LEVEL_PERSONAL = 2;
+  SENSITIVITY_LEVEL_SECRET = 3;
+  SENSITIVITY_LEVEL_EPHEMERAL = 4;
+}
+
+enum SensitivityKind {
+  SENSITIVITY_KIND_UNSPECIFIED = 0;
+  SENSITIVITY_KIND_PASSWORD = 1;
+  SENSITIVITY_KIND_API_KEY = 2;
+  SENSITIVITY_KIND_PRIVATE_KEY = 3;
+  SENSITIVITY_KIND_JWT = 4;
+  SENSITIVITY_KIND_OTP = 5;
+  SENSITIVITY_KIND_BANK_CARD = 6;
+  SENSITIVITY_KIND_NATIONAL_ID = 7;
+  SENSITIVITY_KIND_CREDENTIAL_URL = 8;
+  SENSITIVITY_KIND_SECRET_ASSIGNMENT = 9;
+  SENSITIVITY_KIND_CUSTOM = 10;
+  SENSITIVITY_KIND_OTHER = 11;
 }
 
 message ClipboardText {

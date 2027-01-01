@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use fluxy_proto::ProtoError;
+use fluxy_sensitive::{SensitivityKind, SensitivityLevel};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -86,6 +87,10 @@ pub enum SessionEvent {
         ttl_ms: u64,
         origin_id: Option<Uuid>,
         hop: u32,
+        sensitivity: SensitivityLevel,
+        sensitivity_kinds: Vec<SensitivityKind>,
+        content_redacted: bool,
+        raw_preview: String,
     },
     ClipboardText {
         offer_id: Uuid,

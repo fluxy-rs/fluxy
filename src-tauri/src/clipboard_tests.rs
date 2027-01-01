@@ -464,3 +464,219 @@ fn revoke_drops_the_peer_share() {
     state.revoke(device);
     assert!(state.share(offer_id).is_none());
 }
+
+const KEY_TEXT: &str = "OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz1234";
+const KEY_MASKED: &str = "OPENAI_API_KEY=sk-••••••1234";
+
+#[test]
+fn sensitive_preview_is_masked_and_raw_preview_is_kept_for_reveal() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let draft = state
+        .begin_outgoing_with_policy(
+            device,
+            KEY_TEXT.into(),
+            fluxy_net::MAX_CLIPBOARD_BYTES,
+            true,
+            false,
+        )
+        .unwrap();
+    assert_eq!(draft.preview, KEY_MASKED);
+    assert_eq!(draft.raw_preview.as_deref(), Some(KEY_TEXT));
+    assert_eq!(draft.sensitivity, SensitivityLevel::Secret);
+    assert_eq!(draft.sensitivity_kinds, vec![SensitivityKind::ApiKey]);
+    assert!(!draft.content_redacted);
+    assert_eq!(draft.size_bytes, KEY_TEXT.len() as u64);
+    assert_eq!(draft.digest, *blake3::hash(KEY_TEXT.as_bytes()).as_bytes());
+
+    let share = state.share(draft.offer_id).unwrap();
+    assert_eq!(share.preview, KEY_MASKED);
+    assert_eq!(share.raw_preview.as_deref(), Some(KEY_TEXT));
+    assert_eq!(share.sensitivity, ClipboardSensitivity::Secret);
+    assert_eq!(
+        share.sensitivity_kinds,
+        vec![ClipboardSensitivityKind::ApiKey]
+    );
+    assert!(!share.content_redacted);
+    assert!(!share.preview.contains("abcdefghijklmnopqrstuvwxyz"));
+}
+
+#[test]
+fn redacted_payload_is_masked_and_keeps_no_raw_preview() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let draft = state
+        .begin_outgoing_with_policy(
+            device,
+            KEY_TEXT.into(),
+            fluxy_net::MAX_CLIPBOARD_BYTES,
+            true,
+            true,
+        )
+        .unwrap();
+    assert_eq!(draft.preview, KEY_MASKED);
+    assert!(draft.raw_preview.is_none());
+    assert!(draft.content_redacted);
+    assert_eq!(draft.size_bytes, KEY_MASKED.len() as u64);
+    assert_eq!(
+        draft.digest,
+        *blake3::hash(KEY_MASKED.as_bytes()).as_bytes()
+    );
+
+    let share = state.share(draft.offer_id).unwrap();
+    assert_eq!(share.preview, KEY_MASKED);
+    assert!(share.raw_preview.is_none());
+    assert!(share.content_redacted);
+
+    let (_, follow_up) = state.receive_ack(
+        device,
+        draft.offer_id,
+        true,
+        false,
+        String::new(),
+        String::new(),
+    );
+    match follow_up {
+        Some(ClipboardFollowUp::SendText { text, digest, .. }) => {
+            assert_eq!(text, KEY_MASKED);
+            assert_eq!(digest, *blake3::hash(KEY_MASKED.as_bytes()).as_bytes());
+            assert!(!text.contains("abcdefghijklmnopqrstuvwxyz"));
+        }
+        other => panic!("expected the masked text follow-up, got {other:?}"),
+    }
+}
+
+#[test]
+fn detection_off_leaves_text_and_preview_untouched() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    // Even with the redaction switch on, turning detection off means no
+    // classification, no masking and no redaction.
+    let draft = state
+        .begin_outgoing_with_policy(
+            device,
+            KEY_TEXT.into(),
+            fluxy_net::MAX_CLIPBOARD_BYTES,
+            false,
+            true,
+        )
+        .unwrap();
+    assert_eq!(draft.preview, KEY_TEXT);
+    assert!(draft.raw_preview.is_none());
+    assert!(!draft.content_redacted);
+    assert_eq!(draft.sensitivity, SensitivityLevel::Normal);
+    assert!(draft.sensitivity_kinds.is_empty());
+    assert_eq!(draft.size_bytes, KEY_TEXT.len() as u64);
+    let share = state.share(draft.offer_id).unwrap();
+    assert_eq!(share.sensitivity, ClipboardSensitivity::Normal);
+    assert!(share.sensitivity_kinds.is_empty());
+    assert!(!share.content_redacted);
+    assert_eq!(share.preview, KEY_TEXT);
+}
+
+#[test]
+fn incoming_metadata_is_stored_and_raw_preview_is_sanitized() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let offer_id = Uuid::now_v7();
+    let digest = *blake3::hash(KEY_TEXT.as_bytes()).as_bytes();
+    let events = state.receive_offer_with_meta(
+        device,
+        IncomingOffer {
+            offer_id,
+            size_bytes: KEY_TEXT.len() as u64,
+            digest,
+            preview: KEY_MASKED.into(),
+            ttl_ms: 120_000,
+            meta: IncomingOfferMeta {
+                sensitivity: SensitivityLevel::Secret,
+                sensitivity_kinds: vec![SensitivityKind::ApiKey],
+                raw_preview: Some(KEY_TEXT.into()),
+                content_redacted: false,
+            },
+        },
+    );
+    assert!(matches!(
+        events.as_slice(),
+        [ClipboardEvent::OfferReceived {
+            text_preview,
+            raw_preview,
+            sensitivity,
+            sensitivity_kinds,
+            content_redacted,
+            ..
+        }] if text_preview == KEY_MASKED
+            && raw_preview.as_deref() == Some(KEY_TEXT)
+            && *sensitivity == ClipboardSensitivity::Secret
+            && sensitivity_kinds == &vec![ClipboardSensitivityKind::ApiKey]
+            && !*content_redacted
+    ));
+    let share = state.share(offer_id).unwrap();
+    assert_eq!(share.preview, KEY_MASKED);
+    assert_eq!(share.raw_preview.as_deref(), Some(KEY_TEXT));
+    assert_eq!(share.sensitivity, ClipboardSensitivity::Secret);
+    assert_eq!(
+        share.sensitivity_kinds,
+        vec![ClipboardSensitivityKind::ApiKey]
+    );
+    assert!(!share.content_redacted);
+
+    // A redacted offer must never expose a raw preview, even if a sender (or
+    // a test) puts one on the wire.
+    let masked_offer = Uuid::now_v7();
+    let masked_text = "[••••••••]";
+    let masked_digest = *blake3::hash(masked_text.as_bytes()).as_bytes();
+    state.receive_offer_with_meta(
+        device,
+        IncomingOffer {
+            offer_id: masked_offer,
+            size_bytes: masked_text.len() as u64,
+            digest: masked_digest,
+            preview: masked_text.into(),
+            ttl_ms: 120_000,
+            meta: IncomingOfferMeta {
+                sensitivity: SensitivityLevel::Secret,
+                sensitivity_kinds: vec![SensitivityKind::Password],
+                raw_preview: Some("secret".into()),
+                content_redacted: true,
+            },
+        },
+    );
+    let redacted = state.share(masked_offer).unwrap();
+    assert!(redacted.raw_preview.is_none());
+    assert!(redacted.content_redacted);
+    assert_eq!(redacted.preview, masked_text);
+}
+
+#[test]
+fn legacy_preview_from_old_sender_is_classified_and_masked_locally() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let offer_id = Uuid::now_v7();
+    let digest = *blake3::hash(KEY_TEXT.as_bytes()).as_bytes();
+    let events = state.receive_offer(
+        device,
+        offer_id,
+        KEY_TEXT.len() as u64,
+        digest,
+        KEY_TEXT.into(),
+        120_000,
+    );
+    let share = state.share(offer_id).unwrap();
+    assert_eq!(share.preview, KEY_MASKED);
+    assert_eq!(share.raw_preview.as_deref(), Some(KEY_TEXT));
+    assert_eq!(share.sensitivity, ClipboardSensitivity::Secret);
+    assert_eq!(
+        share.sensitivity_kinds,
+        vec![ClipboardSensitivityKind::ApiKey]
+    );
+    assert!(!share.content_redacted);
+    assert!(matches!(
+        events.as_slice(),
+        [ClipboardEvent::OfferReceived {
+            text_preview,
+            raw_preview,
+            ..
+        }] if text_preview == KEY_MASKED && raw_preview.as_deref() == Some(KEY_TEXT)
+    ));
+}

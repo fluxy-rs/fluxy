@@ -388,6 +388,27 @@ fn automatic_clipboard_sending_is_off_by_default_and_persists() {
 }
 
 #[test]
+fn clipboard_sensitivity_switches_default_and_persist() {
+    let (dir, state) = state_with_trust();
+    let snapshot = state.snapshot().unwrap();
+    assert!(snapshot.settings.clipboard_detect_sensitive);
+    assert!(!snapshot.settings.clipboard_redact_sensitive);
+
+    let detect = state.set_clipboard_detect_sensitive(false).unwrap();
+    assert!(!detect.clipboard_detect_sensitive);
+    let redact = state.set_clipboard_redact_sensitive(true).unwrap();
+    assert!(redact.clipboard_redact_sensitive);
+    assert!(!redact.clipboard_detect_sensitive);
+
+    let config = AppConfig::load_or_default(&dir.path().join("config.json")).unwrap();
+    assert!(!config.clipboard_detect_sensitive);
+    assert!(config.clipboard_redact_sensitive);
+    let live = state.snapshot().unwrap().settings;
+    assert!(!live.clipboard_detect_sensitive);
+    assert!(live.clipboard_redact_sensitive);
+}
+
+#[test]
 fn clipboard_policy_is_per_device_and_persisted() {
     let (dir, state) = state_with_trust();
     let peer_id = state.snapshot().unwrap().peers[0].device_id.clone();

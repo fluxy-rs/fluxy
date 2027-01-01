@@ -10,6 +10,7 @@ bytes.workspace = true
 default-net.workspace = true
 fluxy-core.workspace = true
 fluxy-proto.workspace = true
+fluxy-sensitive.workspace = true
 fluxy-sysinfo.workspace = true
 getrandom.workspace = true
 hex.workspace = true

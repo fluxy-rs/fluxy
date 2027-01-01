@@ -311,6 +311,34 @@ impl AppState {
         Ok(self.settings_view(&config))
     }
 
+    /// Persist the sensitive-content detection master switch. The send path
+    /// reads it per offer, so the next share uses the new value.
+    pub fn set_clipboard_detect_sensitive(
+        &self,
+        enabled: bool,
+    ) -> Result<SettingsSnapshot, IpcError> {
+        let config = {
+            let mut engine = self.lock_engine()?;
+            engine.set_clipboard_detect_sensitive(enabled)?
+        };
+        self.hub.bump_snapshot();
+        Ok(self.settings_view(&config))
+    }
+
+    /// Persist whether sensitive spans are redacted from the transmitted
+    /// payload. Off by default; ignored while detection is off.
+    pub fn set_clipboard_redact_sensitive(
+        &self,
+        enabled: bool,
+    ) -> Result<SettingsSnapshot, IpcError> {
+        let config = {
+            let mut engine = self.lock_engine()?;
+            engine.set_clipboard_redact_sensitive(enabled)?
+        };
+        self.hub.bump_snapshot();
+        Ok(self.settings_view(&config))
+    }
+
     /// Watch the local clipboard while the automatic-send switch is on.
     ///
     /// The plan asks for a 300 ms debounced read, so the watcher only offers a

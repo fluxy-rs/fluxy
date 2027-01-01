@@ -214,16 +214,38 @@ because it arrived.
    bounded `preview`, a per-session `sequence`, `ttl_ms` (the desktop clamps it
    to 5000 to 600000; it uses 120000), the UUID of the device that first copied
    the text (`origin_id`), and `hop` (0 for a local share). The Envelope
-   `message_id` is the offer id. The offer contains no body text beyond the
-   preview. That preview is the first 160 characters of the text and is not
-   redacted, so a value of 160 characters or fewer is present in the offer in
-   full; only text beyond it is withheld until acceptance. A pending offer is
-   kept in memory only. Receivers reject `hop > 1`;
-   this version never forwards an offer to a third device.
+   `message_id` is the offer id. A pending offer is kept in memory only.
+   Receivers reject `hop > 1`; this version never forwards an offer to a third
+   device.
+
+   Newer senders also classify the text locally and attach `sensitivity`
+   (UNSPECIFIED / NORMAL / PERSONAL / SECRET / EPHEMERAL),
+   `sensitivity_kinds` (password, API key, private key, JWT, OTP, bank card,
+   national ID, credential URL, secret assignment, custom, other),
+   `content_redacted`, and `raw_preview`. Older peers ignore these fields.
+   - `preview` is the default display value. For a sensitive text a newer
+     sender masks the identified spans, so the preview no longer contains the
+     secret; for ordinary text it remains the first 160 characters. A value of
+     160 characters or fewer is present in full in the preview only when the
+     content is not sensitive (or the sender is old and did not classify it).
+   - `raw_preview` is the unredacted first 160 characters, sent only when
+     `content_redacted` is false and the masked preview differs from the raw
+     one. It exists for explicit reveal on the receiver: the receiver's default
+     view shows `preview` and only renders `raw_preview` after the user asks.
+     When `content_redacted` is true, `raw_preview` MUST be empty.
+   - `digest` and `size_bytes` describe the payload that will be sent in
+     `CLIPBOARD_TEXT`: the original text when `content_redacted` is false, or
+     the fully masked text when it is true.
+   - A receiver that does not see the new fields (an older sender) classifies
+     `preview` locally, masks it for display, and may keep the received preview
+     for explicit reveal.
 2. The receiver consults its persisted per-device policy. **Ask** is the
-   default and shows the peer, preview, and size until the user explicitly
-   accepts or rejects. **Auto** is only available after the user explicitly
-   authorizes that trusted device and accepts without a per-offer prompt.
+   default and shows the peer, the default (masked when sensitive) preview, and
+   size until the user explicitly accepts or rejects. An explicit reveal action
+   may show `raw_preview` when it is present; it is never shown by default and
+   never when `content_redacted` is true. **Auto** is only available after the
+   user explicitly authorizes that trusted device and accepts without a
+   per-offer prompt.
    **Reject** declines without prompting. An offer declined without being
    shown - by policy, echo suppression, or duplicate detection - is not
    retained or displayed, preview included. Accepting sends `CLIPBOARD_ACK`
@@ -232,17 +254,23 @@ because it arrived.
    (for example headless `fluxy-cli serve`) rejects with `cli_no_consent`.
 3. Only after an accepted ACK does the sender send `CLIPBOARD_TEXT` (kind 31)
    with the same `offer_id`, the UTF-8 `text`, and its BLAKE3 `digest`. Text is
-   at most 1 MiB. The receiver checks the offer id, pending state, expiry, size,
-   and digest before writing the OS clipboard. A failed write or digest
-   mismatch produces `CLIPBOARD_ACK { accepted: true, applied: false, code }`;
-   success produces `applied = true`.
+   at most 1 MiB, and is the masked text when `content_redacted` is true. The
+   receiver checks the offer id, pending state, expiry, size, and digest before
+   writing the OS clipboard. A failed write or digest mismatch produces
+   `CLIPBOARD_ACK { accepted: true, applied: false, code }`; success produces
+   `applied = true`.
 
 - Offers are not retried automatically and expire without user action.
 - The receiver sends at most one ACCEPT and one final ACK per offer. The sender
   must not send text twice for the same offer.
 - Clipboard text is memory-only on both sides. It is not written to the
-  transcript, disk, or logs; only the preview (the first 160 unredacted
-  characters, so a short value is shown in full) and status may be shown.
+  transcript, disk, or logs. A classified sensitive preview is masked by
+  default; the raw preview is kept in memory only for explicit reveal and is
+  sent on the wire only when the sender did not redact the content. A sender
+  that turns content redaction on does not send or keep the raw text. The
+  optional local false-positive report file is the only user-created exception:
+  it is written only on an explicit report action and never uploaded by the
+  app.
 - Automatic clipboard sharing (background read/send) remains off by default
   and is a desktop auto-sync feature, not part of the M1 clipboard flow. Each
   device has its own receive policy; auto-receive is never the default.
