@@ -1019,14 +1019,77 @@ fn manual_marks_are_never_evicted_during_the_session() {
     assert_eq!(draft.preview, "[••••••••]");
 }
 
+#[cfg(not(target_os = "android"))]
 #[test]
 fn a_desktop_read_is_stable_only_across_one_clipboard_version() {
-    assert!(read_was_stable(Some(1), Some(1), "a", None));
-    assert!(!read_was_stable(Some(1), Some(2), "a", None));
-    assert!(read_was_stable(None, None, "a", Some("a")));
-    assert!(!read_was_stable(None, None, "a", Some("b")));
-    assert!(!read_was_stable(None, None, "a", None));
+    let marked = ClipboardSourceMark::KdePasswordManagerHint;
+    let unmarked = ClipboardSourceMark::None;
+    assert!(read_was_stable(Some(1), Some(1), None, unmarked, "a", None));
+    assert!(!read_was_stable(
+        Some(1),
+        Some(2),
+        None,
+        unmarked,
+        "a",
+        None
+    ));
+    assert!(read_was_stable(
+        None,
+        None,
+        Some(marked),
+        marked,
+        "a",
+        Some("a")
+    ));
+    assert!(!read_was_stable(
+        None,
+        None,
+        Some(marked),
+        marked,
+        "a",
+        Some("b")
+    ));
+    assert!(!read_was_stable(
+        None,
+        None,
+        Some(marked),
+        marked,
+        "a",
+        None
+    ));
+    // Identical text supplied first by a marked owner and then by an unmarked
+    // one must not be accepted just because the text reread matches.
+    assert!(!read_was_stable(
+        None,
+        None,
+        Some(marked),
+        unmarked,
+        "same text",
+        Some("same text")
+    ));
+    assert!(!read_was_stable(
+        None,
+        None,
+        Some(unmarked),
+        marked,
+        "same text",
+        Some("same text")
+    ));
     // A counter on one side only falls back to the text recheck.
-    assert!(read_was_stable(Some(1), None, "a", Some("a")));
-    assert!(!read_was_stable(Some(1), None, "a", Some("b")));
+    assert!(read_was_stable(
+        Some(1),
+        None,
+        None,
+        unmarked,
+        "a",
+        Some("a")
+    ));
+    assert!(!read_was_stable(
+        Some(1),
+        None,
+        None,
+        unmarked,
+        "a",
+        Some("b")
+    ));
 }

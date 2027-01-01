@@ -284,6 +284,12 @@ const CLIPBOARD_UNAVAILABLE: &str = "the system clipboard is not available on th
 fn read_desktop_content(clipboard: &mut arboard::Clipboard) -> Result<ClipboardContent, String> {
     for _ in 0..2 {
         let before = clipboard_change_token();
+        // Without a platform counter (Linux X11), sample the marker on both
+        // sides of the text read so switching between a marked and an unmarked
+        // owner of identical text cannot pair the old text with the new mark.
+        let mark_before = before
+            .is_none()
+            .then(crate::clipboard_source::detect_platform_mark);
         let text = clipboard.get_text().map_err(|error| error.to_string())?;
         let source_mark = crate::clipboard_source::detect_platform_mark();
         let after = clipboard_change_token();
@@ -292,7 +298,14 @@ fn read_desktop_content(clipboard: &mut arboard::Clipboard) -> Result<ClipboardC
         } else {
             None
         };
-        if read_was_stable(before, after, &text, recheck.as_deref()) {
+        if read_was_stable(
+            before,
+            after,
+            mark_before,
+            source_mark,
+            &text,
+            recheck.as_deref(),
+        ) {
             return Ok(ClipboardContent { text, source_mark });
         }
     }
@@ -301,17 +314,20 @@ fn read_desktop_content(clipboard: &mut arboard::Clipboard) -> Result<ClipboardC
 
 /// Whether the text and marker read in one probe still describe one clipboard
 /// version. A platform change counter is authoritative when both samples have
-/// it; otherwise the text is read again and must match.
+/// it; otherwise the marker is sampled on both sides and the text is read
+/// again, and both must match.
 #[cfg(not(target_os = "android"))]
 fn read_was_stable(
     before: Option<u64>,
     after: Option<u64>,
+    mark_before: Option<ClipboardSourceMark>,
+    mark_after: ClipboardSourceMark,
     text: &str,
     recheck: Option<&str>,
 ) -> bool {
     match (before, after) {
         (Some(before), Some(after)) => before == after,
-        _ => recheck == Some(text),
+        _ => recheck == Some(text) && mark_before.is_none_or(|mark| mark == mark_after),
     }
 }
 

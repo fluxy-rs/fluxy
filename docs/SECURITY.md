@@ -217,8 +217,9 @@ is not a claim that any risk is eliminated.
   clipboard exclusion formats, Android `EXTRA_IS_SENSITIVE`) or a session-local
   manual mark; both are best effort, and manual marks are keyed by content
   digest and never persisted. Desktop reads pair the text and marker with a
-  platform change-counter check (or a text reread where no counter exists) and
-  reject a sample that changed mid-read. A clipboard owner that never answers a
+  platform change-counter check (or, on Linux where no counter exists, marker
+  samples before and after the text plus a text reread) and reject a sample that
+  changed mid-read. A clipboard owner that never answers a
   marker read makes the probe fall back to content rules; on Windows a
   delayed-rendering owner can also keep the system clipboard open until it
   responds, so the probe runs off the clipboard worker. A source-marked value is
