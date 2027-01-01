@@ -516,7 +516,8 @@ digest, lasts for this session only, and is applied before detection on later
 manual and automatic sends. On any preview, **Mark as sensitive** / **Mark as
 not sensitive** overrides that share's local display and report classification;
 it does not change an offer already sent or received, and content the sender
-already redacted stays masked. Manual marks require detection to be on.
+already redacted stays masked (though it can still be marked sensitive to hide
+any remaining partial mask). Manual marks require detection to be on.
 
 **Auto send** is the other, separate switch and is off by default. When it is
 on, the backend reads the system clipboard every 300 ms and offers a value only

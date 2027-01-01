@@ -65,7 +65,11 @@ export function useClipboardPreview(share: () => ClipboardShareView) {
   const sensitive = () =>
     detectionOn() && (share().sensitivity !== "normal" || share().sensitivity_kinds.length > 0);
   const revealable = () => detectionOn() && !redacted() && share().raw_preview !== null;
-  const canMarkSensitive = () => detectionOn() && !sensitive() && !redacted();
+  // A redacted share is still sensitive, but its preview can keep a partial
+  // type mask (for example a card's last four digits). Allow the whole-value
+  // sensitive mark there so the remaining fragment can be hidden too; marking
+  // not sensitive stays blocked because the original payload is unrecoverable.
+  const canMarkSensitive = () => detectionOn() && (!sensitive() || redacted());
   const canMarkNotSensitive = () => detectionOn() && sensitive() && !redacted();
   const showingRaw = () => revealable() && revealed();
   const badgeLabel = () => {

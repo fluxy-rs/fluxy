@@ -137,7 +137,7 @@ describe("ClipboardPreview", () => {
     expect(screen.queryByText("sk-secret-Xy9z")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "报告误报" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "标记为不敏感" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "标记为敏感" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "标记为敏感" })).toBeInTheDocument();
   });
 
   it("drops labels, reveal and report while detection is disabled", () => {
@@ -279,6 +279,47 @@ describe("ClipboardPreview", () => {
     expect(screen.queryByText("plain preview")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "标记为不敏感" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "标记为敏感" })).not.toBeInTheDocument();
+  });
+
+
+  it("marks a partially masked redacted share sensitive to hide the rest", async () => {
+    const [share, setShare] = createSignal(
+      makeShare({
+        offer_id: "offer-mark-redacted",
+        preview: "sk-••••••Xy9z",
+        raw_preview: null,
+        sensitivity: "secret",
+        sensitivity_kinds: ["api_key"],
+        content_redacted: true,
+      }),
+    );
+    const engine = createMockEngine({
+      markClipboardShare: vi.fn(async () => {
+        const updated = makeShare({
+          ...share(),
+          preview: "[••••••••]",
+          raw_preview: null,
+          sensitivity: "secret",
+          sensitivity_kinds: ["custom"],
+          content_redacted: true,
+        });
+        setShare(updated);
+        return updated;
+      }),
+    });
+    const success = vi.spyOn(toast, "success").mockReturnValue("toast-mark-redacted");
+    renderWithEngine(() => <ClipboardPreview share={share()} />, engine);
+
+    fireEvent.click(screen.getByRole("button", { name: "标记为敏感" }));
+
+    await waitFor(() =>
+      expect(engine.markClipboardShare).toHaveBeenCalledWith("offer-mark-redacted", "sensitive"),
+    );
+    await waitFor(() => expect(success).toHaveBeenCalledWith("已标记为敏感。"));
+    expect(await screen.findByText("[••••••••]")).toBeInTheDocument();
+    expect(screen.queryByText("sk-••••••Xy9z")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记为不敏感" })).not.toBeInTheDocument();
+    expect(screen.getByText("发送方已脱敏，只能查看遮蔽后的文本。")).toBeInTheDocument();
   });
 
   it("marks a sensitive share as not sensitive and shows its raw preview", async () => {

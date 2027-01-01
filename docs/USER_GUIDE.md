@@ -99,7 +99,9 @@ when send-time redaction is on, masks the whole payload; marking a false
 positive as not sensitive suppresses redaction for that text. On any preview,
 **Mark as sensitive** / **Mark as not sensitive** changes that share's local
 preview and report label only: it cannot un-redact content the sender already
-redacted and does not alter an offer that was already exchanged. Both kinds of
+redacted and does not alter an offer that was already exchanged. A redacted
+share cannot be marked not sensitive, but marking it sensitive hides any
+remaining partial mask (for example a card's last four digits). Both kinds of
 manual mark require sensitive-content detection to be on.
 
 When a masked item is actually not sensitive, use **Report false positive** on
