@@ -410,6 +410,32 @@ fn clipboard_sensitivity_switches_default_and_persist() {
 }
 
 #[test]
+fn reporting_a_false_positive_is_refused_while_detection_is_off() {
+    let (dir, state) = state_with_trust();
+    let offer_id = "0193a000-0000-7000-8000-000000000001";
+    state.set_clipboard_detect_sensitive(false).unwrap();
+    let error = state.report_clipboard_false_positive(offer_id).unwrap_err();
+    assert_eq!(error.code, "clipboard_report_disabled");
+    assert!(!error.retryable);
+    assert!(
+        !dir.path()
+            .join(crate::clipboard_reports::REPORT_FILE_NAME)
+            .exists()
+    );
+
+    // With detection back on the gate lets the request through and the only
+    // remaining reason to refuse is that the share does not exist.
+    state.set_clipboard_detect_sensitive(true).unwrap();
+    let error = state.report_clipboard_false_positive(offer_id).unwrap_err();
+    assert_eq!(error.code, "clipboard_share_missing");
+    assert!(
+        !dir.path()
+            .join(crate::clipboard_reports::REPORT_FILE_NAME)
+            .exists()
+    );
+}
+
+#[test]
 fn clipboard_policy_is_per_device_and_persisted() {
     let (dir, state) = state_with_trust();
     let peer_id = state.snapshot().unwrap().peers[0].device_id.clone();

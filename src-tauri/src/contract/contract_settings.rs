@@ -125,6 +125,40 @@ impl AppState {
             .unwrap_or(true)
     }
 
+    /// File one user-reported false positive for a retained share.
+    ///
+    /// The detection master switch gates this command: turning detection off
+    /// must stop new report entries even for a share from before the switch
+    /// changed. The gate runs before the share lookup, so a disabled switch is
+    /// reported as such and never creates the report file.
+    pub fn report_clipboard_false_positive(
+        &self,
+        offer_id: &str,
+    ) -> Result<ClipboardReportInfo, IpcError> {
+        if !self.clipboard_detection_enabled() {
+            return Err(IpcError {
+                code: "clipboard_report_disabled".into(),
+                code_number: 4306,
+                message: "sensitive-content detection is off; false positives are not recorded"
+                    .into(),
+                retryable: false,
+            });
+        }
+        let dir = self
+            .engine_data_dir()
+            .ok_or_else(|| IpcError::internal("the data directory is unavailable"))?;
+        let share = self
+            .chat
+            .clipboard_share(offer_id)
+            .ok_or_else(|| IpcError {
+                code: "clipboard_share_missing".into(),
+                code_number: 4306,
+                message: "the clipboard share is no longer available to report".into(),
+                retryable: false,
+            })?;
+        crate::clipboard_reports::append_report(&dir, &share)
+    }
+
     pub fn status(&self) -> Result<EngineStatusView, IpcError> {
         let engine = self.lock_engine()?;
         Ok(engine.status().into())
