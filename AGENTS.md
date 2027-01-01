@@ -700,9 +700,15 @@ itself is a dependency, so there is no vendored copy to keep in step.
 
 ## Rust functions: 100-line maximum
 
-A Rust function body must not exceed 100 lines. Count the physical lines between
-the opening and closing braces, including comments, blank lines, and nested
-closures.
+A Rust function body must not exceed 100 lines. Count every physical line from
+the line containing the opening brace through the line containing the closing
+brace, inclusive, including comments, blank lines, and nested closures. The limit
+covers every Rust function, tests included.
+
+The limit applies to new functions and to existing functions whose bodies are
+edited. Functions that already exceed 100 lines are grandfathered until their
+bodies are edited: they need neither a split nor an exception comment before
+then.
 
 When a function would exceed the limit, split it by responsibility: extract
 distinct phases, validation, state transitions, or I/O into named helpers and
@@ -717,6 +723,9 @@ correctness or clarity - for example, a single state machine whose phases share
 too much mutable state, or an allocation-sensitive hot path. "Too long to split"
 or "cannot be split" is not a reason. The comment records the exception; it does
 not approve it - a reviewer may still require the function to be split.
+
+No script currently measures Rust function bodies, so this limit is enforced in
+review; `scripts/check-rust-code-limits.mjs` ratchets file sizes only.
 
 ## A release is gated by CI's cargo deny, not the local one
 
