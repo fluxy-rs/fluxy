@@ -4,6 +4,7 @@ import { summarizeTransfers } from "../lib/transfers";
 import type {
   AppSnapshot,
   ChatMessageView,
+  ClipboardReportInfo,
   ClipboardShareView,
   EngineStatusView,
   NetworkStatusView,
@@ -13,6 +14,7 @@ import type {
 } from "../bindings";
 import { EngineContext, type EngineContextValue, type PairingChallenge } from "../state/engine";
 import {
+  makeClipboardReportInfo,
   makeMessage,
   makeNetwork,
   makeRegisteredFile,
@@ -71,6 +73,24 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
     setClipboardPolicy: vi.fn(async () => {}),
     acceptClipboard: vi.fn(async (): Promise<ClipboardShareView> => makeShare()),
     rejectClipboard: vi.fn(async (): Promise<ClipboardShareView> => makeShare()),
+    setClipboardDetectSensitive: vi.fn(
+      async (enabled: boolean): Promise<SettingsSnapshot> =>
+        makeSettings({ clipboard_detect_sensitive: enabled }),
+    ),
+    setClipboardRedactSensitive: vi.fn(
+      async (enabled: boolean): Promise<SettingsSnapshot> =>
+        makeSettings({ clipboard_redact_sensitive: enabled }),
+    ),
+    clipboardReportsInfo: vi.fn(
+      async (): Promise<ClipboardReportInfo> => makeClipboardReportInfo(),
+    ),
+    reportClipboardFalsePositive: vi.fn(
+      async (): Promise<ClipboardReportInfo> => makeClipboardReportInfo({ count: 1 }),
+    ),
+    clearClipboardReports: vi.fn(
+      async (): Promise<ClipboardReportInfo> => makeClipboardReportInfo(),
+    ),
+    openClipboardReports: vi.fn(async () => {}),
     pickFile: vi.fn(async (): Promise<RegisteredFileView | null> => makeRegisteredFile()),
     registerFile: vi.fn(async (): Promise<RegisteredFileView> => makeRegisteredFile()),
     startTransfer: vi.fn(async (): Promise<TransferSummary> => makeTransfer()),

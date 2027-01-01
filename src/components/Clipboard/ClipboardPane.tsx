@@ -8,6 +8,7 @@ import { ClipboardHistory } from "./ClipboardHistory";
 import { ClipboardSend } from "./ClipboardSend";
 import { ClipboardIncoming } from "./ClipboardIncoming";
 import { ClipboardAutoSend } from "./ClipboardAutoSend";
+import { ClipboardSensitivity } from "./ClipboardSensitivity";
 import type { ClipboardShareView } from "../../bindings";
 
 /**
@@ -95,6 +96,7 @@ export function ClipboardPane() {
           <ClipboardPolicyList />
         </Section>
         <ClipboardAutoSend />
+        <ClipboardSensitivity />
         <Section
           id="clipboard-history"
           title={t("clipboard.historyTitle")}

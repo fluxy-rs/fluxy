@@ -13,6 +13,15 @@ vi.mock("../../../api/settings", () => ({
   ),
 }));
 
+vi.mock("../../../api/engine", () => ({
+  setClipboardDetectSensitive: vi.fn(
+    async (): Promise<SettingsSnapshot> => makeSettings({ clipboard_detect_sensitive: false }),
+  ),
+  setClipboardRedactSensitive: vi.fn(
+    async (): Promise<SettingsSnapshot> => makeSettings({ clipboard_redact_sensitive: true }),
+  ),
+}));
+
 import { createSettingsCommands } from "./settings";
 
 function applyUpdate(
@@ -46,5 +55,23 @@ describe("createSettingsCommands", () => {
     await commands.setNotifications(false);
 
     expect(applyUpdate(setSnapshot, null)).toBeNull();
+  });
+
+  it("adopts the returned settings for the sensitive clipboard switches", async () => {
+    const setSnapshot = vi.fn();
+    const commands = createSettingsCommands({
+      setSnapshot: setSnapshot as unknown as Setter<AppSnapshot | null>,
+    });
+
+    const detected = await commands.setClipboardDetectSensitive(false);
+
+    expect(detected.clipboard_detect_sensitive).toBe(false);
+    expect(applyUpdate(setSnapshot, makeSnapshot())?.settings).toBe(detected);
+
+    setSnapshot.mockClear();
+    const redacted = await commands.setClipboardRedactSensitive(true);
+
+    expect(redacted.clipboard_redact_sensitive).toBe(true);
+    expect(applyUpdate(setSnapshot, makeSnapshot())?.settings).toBe(redacted);
   });
 });

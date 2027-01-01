@@ -5,3 +5,4 @@ export * from "./chat";
 export * from "./pairing";
 export * from "./transfers";
 export * from "./devices";
+export * from "./clipboard";

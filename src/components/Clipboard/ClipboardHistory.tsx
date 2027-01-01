@@ -4,13 +4,15 @@ import { useI18n } from "../../i18n";
 import { formatClock, shortId } from "../../lib/format";
 import { ArrowDownLeft, ArrowUpRight } from "../../lib/icons";
 import type { PeerSummary } from "../../bindings";
+import { ClipboardPreview } from "./ClipboardPreview";
 
 /**
  * What went across, in which direction, and what became of it.
  *
- * Only the preview and status are kept: the interface offers a summary of the
- * exchange, not a clipboard archive. For text of 160 characters or fewer the
- * preview is the whole body, so no separate body is stored.
+ * Only the preview, sensitivity metadata and status are kept: the interface
+ * offers a summary of the exchange, not a clipboard archive. Sensitive previews
+ * stay masked by default, with the raw preview reachable only by an explicit
+ * reveal when the sender did not redact the content.
  */
 export function ClipboardHistory() {
   const engine = useEngine();
@@ -51,16 +53,14 @@ export function ClipboardHistory() {
                   <ArrowDownLeft size={13} />
                 )}
               </span>
-              <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span class="truncate text-body-sm">
                   {share.direction === "sent"
                     ? t("clipboard.to", { name: nameOf(share.device_id) })
                     : t("clipboard.from", { name: nameOf(share.device_id) })}
                 </span>
-                <span class="truncate text-micro text-muted-foreground">
-                  {share.preview || t("clipboard.previewEmpty")}
-                </span>
-              </span>
+                <ClipboardPreview share={share} compact />
+              </div>
               <span class="flex shrink-0 flex-col items-end gap-0.5">
                 <span class="rounded-full bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
                   {t(`clipboard.state.${share.state}`)}

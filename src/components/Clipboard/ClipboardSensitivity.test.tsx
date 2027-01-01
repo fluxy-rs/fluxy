@@ -1,0 +1,177 @@
+import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ClipboardReportInfo } from "../../bindings";
+import { toast } from "../../ui";
+import { makeClipboardReportInfo, makeSettings, makeSnapshot } from "../../test/fixtures";
+import { createMockEngine, type MockEngineOptions } from "../../test/mock-engine";
+import { renderWithEngine, settle } from "../../test/render";
+import { ClipboardSensitivity } from "./ClipboardSensitivity";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function renderSensitivity(options: MockEngineOptions = {}) {
+  const engine = createMockEngine({
+    snapshot: () => makeSnapshot(),
+    clipboardReportsInfo: vi.fn(async () => makeClipboardReportInfo()),
+    ...options,
+  });
+  renderWithEngine(() => <ClipboardSensitivity />, engine);
+  return engine;
+}
+
+describe("ClipboardSensitivity", () => {
+  it("saves the detection and redaction switches through the engine", async () => {
+    const [snapshot, setSnapshot] = createSignal(makeSnapshot());
+    const engine = createMockEngine({
+      snapshot,
+      setClipboardDetectSensitive: vi.fn(async (enabled: boolean) => {
+        const settings = makeSettings({
+          ...snapshot().settings,
+          clipboard_detect_sensitive: enabled,
+        });
+        setSnapshot({ ...snapshot(), settings });
+        return settings;
+      }),
+      setClipboardRedactSensitive: vi.fn(async (enabled: boolean) => {
+        const settings = makeSettings({
+          ...snapshot().settings,
+          clipboard_redact_sensitive: enabled,
+        });
+        setSnapshot({ ...snapshot(), settings });
+        return settings;
+      }),
+      clipboardReportsInfo: vi.fn(async () => makeClipboardReportInfo()),
+    });
+    renderWithEngine(() => <ClipboardSensitivity />, engine);
+    await settle();
+
+    const detect = screen.getByRole("switch", { name: "敏感内容识别与预览遮蔽" });
+    const redact = screen.getByRole("switch", { name: "发送时脱敏敏感内容" });
+    expect(detect).toBeChecked();
+    expect(redact).not.toBeChecked();
+    expect(redact).toBeEnabled();
+
+    fireEvent.click(detect);
+    await waitFor(() => expect(engine.setClipboardDetectSensitive).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(detect).not.toBeChecked());
+    await waitFor(() => expect(redact).toHaveAttribute("aria-disabled", "true"));
+    await waitFor(() => expect(detect).toBeEnabled());
+
+    fireEvent.click(detect);
+    await waitFor(() => expect(engine.setClipboardDetectSensitive).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(redact).toBeEnabled());
+    await waitFor(() => expect(detect).toBeEnabled());
+
+    fireEvent.click(redact);
+    await waitFor(() => expect(engine.setClipboardRedactSensitive).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(redact).toBeChecked());
+  });
+
+  it("disables send-time redaction while detection is off", async () => {
+    renderSensitivity({
+      snapshot: () =>
+        makeSnapshot({
+          settings: makeSettings({
+            clipboard_detect_sensitive: false,
+            clipboard_redact_sensitive: true,
+          }),
+        }),
+    });
+    await settle();
+
+    expect(screen.getByRole("switch", { name: "发送时脱敏敏感内容" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByText(/此项暂不生效/)).toBeInTheDocument();
+  });
+
+  it("toasts an error when saving a setting fails", async () => {
+    const error = vi.spyOn(toast, "error").mockReturnValue("toast-2");
+    renderSensitivity({
+      setClipboardDetectSensitive: vi.fn(async () => {
+        throw new Error("disk full");
+      }),
+    });
+    await settle();
+
+    fireEvent.click(screen.getByRole("switch", { name: "敏感内容识别与预览遮蔽" }));
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith("保存设置失败：disk full"));
+  });
+
+  it("shows the report path and count after loading", async () => {
+    let resolveInfo!: (info: ClipboardReportInfo) => void;
+    const pending = new Promise<ClipboardReportInfo>((resolve) => {
+      resolveInfo = resolve;
+    });
+    renderSensitivity({ clipboardReportsInfo: vi.fn(() => pending) });
+    await settle();
+
+    expect(screen.getByText("正在读取误报记录…")).toBeInTheDocument();
+    resolveInfo(makeClipboardReportInfo({ path: "C:\\data\\fp.jsonl", count: 4 }));
+
+    expect(await screen.findByText("C:\\data\\fp.jsonl")).toBeInTheDocument();
+    expect(screen.getByText("已记录 4 条")).toBeInTheDocument();
+  });
+
+  it("shows a load error with a retry that reloads the reports", async () => {
+    const engine = renderSensitivity({
+      clipboardReportsInfo: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("disk unavailable"))
+        .mockResolvedValueOnce(makeClipboardReportInfo({ path: "C:\\data\\fp.jsonl", count: 2 })),
+    });
+    await settle();
+
+    expect(await screen.findByText("读取误报记录失败：disk unavailable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+
+    await waitFor(() => expect(engine.clipboardReportsInfo).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("C:\\data\\fp.jsonl")).toBeInTheDocument();
+    expect(screen.getByText("已记录 2 条")).toBeInTheDocument();
+  });
+
+  it("opens the report file on desktop and clears it after confirmation", async () => {
+    const info = makeClipboardReportInfo({ path: "C:\\data\\fp.jsonl", count: 2 });
+    const engine = renderSensitivity({
+      clipboardReportsInfo: vi.fn(async () => info),
+      clearClipboardReports: vi.fn(async () =>
+        makeClipboardReportInfo({ path: info.path, count: 0 }),
+      ),
+    });
+    const success = vi.spyOn(toast, "success").mockReturnValue("toast-1");
+    await settle();
+    expect(await screen.findByText("C:\\data\\fp.jsonl")).toBeInTheDocument();
+    expect(screen.getByText("已记录 2 条")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "打开记录文件" }));
+    await waitFor(() => expect(engine.openClipboardReports).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "清空记录" }));
+    expect(screen.getByText("清空误报记录？")).toBeInTheDocument();
+    expect(engine.clearClipboardReports).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "确认清空" }));
+    await waitFor(() => expect(engine.clearClipboardReports).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("已记录 0 条")).toBeInTheDocument();
+    expect(success).toHaveBeenCalledWith("已清空误报记录。");
+  });
+
+  it("hides the open-file action on mobile", async () => {
+    renderSensitivity({
+      desktop: false,
+      clipboardReportsInfo: vi.fn(async () =>
+        makeClipboardReportInfo({ path: "C:\\data\\fp.jsonl", count: 1 }),
+      ),
+    });
+    await settle();
+
+    expect(await screen.findByText("C:\\data\\fp.jsonl")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "打开记录文件" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "清空记录" })).toBeInTheDocument();
+  });
+});

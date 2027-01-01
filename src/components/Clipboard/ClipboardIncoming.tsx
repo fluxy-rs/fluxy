@@ -6,14 +6,15 @@ import { Button } from "../../ui";
 import { formatBytes } from "../../lib/format";
 import { Inbox, X } from "../../lib/icons";
 import type { ClipboardShareView } from "../../bindings";
+import { ClipboardPreview } from "./ClipboardPreview";
 
 /**
  * Offers that are waiting for an answer.
  *
- * The runtime sends a preview, a size, and a digest before consent. The
- * preview is the first 160 characters of the text, so a short value is present
- * in the offer in full; anything beyond it only arrives once this machine
- * accepts. The card shows exactly what a person can decide from.
+ * The runtime sends a preview, a size, and a digest before consent. Sensitive
+ * text arrives as a masked preview with its sensitivity badge; an explicit
+ * reveal uses the separate raw preview and never changes the payload. Anything
+ * beyond the preview only arrives once this machine accepts.
  */
 export function ClipboardIncoming(props: {
   incoming: ClipboardShareView[];
@@ -57,9 +58,7 @@ export function ClipboardIncoming(props: {
                   : t("clipboard.waitingText")}
               </span>
             </div>
-            <p class="line-clamp-3 rounded-md bg-muted px-2 py-1.5 text-label">
-              {share.preview || t("clipboard.previewEmpty")}
-            </p>
+            <ClipboardPreview share={share} />
             <div class="flex items-center justify-between gap-2">
               <span class="font-mono text-micro text-muted-foreground">
                 {formatBytes(share.size_bytes)}

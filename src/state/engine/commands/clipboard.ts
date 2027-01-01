@@ -1,6 +1,14 @@
-import type { ClipboardReceivePolicy, ClipboardShareView } from "../../../bindings";
+import type {
+  ClipboardReceivePolicy,
+  ClipboardReportInfo,
+  ClipboardShareView,
+} from "../../../bindings";
 import {
   acceptClipboard as acceptClipboardCommand,
+  clearClipboardReports as clearClipboardReportsCommand,
+  clipboardReportsInfo as clipboardReportsInfoCommand,
+  openClipboardReports as openClipboardReportsCommand,
+  reportClipboardFalsePositive as reportClipboardFalsePositiveCommand,
   rejectClipboard as rejectClipboardCommand,
   setClipboardPolicy as setClipboardPolicyCommand,
   shareClipboard as shareClipboardCommand,
@@ -17,6 +25,10 @@ export interface ClipboardCommands {
   acceptClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
   rejectClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
   setClipboardPolicy: (deviceId: string, policy: ClipboardReceivePolicy) => Promise<void>;
+  clipboardReportsInfo: () => Promise<ClipboardReportInfo>;
+  reportClipboardFalsePositive: (offerId: string) => Promise<ClipboardReportInfo>;
+  clearClipboardReports: () => Promise<ClipboardReportInfo>;
+  openClipboardReports: () => Promise<void>;
 }
 
 export function createClipboardCommands({
@@ -43,5 +55,9 @@ export function createClipboardCommands({
       await setClipboardPolicyCommand(deviceId, policy);
       await refresh();
     },
+    clipboardReportsInfo: () => clipboardReportsInfoCommand(),
+    reportClipboardFalsePositive: (offerId) => reportClipboardFalsePositiveCommand(offerId),
+    clearClipboardReports: () => clearClipboardReportsCommand(),
+    openClipboardReports: () => openClipboardReportsCommand(),
   };
 }
