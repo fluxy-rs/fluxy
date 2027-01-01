@@ -276,6 +276,45 @@ async fn write_through_plugin(app: tauri::AppHandle, text: String) -> Result<(),
 #[cfg(target_os = "android")]
 const CLIPBOARD_UNAVAILABLE: &str = "the system clipboard is not available on this platform";
 
+/// Read the desktop clipboard text and its platform marker as one consistent
+/// sample. Windows and macOS expose a change counter; without one the text is
+/// read again and must be unchanged. A read that the clipboard changes under
+/// is retried once and then refused rather than returning a mixed pair.
+#[cfg(not(target_os = "android"))]
+fn read_desktop_content(clipboard: &mut arboard::Clipboard) -> Result<ClipboardContent, String> {
+    for _ in 0..2 {
+        let before = clipboard_change_token();
+        let text = clipboard.get_text().map_err(|error| error.to_string())?;
+        let source_mark = crate::clipboard_source::detect_platform_mark();
+        let after = clipboard_change_token();
+        let recheck = if before.is_none() || after.is_none() {
+            Some(clipboard.get_text().map_err(|error| error.to_string())?)
+        } else {
+            None
+        };
+        if read_was_stable(before, after, &text, recheck.as_deref()) {
+            return Ok(ClipboardContent { text, source_mark });
+        }
+    }
+    Err("the clipboard changed while it was read".into())
+}
+
+/// Whether the text and marker read in one probe still describe one clipboard
+/// version. A platform change counter is authoritative when both samples have
+/// it; otherwise the text is read again and must match.
+#[cfg(not(target_os = "android"))]
+fn read_was_stable(
+    before: Option<u64>,
+    after: Option<u64>,
+    text: &str,
+    recheck: Option<&str>,
+) -> bool {
+    match (before, after) {
+        (Some(before), Some(after)) => before == after,
+        _ => recheck == Some(text),
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 fn run_system_clipboard(receiver: mpsc::Receiver<ClipboardRequest>) {
     let mut clipboard: Option<arboard::Clipboard> = None;
@@ -288,13 +327,7 @@ fn run_system_clipboard(receiver: mpsc::Receiver<ClipboardRequest>) {
                 let _ = reply.send(value);
             }
             ClipboardRequest::ReadContent(reply) => {
-                let value = with_clipboard(&mut clipboard, |clipboard| {
-                    let text = clipboard.get_text().map_err(|error| error.to_string())?;
-                    Ok(ClipboardContent {
-                        text,
-                        source_mark: crate::clipboard_source::detect_platform_mark(),
-                    })
-                });
+                let value = with_clipboard(&mut clipboard, read_desktop_content);
                 let _ = reply.send(value);
             }
             ClipboardRequest::Write(text, reply) => {

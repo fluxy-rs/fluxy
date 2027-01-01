@@ -216,7 +216,13 @@ is not a claim that any risk is eliminated.
   X11 KDE password-manager hint, macOS concealed pasteboard types, Windows
   clipboard exclusion formats, Android `EXTRA_IS_SENSITIVE`) or a session-local
   manual mark; both are best effort, and manual marks are keyed by content
-  digest and never persisted. A source-marked value is masked as a whole while
+  digest and never persisted. Desktop reads pair the text and marker with a
+  platform change-counter check (or a text reread where no counter exists) and
+  reject a sample that changed mid-read. A clipboard owner that never answers a
+  marker read makes the probe fall back to content rules; on Windows a
+  delayed-rendering owner can also keep the system clipboard open until it
+  responds, so the probe runs off the clipboard worker. A source-marked value is
+  masked as a whole while
   content rules keep their type-specific masks for the parts they identified; a
   manually sensitive value is masked as a whole with the Custom kind. The
   raw preview is sent only when the payload is not redacted and

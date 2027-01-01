@@ -376,11 +376,16 @@ mod windows {
         let cloud_format = register_format(CLOUD_FORMAT)?;
         let _clipboard = open_clipboard()?;
         let excluded = format_present(excluded_format);
+        if excluded {
+            // Presence alone classifies the value. Do not read the history or
+            // cloud DWORDs here: they can use delayed rendering, and waiting on
+            // them could discard an exclusion marker already observed.
+            return Some(true);
+        }
         let history = value_for_present_format(history_format);
         let cloud = value_for_present_format(cloud_format);
         Some(
-            classify_windows_markers(excluded, history, cloud)
-                == ClipboardSourceMark::WindowsExcluded,
+            classify_windows_markers(false, history, cloud) == ClipboardSourceMark::WindowsExcluded,
         )
     }
 

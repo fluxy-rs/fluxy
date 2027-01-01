@@ -1018,3 +1018,15 @@ fn manual_marks_are_never_evicted_during_the_session() {
         .unwrap();
     assert_eq!(draft.preview, "[••••••••]");
 }
+
+#[test]
+fn a_desktop_read_is_stable_only_across_one_clipboard_version() {
+    assert!(read_was_stable(Some(1), Some(1), "a", None));
+    assert!(!read_was_stable(Some(1), Some(2), "a", None));
+    assert!(read_was_stable(None, None, "a", Some("a")));
+    assert!(!read_was_stable(None, None, "a", Some("b")));
+    assert!(!read_was_stable(None, None, "a", None));
+    // A counter on one side only falls back to the text recheck.
+    assert!(read_was_stable(Some(1), None, "a", Some("a")));
+    assert!(!read_was_stable(Some(1), None, "a", Some("b")));
+}
