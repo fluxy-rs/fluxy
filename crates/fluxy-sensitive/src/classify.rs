@@ -759,38 +759,34 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
             if auth_prefix(&text[value_start..]).is_none() {
                 if is_placeholder(nested) {
                     match placeholder_extent(text, value_start, cached.end) {
-                        Some(until) => {
-                            ignore_before = ignore_before.max(until);
-                            continue;
-                        }
+                        Some(until) => ignore_before = ignore_before.max(until),
                         None => {
                             // Unclosed template: fail closed to the end of the
                             // line, as a fresh parse would, and remember whether
                             // that range is still a whole token.
                             let end = index.line_end(value_start, text.len());
-                            let whole_token = end == index.token_end(value_start, text.len());
-                            cached_unquoted = Some(CachedUnquoted {
-                                start: value_start,
+                            remember_cached_unquoted(
+                                &mut cached_unquoted,
+                                text,
+                                &index,
+                                value_start,
                                 end,
-                                whole_token,
-                            });
-                            if end > value_start && sensitive_key(key.as_str()) {
-                                candidates.push(Candidate::new(
-                                    value_start,
-                                    end,
-                                    SensitivityKind::SecretAssignment,
-                                ));
-                            }
-                            continue;
+                            );
+                            push_assignment_candidate(
+                                &mut candidates,
+                                key.as_str(),
+                                value_start,
+                                end,
+                            );
                         }
                     }
-                }
-                if sensitive_key(key.as_str()) {
-                    candidates.push(Candidate::new(
+                } else {
+                    push_assignment_candidate(
+                        &mut candidates,
+                        key.as_str(),
                         value_start,
                         cached.end,
-                        SensitivityKind::SecretAssignment,
-                    ));
+                    );
                 }
                 continue;
             }
@@ -802,20 +798,9 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
             ValueScan::Skip(until) => ignore_before = ignore_before.max(until),
             ValueScan::Mask(start, end) => {
                 if start == value_start && end > value_start {
-                    let whole_token = end == index.token_end(value_start, text.len());
-                    cached_unquoted = Some(CachedUnquoted {
-                        start: value_start,
-                        end,
-                        whole_token,
-                    });
+                    remember_cached_unquoted(&mut cached_unquoted, text, &index, value_start, end);
                 }
-                if sensitive_key(key.as_str()) {
-                    candidates.push(Candidate::new(
-                        start,
-                        end,
-                        SensitivityKind::SecretAssignment,
-                    ));
-                }
+                push_assignment_candidate(&mut candidates, key.as_str(), start, end);
             }
             ValueScan::Nothing => {}
         }
@@ -834,6 +819,33 @@ struct CachedUnquoted {
     /// reached by fail-closed masking of an unclosed template. Only a real
     /// token boundary lets a nested match trust its suffix as one value.
     whole_token: bool,
+}
+
+/// Remember an unquoted value range and whether its end is a token boundary.
+fn remember_cached_unquoted(
+    cached: &mut Option<CachedUnquoted>,
+    text: &str,
+    index: &ScanIndex,
+    value_start: usize,
+    end: usize,
+) {
+    let whole_token = end == index.token_end(value_start, text.len());
+    *cached = Some(CachedUnquoted {
+        start: value_start,
+        end,
+        whole_token,
+    });
+}
+
+/// Add a secret-assignment span for a sensitive key, ignoring empty ranges.
+fn push_assignment_candidate(candidates: &mut Vec<Candidate>, key: &str, start: usize, end: usize) {
+    if end > start && sensitive_key(key) {
+        candidates.push(Candidate::new(
+            start,
+            end,
+            SensitivityKind::SecretAssignment,
+        ));
+    }
 }
 
 /// Whether a key name looks like it holds a secret.
