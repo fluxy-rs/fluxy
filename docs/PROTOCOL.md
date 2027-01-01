@@ -230,9 +230,12 @@ because it arrived.
      content is not sensitive (or the sender is old and did not classify it).
    - `raw_preview` is the unredacted first 160 characters, sent only when
      `content_redacted` is false and the masked preview differs from the raw
-     one. It exists for explicit reveal on the receiver: the receiver's default
-     view shows `preview` and only renders `raw_preview` after the user asks.
-     When `content_redacted` is true, `raw_preview` MUST be empty.
+     one. The desktop sender appends a trailing ellipsis when the text is longer
+     than 160 characters, so its raw preview can hold 161 characters; `fluxy
+     clipboard` sends exactly the first 160. It exists for explicit reveal on
+     the receiver: the receiver's default view shows `preview` and only renders
+     `raw_preview` after the user asks. When `content_redacted` is true,
+     `raw_preview` MUST be empty.
    - `digest` and `size_bytes` describe the payload that will be sent in
      `CLIPBOARD_TEXT`: the original text when `content_redacted` is false, or
      the fully masked text when it is true.

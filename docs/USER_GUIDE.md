@@ -54,11 +54,11 @@ content includes private keys, JWTs, API keys, credential URLs, secret
 assignments, bank card numbers, Chinese resident ID numbers, and verification
 codes with context. For such content the offer's preview is masked and labelled
 ("Sensitive content · type") and only the masked preview is shown by default;
-the receiver can click **Show** to reveal the raw preview (up to 160 characters
-plus a trailing ellipsis when truncated) and **Hide** to mask it again.
-Ordinary text still shows its first 160 characters, plus a trailing ellipsis
-when truncated. Anything beyond the preview is only transmitted after
-acceptance.
+the receiver can click **Show** to reveal the raw preview (up to 160 characters,
+or 161 in the desktop app where a trailing ellipsis marks truncation) and
+**Hide** to mask it again. Ordinary text still shows its first 160 characters,
+plus a trailing ellipsis in the desktop app when truncated. Anything beyond the
+preview is only transmitted after acceptance.
 
 The offer preview can contain the whole text when the value is 160 characters
 or fewer. If that text was classified as sensitive, it is masked unless revealed;
