@@ -1140,7 +1140,7 @@ fn assignment_value(text: &str, start: usize, index: &ScanIndex) -> ValueScan {
             Some(AuthPrefix::Credentials(offset)) => {
                 let token_start = inner_start + lead + offset;
                 let token_end = index.token_end(token_start, inner_end);
-                if token_end <= lead + offset {
+                if token_end <= token_start {
                     return ValueScan::Skip(literal_end);
                 }
                 let token = &text[token_start..token_end];
