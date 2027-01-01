@@ -56,11 +56,15 @@ pub fn clipboard_report_false_positive(
 /// this session. The next sends of that exact text follow the mark.
 #[tauri::command]
 #[specta::specta]
-pub fn clipboard_mark_current(
+pub async fn clipboard_mark_current(
     state: State<'_, AppState>,
     mark: ClipboardManualMark,
 ) -> Result<(), IpcError> {
-    state.mark_clipboard_current(mark)
+    if !state.clipboard_detection_enabled() {
+        return Err(crate::clipboard::mark_unavailable());
+    }
+    let chat = state.chat.clone();
+    crate::commands::off_thread(move || chat.mark_clipboard_current(mark)).await
 }
 
 /// Override one retained share's sensitivity for local display and reports.
