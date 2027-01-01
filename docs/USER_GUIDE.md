@@ -65,15 +65,20 @@ characters in full.
 
 **Sensitive content detection and preview masking** is on by default and applies
 to this device. Turning it off stops all local classification, masking, labels
-and report recording, restoring plain previews for every offer. While it is on,
-a received preview is classified locally even if the sender's own detection is
-off; while it is off, incoming previews are shown as sent (a sender that already
-redacted its content stays masked).
+and report recording, restoring plain previews for every offer. Send-time
+redaction also has no effect while detection is off: the original text is sent
+even if the redaction switch remains on. While detection is on, a received
+preview is classified locally even if the sender's own detection is off; while
+it is off, incoming previews are shown as sent (a sender that already redacted
+its content stays masked).
 
 **Redact sensitive content when sending** is a global switch and off by default.
 When it is on, the sender replaces sensitive spans in both the preview and the
 transmitted text before sending, so the receiver can never receive the original
 value and **Show** is not available. The receiver is told the sender redacted it.
+Redaction only masks spans the detector recognised: content it does not
+recognise, such as a standalone `123456` with no OTP context, can still be sent
+unchanged even with redaction on.
 
 When a masked item is actually not sensitive, use **Report false positive** on
 the item. This appends one entry to

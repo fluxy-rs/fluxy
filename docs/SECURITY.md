@@ -215,8 +215,11 @@ is not a claim that any risk is eliminated.
   the offer; the raw preview (at most 160 characters) is sent only when the
   payload is not redacted and the masked preview differs, so the receiver can
   explicitly reveal it. A sender that enables the off-by-default redaction
-  switch sends no raw preview and no raw
-  payload. Users can turn detection and masking off, and a user-reported false
+  switch sends no raw preview and no raw payload, but redaction masks only spans
+  the detector recognised: an undetected secret (for example a standalone
+  six-digit code without OTP context) can still be sent, and while detection is
+  off both senders transmit the original text even if the redaction preference
+  remains on. Users can turn detection and masking off, and a user-reported false
   positive is written only to a local report file the user reviews and uploads
   manually (the app never uploads it); that file is the only clipboard-content-
   bearing artefact left on disk and only on an explicit report action. The
