@@ -193,13 +193,18 @@ impl ChatRuntime {
         self.clipboard.mark_current_clipboard(mark)
     }
 
-    /// Apply a manual override to one retained share.
+    /// Apply a manual override to one retained share and announce the updated
+    /// view so other views and in-flight snapshot refreshes see it too.
     pub fn mark_clipboard_share(
         &self,
         offer_id: &str,
         mark: ClipboardManualMark,
     ) -> Result<ClipboardShareView, IpcError> {
-        self.clipboard.mark_share_by_id(offer_id, mark)
+        let share = self.clipboard.mark_share_by_id(offer_id, mark)?;
+        self.emit_clipboard(ClipboardEvent::Updated {
+            share: share.clone(),
+        });
+        Ok(share)
     }
 
     /// Where a retained share's sensitivity came from, for report metadata.

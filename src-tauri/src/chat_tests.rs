@@ -803,3 +803,28 @@ fn network_reset_keeps_manual_marks_but_session_reset_clears_them() {
         .unwrap();
     assert_eq!(after_session.preview, "hunter2");
 }
+
+#[test]
+fn marking_a_share_emits_an_updated_event() {
+    let (_dir, runtime) = runtime();
+    let peer = Uuid::now_v7();
+    let draft = runtime
+        .clipboard
+        .begin_outgoing(peer, "plain words".into())
+        .unwrap();
+    let mut events = runtime.hub.subscribe();
+    let marked = runtime
+        .mark_clipboard_share(&draft.offer_id.to_string(), ClipboardManualMark::Sensitive)
+        .unwrap();
+    assert_eq!(marked.preview, "[••••••••]");
+    match events.try_recv().map(|envelope| envelope.event) {
+        Ok(AppEvent::Clipboard {
+            data: ClipboardEvent::Updated { share },
+        }) => {
+            assert_eq!(share.offer_id, draft.offer_id.to_string());
+            assert_eq!(share.preview, "[••••••••]");
+            assert_eq!(share.raw_preview.as_deref(), Some("plain words"));
+        }
+        other => panic!("expected clipboard update event, got {other:?}"),
+    }
+}

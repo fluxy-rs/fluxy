@@ -788,6 +788,10 @@ pub enum ClipboardEvent {
         size_bytes: u64,
         expires_at_ms: i64,
     },
+    /// A local manual override changed a retained share's display metadata.
+    Updated {
+        share: ClipboardShareView,
+    },
     Accepted {
         offer_id: String,
         device_id: String,

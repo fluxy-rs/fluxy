@@ -117,4 +117,34 @@ describe("clipboard events", () => {
       size_bytes: 20,
     });
   });
+
+  it("applies an updated event to an existing share", () => {
+    const existing = makeShare({
+      offer_id: "offer-updated",
+      preview: "plain words",
+      raw_preview: null,
+      sensitivity: "normal",
+      sensitivity_kinds: [],
+    });
+    const { store, snapshot } = createStore(makeSnapshot({ clipboard: { shares: [existing] } }));
+    const updated = makeShare({
+      ...existing,
+      preview: "[••••••••]",
+      raw_preview: "plain words",
+      sensitivity: "secret",
+      sensitivity_kinds: ["custom"],
+    });
+
+    applyClipboardEvent(store, { type: "updated", share: updated });
+    flush();
+
+    expect(snapshot()!.clipboard.shares[0]).toMatchObject({
+      offer_id: "offer-updated",
+      state: "offered",
+      preview: "[••••••••]",
+      raw_preview: "plain words",
+      sensitivity: "secret",
+      sensitivity_kinds: ["custom"],
+    });
+  });
 });

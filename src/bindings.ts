@@ -321,7 +321,9 @@ export type ChatSnapshot = {
 
 export type ClipboardDirection = "sent" | "received";
 
-export type ClipboardEvent = { type: "offered"; offer_id: string; device_id: string; preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | { type: "offer_received"; offer_id: string; device_id: string; text_preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | { type: "accepted"; offer_id: string; device_id: string } | { type: "applied"; offer_id: string; device_id: string } | { type: "apply_failed"; offer_id: string; device_id: string; code: string; message: string } | { type: "rejected"; offer_id: string; device_id: string };
+export type ClipboardEvent = { type: "offered"; offer_id: string; device_id: string; preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | { type: "offer_received"; offer_id: string; device_id: string; text_preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | 
+/**  A local manual override changed a retained share's display metadata. */
+{ type: "updated"; share: ClipboardShareView } | { type: "accepted"; offer_id: string; device_id: string } | { type: "applied"; offer_id: string; device_id: string } | { type: "apply_failed"; offer_id: string; device_id: string; code: string; message: string } | { type: "rejected"; offer_id: string; device_id: string };
 
 /**
  *  A user's local override for one clipboard item. Manual marks are
