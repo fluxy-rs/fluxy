@@ -379,13 +379,14 @@ are masked and labelled; text outside those spans is kept, and a mask retains
 only the type-specific safe part (for example an API-key prefix plus its last
 four characters, or a card's last four digits). A short value that is entirely
 a detected span is therefore hidden as a whole, while ordinary text remains
-the first 160 characters. The offer also carries the size and a BLAKE3 digest. For a non-redacted value of
-160 characters or fewer, the offer already carries the whole value before
+the first 160 characters (plus a trailing ellipsis when longer). The offer
+also carries the size and a BLAKE3 digest. For a non-redacted value of 160
+characters or fewer, the offer already carries the whole value before
 acceptance: ordinary text in `preview`, sensitive text in `raw_preview` (masked
 in the default display). Text beyond the preview is only transmitted after the
-receiver accepts. A raw preview of at most 160 characters is sent only when the
-payload is not redacted and the masked preview differs, so the receiver can
-explicitly reveal it. With the off-by-default "redact sensitive content when
+receiver accepts. A raw preview of at most 161 characters (160 plus a trailing
+ellipsis when the text is longer) is sent only when the payload is not redacted
+and the masked preview differs, so the receiver can explicitly reveal it. With the off-by-default "redact sensitive content when
 sending" switch on, the sender masks the payload too and sends no raw preview.
 Redaction requires detection: while detection is off, the original text is sent
 even if the redaction switch remains on. Example CLI use:
@@ -481,7 +482,8 @@ clipboard at that moment and classifies it locally: recognised sensitive
 content (private keys, JWTs, API keys, credential URLs, secret assignments,
 bank card numbers, Chinese resident ID numbers, and contextual verification
 codes) has its preview masked and labelled "Sensitive content · type", while
-ordinary text keeps its first-160-character preview. Incoming offers show the
+ordinary text keeps a preview of its first 160 characters (plus a trailing
+ellipsis when truncated). Incoming offers show the
 peer, the default (masked when sensitive) preview, size, a countdown, and a
 **Show / Hide** action that toggles the raw preview when the sender included
 one; nothing is written to the system clipboard until **Accept**. With the

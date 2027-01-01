@@ -212,7 +212,8 @@ is not a claim that any risk is eliminated.
   classify sensitive spans locally (private keys, JWTs, API keys, credential
   URLs, secret assignments, bank card numbers, Chinese resident ID numbers, and
   verification codes with context), mask them in the default preview, and label
-  the offer; the raw preview (at most 160 characters) is sent only when the
+  the offer; the raw preview (at most 161 characters: 160 plus a trailing
+  ellipsis when truncated) is sent only when the
   payload is not redacted and the masked preview differs, so the receiver can
   explicitly reveal it. A sender that enables the off-by-default redaction
   switch sends no raw preview and no raw payload, but redaction masks only spans
