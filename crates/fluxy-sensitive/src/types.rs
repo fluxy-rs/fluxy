@@ -58,7 +58,8 @@ impl From<SensitivityLevel> for i32 {
 pub enum SensitivityKind {
     /// No kind was identified.
     Unspecified = 0,
-    /// A password supplied by a platform marker or a manual mark.
+    /// A password from a platform source marker: bytes the content rules did
+    /// not identify, masked as a whole-value secret.
     Password = 1,
     /// A key with a known provider prefix.
     ApiKey = 2,
@@ -76,7 +77,7 @@ pub enum SensitivityKind {
     CredentialUrl = 8,
     /// The value assigned to a secret-looking name.
     SecretAssignment = 9,
-    /// A user-defined rule.
+    /// A user-defined rule or a manual sensitivity mark.
     Custom = 10,
     /// Anything else marked sensitive.
     Other = 11,
