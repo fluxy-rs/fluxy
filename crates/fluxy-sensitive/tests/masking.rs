@@ -508,3 +508,17 @@ fn repeated_api_key_assignments_do_not_rescan_earlier_candidates() {
     );
     assert!(report.spans.len() >= 4_000);
 }
+
+#[test]
+fn repeated_non_placeholder_dollar_and_percent_values_stay_linear() {
+    // A cached outer token ends only at a delimiter. These repeats all sit in
+    // one long token, so a nested match must decide placeholder status inside
+    // the cached window instead of rescanning the suffix. At this size the
+    // old rescan took tens of seconds; the cached path is effectively instant.
+    for unit in ["a=%a=", "a=$a="] {
+        let text = unit.repeat(20_000);
+        let report = classify(&text);
+        assert_eq!(report.spans.len(), 0, "{unit}");
+        assert!(!report.is_sensitive(), "{unit}");
+    }
+}

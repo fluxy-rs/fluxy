@@ -715,21 +715,27 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
             && value_start >= cached_start
             && value_start < cached_end
         {
-            // The rest of this token was already scanned: it is an ordinary
-            // value (not a placeholder), so a sensitive key masks from its own
-            // value start to the shared token end. Do not reuse the cached end
-            // when the nested value introduces an auth scheme (Bearer/Basic)
-            // or a template placeholder: the real token may continue past the
-            // cached boundary, and the scheme word or placeholder must not be
-            // masked in place of the credential.
+            // The rest of this token was already scanned. Do not reuse the
+            // cached end when the nested value introduces an auth scheme
+            // (Bearer/Basic) or a delimited template placeholder: the real
+            // token may continue past the cached boundary, and the scheme word
+            // or placeholder must not be masked in place of the credential.
+            // Those forms need a fresh parse.
             let nested = &text[value_start..cached_end];
-            let needs_value_parsing = auth_prefix(&text[value_start..]).is_some()
+            let extends_past_cache = auth_prefix(&text[value_start..]).is_some()
                 || nested.starts_with('<')
                 || nested.starts_with("${")
-                || nested.starts_with("{{")
-                || nested.starts_with('$')
-                || nested.starts_with('%');
-            if !needs_value_parsing {
+                || nested.starts_with("{{");
+            if !extends_past_cache {
+                // A plain $VAR or %VAR% placeholder is wholly inside the
+                // cached token, so deciding that needs no rescan; anything
+                // else is an ordinary value ending at cached_end. Calling
+                // assignment_value here would walk the rest of a long token
+                // once per match and make repeated values quadratic.
+                if (nested.starts_with('$') || nested.starts_with('%')) && is_placeholder(nested) {
+                    ignore_before = ignore_before.max(cached_end);
+                    continue;
+                }
                 if sensitive_key(key.as_str()) {
                     candidates.push(Candidate::new(
                         value_start,
