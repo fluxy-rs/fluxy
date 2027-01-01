@@ -354,7 +354,10 @@ impl ChatRuntime {
                 retryable: true,
             });
         }
-        Ok(draft.view)
+        // A local mark can land between the Offered event and this command
+        // response. Return the retained share so the response cannot roll the
+        // newer preview back to the draft's original fields.
+        Ok(self.clipboard.share(draft.offer_id).unwrap_or(draft.view))
     }
 
     pub async fn accept_clipboard(
