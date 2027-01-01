@@ -5,10 +5,19 @@
 //! can outlive the owning process; this module reads it on demand and degrades
 //! to [`ClipboardSourceMark::None`] whenever the platform cannot answer.
 //!
-//! The probe is best effort and bounded: every platform path returns quickly
-//! and never panics. On Android the mark arrives through the mobile plugin
-//! with the clipboard read, so [`detect_platform_mark`] returns
-//! [`ClipboardSourceMark::None`] there.
+//! The probe is best effort and bounded: Linux and Windows run on a helper
+//! thread with a deadline so a stuck X server or a delayed-rendering clipboard
+//! owner cannot wedge the sole clipboard worker. At most one probe is in flight
+//! at a time; a still-stuck probe makes later probes answer `None` immediately.
+//! On Android the mark arrives through the mobile plugin with the clipboard
+//! read, so [`detect_platform_mark`] returns [`ClipboardSourceMark::None`] there.
+
+#[cfg(any(target_os = "linux", windows, test))]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(any(target_os = "linux", windows, test))]
+use std::sync::mpsc;
+#[cfg(any(target_os = "linux", windows, test))]
+use std::time::Duration;
 
 /// A platform marker that says the clipboard content came from a sensitive
 /// source (a password manager, for example).
@@ -71,6 +80,47 @@ pub fn detect_platform_mark() -> ClipboardSourceMark {
     {
         ClipboardSourceMark::None
     }
+}
+
+/// Run one platform probe on a helper thread and wait at most `deadline`.
+///
+/// A platform call can block indefinitely (X11 connection setup or a Windows
+/// clipboard owner delaying rendering). The helper keeps ownership of its
+/// platform resources until the call returns; the clipboard worker only waits
+/// up to the deadline. The busy guard is released when the helper finishes,
+/// including on panic, and stays set while a timed-out helper is still stuck.
+#[cfg(any(target_os = "linux", windows, test))]
+fn bounded_probe(
+    busy: &'static AtomicBool,
+    deadline: Duration,
+    probe: impl FnOnce() -> Option<bool> + Send + 'static,
+) -> Option<bool> {
+    if busy
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return None;
+    }
+    struct BusyGuard(&'static AtomicBool);
+    impl Drop for BusyGuard {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Release);
+        }
+    }
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let spawned = std::thread::Builder::new()
+        .name("fluxy-clipboard-mark".into())
+        .spawn(move || {
+            let guard = BusyGuard(busy);
+            let marked = probe().unwrap_or(false);
+            drop(guard);
+            let _ = sender.send(marked);
+        });
+    if spawned.is_err() {
+        busy.store(false, Ordering::Release);
+        return None;
+    }
+    receiver.recv_timeout(deadline).ok()
 }
 
 /// Linux/X11: whether the property bytes for `x-kde-passwordManagerHint` carry
@@ -140,6 +190,7 @@ fn classify_windows_markers(
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
 
     use x11rb::connection::Connection;
@@ -147,18 +198,21 @@ mod linux {
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, CreateWindowAux, Window, WindowClass};
     use x11rb::{CURRENT_TIME, NONE};
 
-    use super::{ClipboardSourceMark, kde_hint_is_secret};
+    use super::{ClipboardSourceMark, bounded_probe, kde_hint_is_secret};
 
     const KDE_HINT_TARGET: &[u8] = b"x-kde-passwordManagerHint";
     const PROBE_PROPERTY: &[u8] = b"FLUXY_SENSITIVE_HINT";
     /// Short enough that an unresponsive owner cannot stall a clipboard read.
     const WAIT_TIMEOUT: Duration = Duration::from_millis(80);
     const POLL_INTERVAL: Duration = Duration::from_millis(2);
+    /// Covers connection setup, atom round trips and the selection wait.
+    const PROBE_DEADLINE: Duration = Duration::from_millis(200);
     /// 32-bit words to request; `secret` fits many times over.
     const MAX_PROPERTY_WORDS: u32 = 64;
+    static BUSY: AtomicBool = AtomicBool::new(false);
 
     pub(super) fn detect() -> ClipboardSourceMark {
-        if probe().unwrap_or(false) {
+        if bounded_probe(&BUSY, PROBE_DEADLINE, probe).unwrap_or(false) {
             ClipboardSourceMark::KdePasswordManagerHint
         } else {
             ClipboardSourceMark::None
@@ -274,6 +328,7 @@ mod macos {
 
 #[cfg(windows)]
 mod windows {
+    use std::sync::atomic::AtomicBool;
     use std::time::Duration;
 
     use windows_sys::Win32::Foundation::HANDLE;
@@ -284,7 +339,8 @@ mod windows {
     use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 
     use super::{
-        ClipboardSourceMark, WindowsFormatValue, classify_windows_markers, dword_bytes_are_zero,
+        ClipboardSourceMark, WindowsFormatValue, bounded_probe, classify_windows_markers,
+        dword_bytes_are_zero,
     };
 
     const EXCLUDED_FORMAT: &str = "ExcludeClipboardContentFromMonitorProcessing";
@@ -292,6 +348,11 @@ mod windows {
     const CLOUD_FORMAT: &str = "CanUploadToCloudClipboard";
     const OPEN_ATTEMPTS: u32 = 6;
     const OPEN_RETRY_DELAY: Duration = Duration::from_millis(8);
+    /// Bounds the clipboard worker wait. A delayed-rendering owner can hold
+    /// `GetClipboardData` longer; that helper stays busy (and keeps the
+    /// clipboard open) until the owner answers, while the worker moves on.
+    const PROBE_DEADLINE: Duration = Duration::from_millis(200);
+    static BUSY: AtomicBool = AtomicBool::new(false);
 
     /// Closes the clipboard on every exit path.
     struct ClipboardGuard;
@@ -303,20 +364,24 @@ mod windows {
     }
 
     pub(super) fn detect() -> ClipboardSourceMark {
-        let (Some(excluded_format), Some(history_format), Some(cloud_format)) = (
-            register_format(EXCLUDED_FORMAT),
-            register_format(HISTORY_FORMAT),
-            register_format(CLOUD_FORMAT),
-        ) else {
-            return ClipboardSourceMark::None;
-        };
-        let Some(_clipboard) = open_clipboard() else {
-            return ClipboardSourceMark::None;
-        };
+        match bounded_probe(&BUSY, PROBE_DEADLINE, probe) {
+            Some(true) => ClipboardSourceMark::WindowsExcluded,
+            _ => ClipboardSourceMark::None,
+        }
+    }
+
+    fn probe() -> Option<bool> {
+        let excluded_format = register_format(EXCLUDED_FORMAT)?;
+        let history_format = register_format(HISTORY_FORMAT)?;
+        let cloud_format = register_format(CLOUD_FORMAT)?;
+        let _clipboard = open_clipboard()?;
         let excluded = format_present(excluded_format);
         let history = value_for_present_format(history_format);
         let cloud = value_for_present_format(cloud_format);
-        classify_windows_markers(excluded, history, cloud)
+        Some(
+            classify_windows_markers(excluded, history, cloud)
+                == ClipboardSourceMark::WindowsExcluded,
+        )
     }
 
     fn register_format(name: &str) -> Option<u32> {
@@ -499,5 +564,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    static STUCK_BUSY: AtomicBool = AtomicBool::new(false);
+
+    #[test]
+    fn a_stuck_probe_times_out_and_blocks_further_probes_until_it_finishes() {
+        let (release, wait) = mpsc::channel::<()>();
+        let first = bounded_probe(&STUCK_BUSY, Duration::from_millis(15), move || {
+            let _ = wait.recv();
+            Some(true)
+        });
+        assert_eq!(
+            first, None,
+            "a probe blocked past the deadline must report nothing"
+        );
+        assert_eq!(
+            bounded_probe(&STUCK_BUSY, Duration::from_millis(15), || Some(true)),
+            None,
+            "at most one probe may be in flight"
+        );
+        release.send(()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while STUCK_BUSY.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!STUCK_BUSY.load(Ordering::Acquire));
+        assert_eq!(
+            bounded_probe(&STUCK_BUSY, Duration::from_secs(1), || Some(true)),
+            Some(true),
+            "the next probe runs once the stuck helper finishes"
+        );
     }
 }
