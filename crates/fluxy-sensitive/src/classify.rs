@@ -367,8 +367,16 @@ fn private_key_candidates(text: &str) -> Vec<Candidate> {
         };
         if let Some(label) = captures.name("begin") {
             // A second BEGIN before any END means the earlier header never
-            // closed. Blocks do not nest, so the latest header owns the next
-            // matching END.
+            // closed. Mask that earlier block up to the new header rather than
+            // overwriting it and leaving its body readable; blocks do not
+            // nest, so the latest header owns the next matching END.
+            if let Some((_, previous_start)) = open {
+                candidates.push(Candidate::new(
+                    previous_start,
+                    marker.start(),
+                    SensitivityKind::PrivateKey,
+                ));
+            }
             open = Some((label.as_str(), marker.start()));
         } else if let Some(label) = captures.name("end")
             && let Some((open_label, start)) = open
@@ -907,9 +915,11 @@ fn line_end(text: &str, from: usize) -> usize {
 /// Extent of a placeholder that starts at start and whose first token ends at
 /// token_end. Template forms with closing delimiters extend to the closing
 /// delimiter within the same line, so keys inside them are not mistaken for
-/// assignments. An unterminated template is skipped only up to the end of its
-/// line or the bounded scan window, whichever comes first.
-fn placeholder_extent(text: &str, start: usize, token_end: usize) -> usize {
+/// assignments. A complete non-delimited placeholder returns its token end.
+/// A delimited template with no closing delimiter inside the bounded window
+/// returns None; the caller masks the rest of the line to fail closed instead
+/// of letting an unclosed template hide a real secret from the scan.
+fn placeholder_extent(text: &str, start: usize, token_end: usize) -> Option<usize> {
     let token = &text[start..token_end];
     let closing = if token.starts_with("{{") {
         Some("}}")
@@ -921,19 +931,16 @@ fn placeholder_extent(text: &str, start: usize, token_end: usize) -> usize {
         None
     };
     let Some(closing) = closing else {
-        return token_end;
+        return Some(token_end);
     };
     if token.ends_with(closing) {
-        return token_end;
+        return Some(token_end);
     }
-    // A template that never closes must not make this scan walk the rest of a
-    // huge line once per match; after the bounded window the text is treated
-    // as ordinary content again (which can only fail closed: a real secret
-    // found there is still masked).
+    // Bounding the window keeps scanning linear on malformed input.
     let stop = bounded_line_end(text, token_end, PLACEHOLDER_SCAN_LIMIT);
     match text[token_end..stop].find(closing) {
-        Some(offset) => token_end + offset + closing.len(),
-        None => stop,
+        Some(offset) => Some(token_end + offset + closing.len()),
+        None => None,
     }
 }
 
@@ -1015,7 +1022,10 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
             }
             let token = &text[token_start..token_end];
             if is_placeholder(token) {
-                return ValueScan::Skip(placeholder_extent(text, token_start, token_end));
+                return match placeholder_extent(text, token_start, token_end) {
+                    Some(until) => ValueScan::Skip(until),
+                    None => ValueScan::Mask(token_start, line_end(text, token_start)),
+                };
             }
             ValueScan::Mask(token_start, token_end)
         }
@@ -1026,7 +1036,10 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
             }
             let value = &text[start..end];
             if is_placeholder(value) {
-                return ValueScan::Skip(placeholder_extent(text, start, end));
+                return match placeholder_extent(text, start, end) {
+                    Some(until) => ValueScan::Skip(until),
+                    None => ValueScan::Mask(start, line_end(text, start)),
+                };
             }
             ValueScan::Mask(start, end)
         }

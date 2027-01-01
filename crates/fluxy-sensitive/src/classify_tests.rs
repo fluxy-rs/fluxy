@@ -289,5 +289,10 @@ fn an_unclosed_placeholder_scan_does_not_slice_inside_a_multibyte_character() {
     // bytes later, two bytes into a 3-byte character.
     let text = format!("password=${{aaaa\"{}", "中".repeat(200));
     let report = classify(&text);
-    assert!(!report.is_sensitive());
+    // An unclosed template after a secret key fails closed: the value is
+    // masked to the end of the line rather than skipped.
+    assert!(report.is_sensitive());
+    let masked = crate::apply_masks(&text, &report);
+    assert_eq!(masked, "password=[••••••••]");
+    assert!(!masked.contains("aaaa"));
 }

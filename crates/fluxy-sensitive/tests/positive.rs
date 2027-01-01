@@ -829,6 +829,39 @@ fn incomplete_private_key_blocks_are_masked_to_the_end() {
 }
 
 #[test]
+fn an_earlier_unclosed_private_key_is_masked_when_another_begins() {
+    let text = "-----BEGIN RSA PRIVATE KEY-----\nFIRST-KEY-BODY\n-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----";
+    let first_start = 0;
+    let second_start = find_once(text, "-----BEGIN RSA PRIVATE KEY-----\nMIIB").0;
+    let report = fluxy_sensitive::classify(text);
+    assert_eq!(report.spans.len(), 2, "{report:?}");
+    assert_eq!(report.spans[0].start, first_start);
+    assert_eq!(report.spans[0].end, second_start);
+    assert_eq!(report.spans[1].start, second_start);
+    assert_eq!(report.spans[1].end, text.len());
+    assert!(report.spans.iter().all(|span| span.kind == PrivateKey));
+    let masked = fluxy_sensitive::apply_masks(text, &report);
+    assert!(!masked.contains("FIRST-KEY-BODY"), "{masked}");
+    assert!(!masked.contains("MIIB"), "{masked}");
+    assert!(!masked.contains("PRIVATE KEY"), "{masked}");
+}
+
+#[test]
+fn unclosed_template_values_after_a_secret_key_fail_closed() {
+    for (text, secret) in [
+        ("password={{ token=abc123", "abc123"),
+        ("password=${token=abc123", "abc123"),
+        ("password=${hunter2", "hunter2"),
+    ] {
+        let report = fluxy_sensitive::classify(text);
+        assert!(report.is_sensitive(), "{text}");
+        let masked = fluxy_sensitive::apply_masks(text, &report);
+        assert!(!masked.contains(secret), "{text} -> {masked}");
+        assert_eq!(masked, "password=[••••••••]", "{text}");
+    }
+}
+
+#[test]
 fn redis_style_credential_url_with_an_empty_user_is_masked() {
     let text = "redis://:s3cret@localhost:6379/0";
     assert_one_raw(
