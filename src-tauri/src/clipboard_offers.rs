@@ -85,6 +85,17 @@ impl ClipboardState {
         };
         let preview = masked_preview;
         let payload = if content_redacted { masked } else { text };
+        if payload.len() > max_bytes {
+            // Masks can be longer than the text they replace. Reject the
+            // expanded payload before creating pending state or a share that
+            // the command worker would only reject later.
+            return Err(IpcError {
+                code: "clipboard_too_large".into(),
+                code_number: 4303,
+                message: format!("clipboard text exceeds the {max_bytes} byte limit"),
+                retryable: false,
+            });
+        }
         let digest = *blake3::hash(payload.as_bytes()).as_bytes();
         if self.is_recent_applied(&digest) {
             return Err(IpcError {

@@ -88,6 +88,27 @@ impl ChatRuntime {
             );
         }
         if offer.sensitivity == SensitivityLevel::Unspecified {
+            if offer.content_redacted {
+                // Unknown or absent sensitivity must not clear the sender's
+                // redaction flag: the receiver still gets only masked text and
+                // must not be offered a raw preview.
+                return self.clipboard.receive_offer_with_meta(
+                    device_id,
+                    IncomingOffer {
+                        offer_id: offer.offer_id,
+                        size_bytes: offer.size_bytes,
+                        digest: offer.digest,
+                        preview: offer.preview,
+                        ttl_ms: offer.ttl_ms,
+                        meta: IncomingOfferMeta {
+                            sensitivity: SensitivityLevel::Normal,
+                            sensitivity_kinds: offer.sensitivity_kinds,
+                            raw_preview: None,
+                            content_redacted: true,
+                        },
+                    },
+                );
+            }
             // Older sender: no metadata. Classify its raw preview locally and
             // mask the display preview; keep the raw preview for explicit
             // reveal when it differs.

@@ -46,6 +46,14 @@ pub fn clipboard_report_false_positive(
     state: State<'_, AppState>,
     offer_id: String,
 ) -> Result<ClipboardReportInfo, IpcError> {
+    if !state.clipboard_detection_enabled() {
+        return Err(IpcError {
+            code: "clipboard_report_disabled".into(),
+            code_number: 4306,
+            message: "sensitive-content detection is off; false positives are not recorded".into(),
+            retryable: false,
+        });
+    }
     let dir = state
         .engine_data_dir()
         .ok_or_else(|| IpcError::internal("the data directory is unavailable"))?;

@@ -809,3 +809,80 @@ fn placeholder_values_do_not_hide_a_later_real_assignment() {
         "password={{ token: abc123 }} token=[••••••••]",
     );
 }
+
+#[test]
+fn a_luhn_valid_resident_id_keeps_the_id_mask_not_the_card_mask() {
+    // 110105199001010256 passes both the resident-ID checksum and Luhn.
+    let text = "id 110105199001010256 ok";
+    assert_one_raw(text, "110105199001010256", NationalId, "id [••••••••] ok");
+}
+
+#[test]
+fn incomplete_private_key_blocks_are_masked_to_the_end() {
+    for sample in [
+        "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n",
+        "-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END EC PRIVATE KEY-----",
+        "-----BEGIN RSA PRIVATE KEY-----",
+    ] {
+        assert_one(sample, 0, sample.len(), PrivateKey, HIDDEN);
+    }
+}
+
+#[test]
+fn redis_style_credential_url_with_an_empty_user_is_masked() {
+    let text = "redis://:s3cret@localhost:6379/0";
+    assert_one_raw(
+        text,
+        "s3cret",
+        CredentialUrl,
+        "redis://:••••@localhost:6379/0",
+    );
+}
+
+#[test]
+fn an_unterminated_quoted_secret_is_masked_to_the_end_of_the_line() {
+    assert_one_raw(
+        "password=\"hunter2",
+        "hunter2",
+        SecretAssignment,
+        "password=\"[••••••••]",
+    );
+    assert_one_raw(
+        "password='hunter2 and more",
+        "hunter2 and more",
+        SecretAssignment,
+        "password='[••••••••]",
+    );
+}
+
+#[test]
+fn cli_flag_style_assignments_are_masked() {
+    for (text, value, expected) in [
+        ("--password=hunter2", "hunter2", "--password=[••••••••]"),
+        ("-Password=hunter2", "hunter2", "-Password=[••••••••]"),
+        ("--token=abc123", "abc123", "--token=[••••••••]"),
+        ("--api-key=abc123", "abc123", "--api-key=[••••••••]"),
+    ] {
+        assert_one_raw(text, value, SecretAssignment, expected);
+    }
+}
+
+#[test]
+fn camel_case_secret_keys_are_masked() {
+    for key in [
+        "accessToken",
+        "privateKey",
+        "clientSecret",
+        "refreshToken",
+        "APIKey",
+        "apiKey",
+    ] {
+        let text = format!("{key}=abc123");
+        assert_one_raw(
+            &text,
+            "abc123",
+            SecretAssignment,
+            &format!("{key}=[••••••••]"),
+        );
+    }
+}

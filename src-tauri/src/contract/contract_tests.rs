@@ -396,6 +396,7 @@ fn clipboard_sensitivity_switches_default_and_persist() {
 
     let detect = state.set_clipboard_detect_sensitive(false).unwrap();
     assert!(!detect.clipboard_detect_sensitive);
+    assert!(!state.clipboard_detection_enabled());
     let redact = state.set_clipboard_redact_sensitive(true).unwrap();
     assert!(redact.clipboard_redact_sensitive);
     assert!(!redact.clipboard_detect_sensitive);

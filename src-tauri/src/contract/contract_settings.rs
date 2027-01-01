@@ -116,6 +116,15 @@ impl AppState {
             .map_err(|_| IpcError::internal("engine state poisoned"))
     }
 
+    /// Whether the local sensitive-content detection master switch is on.
+    /// The report command checks this so a share retained from before the
+    /// switch was turned off cannot still produce new report entries.
+    pub fn clipboard_detection_enabled(&self) -> bool {
+        self.lock_engine()
+            .map(|engine| engine.config().clipboard_detect_sensitive)
+            .unwrap_or(true)
+    }
+
     pub fn status(&self) -> Result<EngineStatusView, IpcError> {
         let engine = self.lock_engine()?;
         Ok(engine.status().into())

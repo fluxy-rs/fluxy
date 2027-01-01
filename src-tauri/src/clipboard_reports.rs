@@ -29,6 +29,28 @@ pub fn report_path(data_dir: &Path) -> PathBuf {
     data_dir.join(REPORT_FILE_NAME)
 }
 
+/// Open (creating if needed) the report file for append with owner-only
+/// permissions on Unix. The file may contain raw clipboard previews, so it
+/// must not be readable by other local accounts even if the process umask
+/// would normally make a new file group/world readable. An existing file with
+/// looser permissions is tightened before new content is written.
+fn open_report_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(file)
+}
+
 fn report_unavailable(message: impl Into<String>) -> IpcError {
     IpcError {
         code: "clipboard_report_failed".into(),
@@ -115,9 +137,15 @@ pub fn append_report(
         report_unavailable(format!("cannot create the data directory: {error}"))
     })?;
     let path = report_path(data_dir);
+    let mut line = serde_json::to_string(&record(share)).map_err(|error| {
+        report_unavailable(format!("cannot encode the false-positive report: {error}"))
+    })?;
+    line.push('\n');
     let count = count_reports(&path);
     let size = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-    if count >= MAX_REPORT_COUNT || size >= MAX_REPORT_BYTES {
+    // Check the size the file would have after this append, not the size
+    // before it, so a file just below the cap cannot overshoot it.
+    if count >= MAX_REPORT_COUNT || size.saturating_add(line.len() as u64) > MAX_REPORT_BYTES {
         return Err(IpcError {
             code: "clipboard_report_full".into(),
             code_number: 4306,
@@ -126,14 +154,7 @@ pub fn append_report(
             retryable: false,
         });
     }
-    let mut line = serde_json::to_string(&record(share)).map_err(|error| {
-        report_unavailable(format!("cannot encode the false-positive report: {error}"))
-    })?;
-    line.push('\n');
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
+    let mut file = open_report_file(&path)
         .map_err(|error| report_unavailable(format!("cannot open the report file: {error}")))?;
     file.write_all(line.as_bytes())
         .map_err(|error| report_unavailable(format!("cannot write the report file: {error}")))?;
@@ -165,10 +186,7 @@ pub fn ensure_report_file(data_dir: &Path) -> Result<PathBuf, IpcError> {
         report_unavailable(format!("cannot create the data directory: {error}"))
     })?;
     let path = report_path(data_dir);
-    OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
+    open_report_file(&path)
         .map_err(|error| report_unavailable(format!("cannot create the report file: {error}")))?;
     Ok(path)
 }
@@ -273,5 +291,38 @@ mod tests {
         let info = report_info(dir.path());
         assert_eq!(info.count, 0);
         assert!(!report_path(dir.path()).exists());
+    }
+
+    #[test]
+    fn an_append_that_would_overshoot_the_byte_cap_is_refused_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = report_path(dir.path());
+        let almost_full = (MAX_REPORT_BYTES - 8) as usize;
+        fs::write(&path, "x".repeat(almost_full)).unwrap();
+        let error = append_report(dir.path(), &share(None, "preview")).unwrap_err();
+        assert_eq!(error.code, "clipboard_report_full");
+        assert!(!error.retryable);
+        assert_eq!(fs::metadata(&path).unwrap().len(), almost_full as u64);
+        assert!(!fs::read_to_string(&path).unwrap().contains('\n'));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn report_files_are_owner_only_on_unix() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = ensure_report_file(dir.path()).unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        // Tighten a pre-existing loose file before appending sensitive data.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        append_report(dir.path(), &share(None, "preview")).unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 }

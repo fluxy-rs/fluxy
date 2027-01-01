@@ -205,3 +205,20 @@ fn a_key_prefixed_with_an_ordinary_word_still_matches_its_secret_segment() {
     let text = "foo_password=abc123";
     assert_one_raw(text, "abc123", SecretAssignment, "foo_password=[••••••••]");
 }
+
+#[test]
+fn an_assignment_extending_beyond_an_inner_mask_masks_the_uncovered_parts() {
+    let text = "password=\"see 4111 1111 1111 1111 here\"";
+    let report = fluxy_sensitive::classify(text);
+    let masked = fluxy_sensitive::apply_masks(text, &report);
+    assert!(
+        masked.contains("[•••• 1111]"),
+        "the inner card keeps its specific mask: {masked}"
+    );
+    assert!(!masked.contains("see"), "{masked}");
+    assert!(!masked.contains("here"), "{masked}");
+    assert!(!masked.contains("4111"), "{masked}");
+    let kinds: Vec<_> = report.spans.iter().map(|span| span.kind).collect();
+    assert!(kinds.contains(&BankCard), "{kinds:?}");
+    assert!(kinds.contains(&SecretAssignment), "{kinds:?}");
+}

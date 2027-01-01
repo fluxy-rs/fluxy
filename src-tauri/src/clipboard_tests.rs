@@ -680,3 +680,23 @@ fn legacy_preview_from_old_sender_is_classified_and_masked_locally() {
         }] if text_preview == KEY_MASKED && raw_preview.as_deref() == Some(KEY_TEXT)
     ));
 }
+
+#[test]
+fn redaction_that_expands_past_the_limit_is_rejected_before_pending_state() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let text = "otp 123456";
+    // The original text is 10 bytes (under the 16-byte limit), but the OTP
+    // mask expands it past the limit.
+    let error = state
+        .begin_outgoing_with_policy(device, text.into(), 16, true, true)
+        .unwrap_err();
+    assert_eq!(error.code, "clipboard_too_large");
+    assert!(state.snapshot().shares.is_empty());
+    // Without redaction the original still fits.
+    assert!(
+        state
+            .begin_outgoing_with_policy(device, text.into(), 16, true, false)
+            .is_ok()
+    );
+}

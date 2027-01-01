@@ -374,14 +374,17 @@ the application-level `MESSAGE_ACK`. The legacy `connect` command combines
 pairing or resume with an optional `--message` for compatibility.
 
 Clipboard sharing is a two-step exchange. The sender classifies the text
-locally, offers a default display preview (sensitive spans masked and labelled,
-so for sensitive text of 160 characters or fewer the masked preview hides the
-whole value; ordinary text remains the first 160 characters), size, and BLAKE3
-digest; the receiver must accept before the full text is sent. A raw preview of
-at most 160 characters is sent only when the payload is not redacted and the
-masked preview differs, so the receiver can explicitly reveal it. With the
-off-by-default "redact sensitive content when sending" switch on, the sender
-masks the payload too and sends no raw preview:
+locally and offers a default display preview in which detected sensitive spans
+are masked and labelled; text outside those spans is kept, and a mask retains
+only the type-specific safe part (for example an API-key prefix plus its last
+four characters, or a card's last four digits). A short value that is entirely
+a detected span is therefore hidden as a whole, while ordinary text remains
+the first 160 characters. The offer also carries the size and a BLAKE3 digest;
+the receiver must accept before the full text is sent. A raw preview of at most
+160 characters is sent only when the payload is not redacted and the masked
+preview differs, so the receiver can explicitly reveal it. With the off-by-
+default "redact sensitive content when sending" switch on, the sender masks the
+payload too and sends no raw preview:
 
 ```bash
 cargo run -p fluxy-cli -- clipboard 127.0.0.1:xxxxx \
@@ -390,9 +393,11 @@ cargo run -p fluxy-cli -- clipboard 127.0.0.1:xxxxx \
 
 `clipboard` waits up to 90 seconds for the receiver's decision, then prints
 `clipboard-applied` only after the final ACK. The text is capped at 1 MiB and is
-never written to disk or logs; the CLI masks sensitive text in the previews it
-sends, and the headless `serve` log omits previews entirely. A headless
-`serve` has no consent UI and rejects offers with `cli_no_consent`.
+never written to disk or logs; the CLI reads the same config file, so the
+detection and redaction switches apply to `fluxy clipboard` too (with detection
+off it sends a plain offer; with redaction on it sends only masked text). The
+headless `serve` log omits previews entirely. A headless `serve` has no consent
+UI and rejects offers with `cli_no_consent`.
 
 File transfer is a receiver-driven pull over the same session. `transfer-send`
 offers one file, `transfer-recv` accepts it and reports the final root hash:

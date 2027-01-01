@@ -535,6 +535,25 @@ fn local_detection_on_masks_a_normal_sender_preview() {
 }
 
 #[test]
+fn unknown_sensitivity_keeps_the_redaction_flag_and_no_reveal_preview() {
+    let (_dir, runtime, _backend) = watching_runtime("");
+    let device = Uuid::now_v7();
+    trust_with_policy(&runtime, device, fluxy_core::ClipboardPolicy::Ask);
+    let mut redacted = sensitive_offer(true, Some(KEY_TEXT));
+    redacted.sensitivity = SensitivityLevel::Unspecified;
+    assert!(
+        runtime
+            .handle_clipboard_offer("Peer", device, redacted)
+            .unwrap()
+            .is_none()
+    );
+    let share = runtime.clipboard.snapshot().shares.pop().unwrap();
+    assert_eq!(share.preview, KEY_MASKED);
+    assert!(share.raw_preview.is_none());
+    assert!(share.content_redacted);
+}
+
+#[test]
 fn policy_rejection_keeps_the_preview_out_of_shares_and_events() {
     let (_dir, runtime) = runtime();
     let device = Uuid::now_v7();

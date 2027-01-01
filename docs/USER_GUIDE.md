@@ -77,9 +77,10 @@ value and **Show** is not available. The receiver is told the sender redacted it
 
 When a masked item is actually not sensitive, use **Report false positive** on
 the item. This appends one entry to
-`clipboard-sensitivity-reports.jsonl` in the application data directory; the
-settings page shows the path, lets you open or clear the file, and explains that
-it may contain clipboard content. The app never uploads it: review the file,
+`clipboard-sensitivity-reports.jsonl` in the application data directory. Open
+**Clipboard → Sensitive content → False-positive reports** to see the path,
+open the file (a desktop action), or clear it; the section explains that the
+file may contain clipboard content. The app never uploads it: review the file,
 remove anything sensitive, and attach it to an issue manually.
 
 | Per-device policy | Behaviour |

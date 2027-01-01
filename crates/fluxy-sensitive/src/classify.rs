@@ -102,7 +102,7 @@ static CREDENTIAL_URL_RE: LazyLock<Regex> = LazyLock::new(|| {
     // host would swallow a second URL that follows without a space. The
     // password, which is the only captured part, may contain ':'.
     Regex::new(concat!(
-        r"[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]+:",
+        r"[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:",
         r"(?P<password>[^\s/@]+)",
         r"@(?:\[[0-9A-Fa-f:.]+\]|[^\s/:@,;'<>()\[\]{}?#]+)(?::[0-9]+)?",
     ))
@@ -122,11 +122,14 @@ static ASSIGNMENT_RE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Classify clipboard text.
 ///
-/// Rules run in this order: private key, JWT, API key, credential URL, bank
-/// card, national ID, OTP, secret assignment. A candidate that overlaps a span
-/// already selected by an earlier rule is dropped, so the more specific kind
-/// keeps its mask. The returned spans are sorted by start and never overlap.
-/// Every offset is a byte offset on a UTF-8 character boundary.
+/// Rules run in this order: private key, JWT, API key, credential URL,
+/// national ID, bank card, OTP, secret assignment. A candidate that overlaps a
+/// span already selected by an earlier rule loses the overlapping part to the
+/// more specific kind; any uncovered part of the candidate is still masked.
+/// National ID runs before bank card so a Luhn-valid 18-digit ID keeps the
+/// stronger no-character mask instead of exposing its last four digits. The
+/// returned spans are sorted by start and never overlap. Every offset is a
+/// byte offset on a UTF-8 character boundary.
 pub fn classify(text: &str) -> SensitivityReport {
     if text.is_empty() {
         return SensitivityReport::default();
@@ -138,8 +141,8 @@ pub fn classify(text: &str) -> SensitivityReport {
         jwt_candidates(text),
         api_key_candidates(text),
         credential_url_candidates(text),
-        bank_card_candidates(text),
         national_id_candidates(text),
+        bank_card_candidates(text),
         otp_candidates(text),
         secret_assignment_candidates(text),
     ] {
@@ -166,7 +169,21 @@ pub fn classify(text: &str) -> SensitivityReport {
     }
 }
 
-/// Keep the candidates that do not overlap anything selected so far.
+/// Merge candidates into `selected`, keeping it sorted by start and
+/// non-overlapping.
+///
+/// A candidate that overlaps an already-selected span is not dropped as a
+/// whole: the uncovered parts of a broader candidate are still masked. That
+/// matters when a generic rule (for example a quoted secret assignment) sees
+/// more than a specific rule inside it (for example a card number): the
+/// specific mask is kept for the overlapping part and the surrounding secret
+/// characters are masked with the candidate's kind. A candidate fully covered
+/// by existing spans adds nothing.
+///
+/// Both lists are kept sorted so overlap lookup is a binary search, and the
+/// per-rule additions are merged once. A large clipboard with thousands of
+/// assignments therefore stays O(n log n) instead of comparing every candidate
+/// against every selected span.
 fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<SensitiveSpan>) {
     // Stable order: earliest first, and for equal starts the longer span
     // first, so a value that contains another candidate masks the whole value.
@@ -175,21 +192,79 @@ fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<SensitiveSpan>) {
             .cmp(&right.start)
             .then_with(|| right.end.cmp(&left.end))
     });
+    let mut additions: Vec<SensitiveSpan> = Vec::new();
     for candidate in candidates {
         if candidate.start >= candidate.end {
             continue;
         }
-        let overlaps = selected
-            .iter()
-            .any(|span| candidate.start < span.end && span.start < candidate.end);
-        if overlaps {
+        let mut covered: Vec<(usize, usize)> = Vec::new();
+        overlapping_ranges(selected, candidate.start, candidate.end, &mut covered);
+        overlapping_ranges(&additions, candidate.start, candidate.end, &mut covered);
+        if covered.is_empty() {
+            additions.push(SensitiveSpan {
+                start: candidate.start,
+                end: candidate.end,
+                kind: candidate.kind,
+            });
             continue;
         }
-        selected.push(SensitiveSpan {
-            start: candidate.start,
-            end: candidate.end,
-            kind: candidate.kind,
-        });
+        covered.sort_unstable();
+        let mut cursor = candidate.start;
+        for (start, end) in covered {
+            if start > cursor {
+                additions.push(SensitiveSpan {
+                    start: cursor,
+                    end: start.min(candidate.end),
+                    kind: candidate.kind,
+                });
+            }
+            cursor = cursor.max(end);
+            if cursor >= candidate.end {
+                break;
+            }
+        }
+        if cursor < candidate.end {
+            additions.push(SensitiveSpan {
+                start: cursor,
+                end: candidate.end,
+                kind: candidate.kind,
+            });
+        }
+    }
+    if additions.is_empty() {
+        return;
+    }
+    // Both lists are sorted by start and internally non-overlapping. Additions
+    // are produced in candidate order, and uncovered pieces never overlap an
+    // earlier addition, so a single linear merge is enough.
+    let mut merged = Vec::with_capacity(selected.len() + additions.len());
+    let (mut left, mut right) = (0usize, 0usize);
+    while left < selected.len() && right < additions.len() {
+        if selected[left].start <= additions[right].start {
+            merged.push(selected[left].clone());
+            left += 1;
+        } else {
+            merged.push(additions[right].clone());
+            right += 1;
+        }
+    }
+    merged.extend_from_slice(&selected[left..]);
+    merged.extend_from_slice(&additions[right..]);
+    *selected = merged;
+}
+
+/// Collect the parts of [`start`, `end`) already covered by a sorted,
+/// non-overlapping list, clamping each overlap to the candidate.
+fn overlapping_ranges(
+    sorted: &[SensitiveSpan],
+    start: usize,
+    end: usize,
+    out: &mut Vec<(usize, usize)>,
+) {
+    let mut index = sorted.partition_point(|span| span.end <= start);
+    while index < sorted.len() && sorted[index].start < end {
+        out.push((sorted[index].start.max(start), sorted[index].end.min(end)));
+        index += 1;
     }
 }
 
@@ -225,6 +300,13 @@ fn severity(level: SensitivityLevel) -> u8 {
 
 fn is_ident_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+}
+
+/// Characters that continue a key identifier. A leading '-' is not one: CLI
+/// flags such as --password=... and -Password=... start with a hyphen, and the
+/// regex must be allowed to match the name after it.
+fn is_key_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
 fn byte_before(text: &str, at: usize) -> Option<u8> {
@@ -299,6 +381,16 @@ fn private_key_candidates(text: &str) -> Vec<Candidate> {
             ));
             open = None;
         }
+    }
+    // A BEGIN without its matching END is still a private key (for example a
+    // paste that was cut off). Mask from the header to the end rather than
+    // letting the body through in plain text.
+    if let Some((_, start)) = open {
+        candidates.push(Candidate::new(
+            start,
+            text.len(),
+            SensitivityKind::PrivateKey,
+        ));
     }
 
     candidates
@@ -565,6 +657,10 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
     let mut candidates = Vec::new();
     // Keys inside a placeholder value are template syntax, not assignments.
     let mut ignore_before = 0usize;
+    // The last unquoted value token we scanned. Repeated matches inside the
+    // same token (for example "a=a=a=...") share its end, so scanning stays
+    // linear instead of walking the rest of the token once per match.
+    let mut cached_unquoted: Option<(usize, usize)> = None;
 
     for captures in ASSIGNMENT_RE.captures_iter(text) {
         let Some(key) = captures.name("key") else {
@@ -575,7 +671,7 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
         }
         // The identifier starts here; a digit, letter, '_' or '-' before it
         // would mean the regex started in the middle of a longer name.
-        if key.start() > 0 && is_ident_byte(bytes[key.start() - 1]) {
+        if key.start() > 0 && is_key_name_byte(bytes[key.start() - 1]) {
             continue;
         }
         let Some(operator) = captures.name("op") else {
@@ -589,12 +685,32 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
         let Some(operator_and_spacing) = captures.get(0) else {
             continue;
         };
+        let value_start = operator_and_spacing.end();
+        if let Some((cached_start, cached_end)) = cached_unquoted
+            && value_start >= cached_start
+            && value_start < cached_end
+        {
+            // The rest of this token was already scanned: it is an ordinary
+            // value (not a placeholder), so a sensitive key masks from its own
+            // value start to the shared token end.
+            if sensitive_key(key.as_str()) {
+                candidates.push(Candidate::new(
+                    value_start,
+                    cached_end,
+                    SensitivityKind::SecretAssignment,
+                ));
+            }
+            continue;
+        }
         // The value is scanned even for an ordinary key: a placeholder value
         // such as ${PASSWORD:-default} belongs to the template, whatever
         // the key is called.
-        match assignment_value(text, operator_and_spacing.end()) {
+        match assignment_value(text, value_start) {
             ValueScan::Skip(until) => ignore_before = ignore_before.max(until),
             ValueScan::Mask(start, end) => {
+                if start == value_start && end > start {
+                    cached_unquoted = Some((value_start, end));
+                }
                 if sensitive_key(key.as_str()) {
                     candidates.push(Candidate::new(
                         start,
@@ -617,22 +733,54 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
 /// client/secret count only as adjacent pairs, so monkey, keyboard,
 /// "key: value", and "api: /v1/users" stay untouched.
 fn sensitive_key(key: &str) -> bool {
-    let lower = key.to_ascii_lowercase();
-    let segments: Vec<&str> = lower
-        .split(['_', '-'])
-        .filter(|segment| !segment.is_empty())
-        .collect();
+    let segments = key_segments(key);
     if segments
         .iter()
-        .any(|segment| ASSIGNMENT_KEYWORDS.contains(segment))
+        .any(|segment| ASSIGNMENT_KEYWORDS.contains(&segment.as_str()))
     {
         return true;
     }
     segments.windows(2).any(|pair| {
         ASSIGNMENT_PAIRS
             .iter()
-            .any(|wanted| wanted[0] == pair[0] && wanted[1] == pair[1])
+            .any(|wanted| wanted[0] == pair[0].as_str() && wanted[1] == pair[1].as_str())
     })
+}
+
+/// Split a key name into lower-case words. Underscores, hyphens and camelCase
+/// boundaries separate words, so OPENAI_API_KEY, accessToken, privateKey and
+/// APIKey all produce the segments the keyword tables expect. Acronym runs
+/// split before their last capital when a word follows (APIKey -> api, key).
+fn key_segments(key: &str) -> Vec<String> {
+    let chars: Vec<char> = key.chars().collect();
+    let mut segments = Vec::new();
+    let mut current = String::new();
+    for (index, character) in chars.iter().copied().enumerate() {
+        if character == '_' || character == '-' {
+            if !current.is_empty() {
+                segments.push(std::mem::take(&mut current).to_ascii_lowercase());
+            }
+            continue;
+        }
+        let previous = index.checked_sub(1).map(|at| chars[at]);
+        let next = chars.get(index + 1).copied();
+        let boundary = previous.is_some_and(|before| {
+            (before.is_ascii_lowercase() || before.is_ascii_digit())
+                && character.is_ascii_uppercase()
+        }) || previous.is_some_and(|before| {
+            before.is_ascii_uppercase()
+                && character.is_ascii_uppercase()
+                && next.is_some_and(|after| after.is_ascii_lowercase())
+        });
+        if boundary && !current.is_empty() {
+            segments.push(std::mem::take(&mut current).to_ascii_lowercase());
+        }
+        current.push(character);
+    }
+    if !current.is_empty() {
+        segments.push(current.to_ascii_lowercase());
+    }
+    segments
 }
 
 /// Where the credentials after an authentication scheme start, if the value
@@ -795,7 +943,14 @@ const PLACEHOLDER_SCAN_LIMIT: usize = 512;
 /// First newline at or after from, capped at limit bytes (and at the end of
 /// the text). Bounding the window keeps scanning linear on malformed input.
 fn bounded_line_end(text: &str, from: usize, limit: usize) -> usize {
-    let stop = from.saturating_add(limit).min(text.len());
+    let mut stop = from.saturating_add(limit).min(text.len());
+    // The byte window can end inside a multi-byte character. Round the
+    // endpoint down to a character boundary before slicing; otherwise a
+    // template-like clipboard value could panic the classifier (and abort a
+    // release build) on a perfectly valid UTF-8 string.
+    while stop > from && !text.is_char_boundary(stop) {
+        stop -= 1;
+    }
     match text[from..stop].find('\n') {
         Some(offset) => from + offset,
         None => stop,
@@ -816,8 +971,15 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
     if first == b'"' || first == b'\'' {
         let inner_start = start + 1;
         let Some(inner_end) = closing_quote(text, inner_start, first) else {
-            // Never scan inside an unterminated quoted value.
-            return ValueScan::Skip(line_end(text, start));
+            // An unterminated quote after a secret key is still a secret being
+            // typed or pasted. Mask to the end of the line rather than letting
+            // the tail through in plain text.
+            let end = line_end(text, start);
+            return if inner_start < end {
+                ValueScan::Mask(inner_start, end)
+            } else {
+                ValueScan::Skip(end)
+            };
         };
         let literal_end = inner_end + 1;
         let inner = &text[inner_start..inner_end];
@@ -872,276 +1034,5 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn digits(text: &str) -> Vec<u8> {
-        text.bytes().map(|byte| byte - b'0').collect()
-    }
-
-    #[test]
-    fn luhn_accepts_known_valid_numbers() {
-        for number in [
-            "4111111111111111",
-            "5500000000000004",
-            "378282246310005",
-            "4222222222222",
-            "1234567890123456785",
-        ] {
-            assert!(luhn_valid(&digits(number)), "{number}");
-        }
-    }
-
-    #[test]
-    fn luhn_rejects_known_invalid_numbers() {
-        for number in [
-            "4111111111111112",
-            "1234567890123456",
-            "123456789012345678",
-            "41111111111111115",
-        ] {
-            assert!(!luhn_valid(&digits(number)), "{number}");
-        }
-    }
-
-    #[test]
-    fn province_codes_cover_the_published_ranges() {
-        for code in [
-            "11", "15", "21", "23", "31", "37", "41", "46", "50", "54", "61", "65", "71", "81",
-            "82",
-        ] {
-            assert!(valid_province(code), "{code}");
-        }
-        for code in [
-            "00", "10", "16", "20", "24", "30", "38", "40", "47", "55", "60", "66", "70", "72",
-            "80", "83", "91", "99", "1", "111", "ab",
-        ] {
-            assert!(!valid_province(code), "{code}");
-        }
-    }
-
-    #[test]
-    fn birth_dates_must_be_real_dates_in_range() {
-        for date in [
-            "19000101", "19000228", "19010101", "19991231", "20000229", "20040229", "20991231",
-        ] {
-            assert!(valid_birth_date(date), "{date}");
-        }
-        for date in [
-            "18991231", "21000101", "19000229", "19010229", "20010229", "19990229", "19990431",
-            "19991301", "19990001", "19990100", "19990132", "1999", "abcdefgh",
-        ] {
-            assert!(!valid_birth_date(date), "{date}");
-        }
-    }
-
-    #[test]
-    fn valid_and_invalid_national_ids_are_told_apart() {
-        for id in [
-            "11010519491231002X",
-            "11010519491231002x",
-            "440301199001010012",
-            "310101200002290023",
-        ] {
-            assert!(is_valid_national_id(id), "{id}");
-        }
-        for id in [
-            "110105194912310021",
-            "11010519491231002A",
-            "110105200102290037",
-            "440301190002290035",
-            "160105194912310029",
-            "11010519491231002",
-            "11010519491231002X1",
-            "A11010519491231002X",
-        ] {
-            assert!(!is_valid_national_id(id), "{id}");
-        }
-    }
-
-    #[test]
-    fn api_key_table_is_ordered_longest_first_and_prefers_long_prefixes() {
-        for pair in api_key::PREFIXES.windows(2) {
-            assert!(
-                pair[0].prefix.len() >= pair[1].prefix.len(),
-                "{} must come before {}",
-                pair[0].prefix,
-                pair[1].prefix
-            );
-        }
-        for (value, expected) in [
-            ("sk-proj-abcdef", "sk-proj-"),
-            ("sk-ant-abcdef", "sk-ant-"),
-            ("sk_live_abcdef", "sk_live_"),
-            ("sk_test_abcdef", "sk_test_"),
-            ("rk_live_abcdef", "rk_live_"),
-            ("sk-abcdef", "sk-"),
-            ("github_pat_abcdef", "github_pat_"),
-            ("glpat-abcdef", "glpat-"),
-            ("xoxb-abcdef", "xoxb-"),
-            ("ghp_abcdef", "ghp_"),
-            ("AKIAabcdef", "AKIA"),
-        ] {
-            assert_eq!(
-                api_key::find(value).map(|(prefix, _)| prefix),
-                Some(expected),
-                "{value}"
-            );
-        }
-        assert_eq!(api_key::find("xghp_abcdef"), None);
-        assert_eq!(api_key::find("akiaabcdef"), None);
-    }
-
-    #[test]
-    fn every_known_api_key_prefix_is_detected_at_its_minimum_length() {
-        for entry in api_key::PREFIXES {
-            let length = match entry.rule {
-                ApiKeyRule::AtLeast(minimum) | ApiKeyRule::ExactAlnum(minimum) => minimum,
-            };
-            let value = format!("{}{}", entry.prefix, "A".repeat(length));
-            let text = format!("key {value} end");
-            let report = classify(&text);
-            assert_eq!(report.spans.len(), 1, "{text}");
-            assert_eq!(report.spans[0].kind, SensitivityKind::ApiKey, "{text}");
-            assert_eq!(
-                &text[report.spans[0].start..report.spans[0].end],
-                value.as_str(),
-                "{text}"
-            );
-            assert_eq!(report.level, SensitivityLevel::Secret);
-
-            let short = format!("{}{}", entry.prefix, "A".repeat(length - 1));
-            let short_text = format!("key {short} end");
-            assert!(classify(&short_text).spans.is_empty(), "{short_text}");
-
-            if let ApiKeyRule::ExactAlnum(exact) = entry.rule {
-                let long = format!("{}{}", entry.prefix, "A".repeat(exact + 1));
-                let long_text = format!("key {long} end");
-                assert!(classify(&long_text).spans.is_empty(), "{long_text}");
-            }
-        }
-    }
-
-    #[test]
-    fn secret_key_names_are_recognised() {
-        for key in [
-            "password",
-            "PASSWORD",
-            "passwd",
-            "pwd",
-            "secret",
-            "client_secret",
-            "access_token",
-            "token",
-            "OPENAI_API_KEY",
-            "api_key",
-            "apikey",
-            "X-API-Key",
-            "Authorization",
-            "authorization",
-            "bearer",
-            "Bearer",
-            "access_key",
-            "private_key",
-            "PRIVATE_KEY",
-            "db_password",
-            "my-token",
-            "_secret_",
-        ] {
-            assert!(sensitive_key(key), "{key}");
-        }
-    }
-
-    #[test]
-    fn ordinary_key_names_are_not_secret() {
-        for key in [
-            "monkey",
-            "keyboard",
-            "tokenizer",
-            "secretary",
-            "key",
-            "api",
-            "public_key",
-            "author",
-            "tokens",
-            "passwordless",
-            "xkey",
-            "key_id",
-            "client_id",
-            "x_api_version",
-        ] {
-            assert!(!sensitive_key(key), "{key}");
-        }
-    }
-
-    #[test]
-    fn placeholders_are_recognised() {
-        for value in [
-            "",
-            "  ",
-            "null",
-            "NULL",
-            "true",
-            "False",
-            "<token>",
-            "<your password>",
-            "${DB_PASS}",
-            "$DB_PASS",
-            "{{ secret }}",
-            "%PASSWORD%",
-            "{{",
-            "${",
-        ] {
-            assert!(is_placeholder(value), "{value:?}");
-        }
-        for value in [
-            "hunter2", "a%b", "%", "$1", "nulls", "trueish", "p@ss", "x<y",
-        ] {
-            assert!(!is_placeholder(value), "{value:?}");
-        }
-    }
-
-    #[test]
-    fn otp_keywords_need_ascii_word_edges_but_cjk_is_a_substring() {
-        assert!(window_has_keyword("your verification code is "));
-        assert!(window_has_keyword("验证码 "));
-        assert!(window_has_keyword("请用otp验证 "));
-        assert!(window_has_keyword("one-time "));
-        assert!(window_has_keyword("2fa: "));
-        assert!(!window_has_keyword("barcode "));
-        assert!(!window_has_keyword("decode "));
-        assert!(!window_has_keyword("zipcode "));
-        assert!(!window_has_keyword("totally unrelated "));
-    }
-
-    #[test]
-    fn level_for_and_severity_cover_every_kind() {
-        use SensitivityKind::{
-            ApiKey, BankCard, CredentialUrl, Custom, Jwt, NationalId, Other, Otp, Password,
-            PrivateKey, SecretAssignment, Unspecified,
-        };
-
-        for kind in [
-            Password,
-            ApiKey,
-            PrivateKey,
-            Jwt,
-            CredentialUrl,
-            SecretAssignment,
-            Custom,
-            Other,
-        ] {
-            assert_eq!(level_for(kind), SensitivityLevel::Secret, "{kind:?}");
-        }
-        for kind in [BankCard, NationalId] {
-            assert_eq!(level_for(kind), SensitivityLevel::Personal, "{kind:?}");
-        }
-        assert_eq!(level_for(Otp), SensitivityLevel::Ephemeral);
-        assert_eq!(level_for(Unspecified), SensitivityLevel::Normal);
-        assert_eq!(severity(SensitivityLevel::Unspecified), 0);
-        assert_eq!(severity(SensitivityLevel::Normal), 0);
-        assert_eq!(severity(SensitivityLevel::Ephemeral), 1);
-        assert_eq!(severity(SensitivityLevel::Personal), 2);
-        assert_eq!(severity(SensitivityLevel::Secret), 3);
-    }
-}
+#[path = "classify_tests.rs"]
+mod tests;

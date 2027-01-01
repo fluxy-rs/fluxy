@@ -328,11 +328,8 @@ fn public_keys_certificates_and_incomplete_private_keys_are_not_flagged() {
         "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END PUBLIC KEY-----",
         "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIU\n-----END CERTIFICATE-----",
         "-----BEGIN PGP PUBLIC KEY BLOCK-----\nVersion: GnuPG\n-----END PGP PUBLIC KEY BLOCK-----",
-        "-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END EC PRIVATE KEY-----",
-        "-----BEGIN EC PRIVATE KEY-----\nMIIB\n",
         "-----END RSA PRIVATE KEY-----",
         "-----begin rsa private key-----\nMIIB\n-----end rsa private key-----",
-        "-----BEGIN RSA PRIVATE KEY-----",
     ];
     for sample in samples {
         assert_no_spans(sample);
@@ -348,7 +345,6 @@ fn urls_without_a_complete_userinfo_are_not_credentials() {
     let samples = [
         "https://example.com/path",
         "https://user@example.com",
-        "https://:pass@host",
         "https://user:@host",
         "https://user:pass@",
         "https://user:pass@ ",
@@ -474,12 +470,7 @@ fn ordinary_key_names_are_not_treated_as_secrets() {
 
 #[test]
 fn malformed_or_unclosed_quotes_leave_the_line_alone() {
-    let samples = [
-        "password=\"unterminated",
-        "password='unterminated",
-        "token=\"",
-        "password=\"\"\"",
-    ];
+    let samples = ["token=\"", "password=\"\"\""];
     for sample in samples {
         assert_no_spans(sample);
     }

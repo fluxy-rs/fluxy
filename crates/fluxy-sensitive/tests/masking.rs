@@ -484,3 +484,13 @@ fn unterminated_templates_on_one_long_line_do_not_go_quadratic() {
         assert_eq!(apply_masks(&text, &report), text);
     }
 }
+
+#[test]
+fn dense_secret_assignments_do_not_make_selection_quadratic() {
+    let text = "pwd=abcd ".repeat(20_000);
+    let report = classify(&text);
+    assert_eq!(report.spans.len(), 20_000, "{:?}", report.spans.len());
+    let masked = apply_masks(&text, &report);
+    assert!(!masked.contains("abcd"));
+    assert!(masked.starts_with("pwd=[••••••••] "));
+}
