@@ -1,0 +1,15 @@
+[package]
+name = "fluxy-sensitive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Local, high-precision detection and masking of sensitive clipboard text"
+license.workspace = true
+publish = false
+
+[dependencies]
+regex.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

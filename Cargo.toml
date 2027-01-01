@@ -6,6 +6,7 @@ members = [
   "crates/fluxy-core",
   "crates/fluxy-net",
   "crates/fluxy-proto",
+  "crates/fluxy-sensitive",
   "crates/fluxy-sysinfo",
   "plugins/tauri-plugin-fluxy-mobile",
   "src-tauri",
@@ -26,6 +27,7 @@ fluxy-app = { path = "crates/fluxy-app", version = "0.2.0-alpha.16" }
 fluxy-core = { path = "crates/fluxy-core", version = "0.2.0-alpha.16" }
 fluxy-net = { path = "crates/fluxy-net", version = "0.2.0-alpha.16" }
 fluxy-proto = { path = "crates/fluxy-proto", version = "0.2.0-alpha.16" }
+fluxy-sensitive = { path = "crates/fluxy-sensitive", version = "0.2.0-alpha.16" }
 fluxy-sysinfo = { path = "crates/fluxy-sysinfo", version = "0.2.0-alpha.16" }
 # Free-space query for the pre-accept check: statvfs on unix (including
 # Android), GetDiskFreeSpaceEx on Windows.
@@ -49,6 +51,7 @@ getrandom = { version = "0.4", features = ["sys_rng"] }
 hex = "0.4"
 rand_core = { version = "0.10", features = [] }
 rayon = "1"
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
