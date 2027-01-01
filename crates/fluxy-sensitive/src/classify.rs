@@ -938,10 +938,9 @@ fn placeholder_extent(text: &str, start: usize, token_end: usize) -> Option<usiz
     }
     // Bounding the window keeps scanning linear on malformed input.
     let stop = bounded_line_end(text, token_end, PLACEHOLDER_SCAN_LIMIT);
-    match text[token_end..stop].find(closing) {
-        Some(offset) => Some(token_end + offset + closing.len()),
-        None => None,
-    }
+    text[token_end..stop]
+        .find(closing)
+        .map(|offset| token_end + offset + closing.len())
 }
 
 /// How far past a value token we look for a template's closing delimiter.
