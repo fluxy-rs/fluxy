@@ -936,3 +936,56 @@ fn camel_case_secret_keys_are_masked() {
         );
     }
 }
+
+#[test]
+fn url_query_and_fragment_do_not_create_fake_credentials() {
+    // A real credential URL still masks only its password, even with a query
+    // containing a colon and an @.
+    let text = "https://user:pass@example.com/path?x=a:b@host";
+    assert_one_raw(
+        text,
+        "pass",
+        CredentialUrl,
+        "https://user:••••@example.com/path?x=a:b@host",
+    );
+    for sample in [
+        "https://example.com?next=a:b@host",
+        "https://example.com#next=a:b@host",
+        "https://example.com?user:pass@host",
+    ] {
+        assert_no_spans(sample);
+    }
+}
+
+#[test]
+fn cached_assignments_still_parse_a_nested_bearer_value() {
+    let text = "config: token=Bearer abc123";
+    assert_one_raw(
+        text,
+        "abc123",
+        SecretAssignment,
+        "config: token=Bearer [••••••••]",
+    );
+}
+
+#[test]
+fn cached_unclosed_template_still_parses_nested_assignments() {
+    // The outer value is an unclosed ${ or < template that fails closed to
+    // the end of the line, so the cached range is not a whole token. Nested
+    // sensitive assignments must still mask their own values, and a %...%
+    // spanning unrelated text must not be mistaken for one placeholder.
+    let text = "a=${unclosed token=%secret bar%";
+    assert_one_raw(
+        text,
+        "%secret",
+        SecretAssignment,
+        "a=${unclosed token=[••••••••] bar%",
+    );
+    let text = "a=<broken b=%open password=secret%";
+    assert_one_raw(
+        text,
+        "secret%",
+        SecretAssignment,
+        "a=<broken b=%open password=[••••••••]",
+    );
+}

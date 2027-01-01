@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::api_key::{self, ApiKeyRule};
+use crate::scan::ScanIndex;
 use crate::types::{SensitiveSpan, SensitivityKind, SensitivityLevel, SensitivityReport};
 
 /// The minimum and maximum OTP length in ASCII digits.
@@ -101,9 +102,12 @@ static CREDENTIAL_URL_RE: LazyLock<Regex> = LazyLock::new(|| {
     // The host is deliberately narrower than "anything non-space": a greedy
     // host would swallow a second URL that follows without a space. The
     // password, which is the only captured part, may contain ':'.
+    // Query and fragment delimiters end the authority: neither userinfo
+    // class may run past '?' or '#', or a URL like
+    // https://example.com?next=a:b@host would look like embedded credentials.
     Regex::new(concat!(
-        r"[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:",
-        r"(?P<password>[^\s/@]+)",
+        r"[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@?#]*:",
+        r"(?P<password>[^\s/@?#]+)",
         r"@(?:\[[0-9A-Fa-f:.]+\]|[^\s/:@,;'<>()\[\]{}?#]+)(?::[0-9]+)?",
     ))
     .expect("credential URL pattern compiles")
@@ -119,6 +123,40 @@ static ASSIGNMENT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?P<key>[A-Za-z_][A-Za-z0-9_-]*)[ \t]*(?P<op>:=|[:=])(?P<post>[ \t]*)")
         .expect("assignment pattern compiles")
 });
+
+/// Test-only work counters so regression tests can assert that repeated
+/// inputs reuse cached scans instead of walking a suffix or selected spans
+/// once per match. Thread-local keeps parallel tests independent.
+#[cfg(test)]
+mod work {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ASSIGNMENT_VALUE_CALLS: Cell<usize> = const { Cell::new(0) };
+        static OVERLAP_YIELDS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn reset() {
+        ASSIGNMENT_VALUE_CALLS.with(|cell| cell.set(0));
+        OVERLAP_YIELDS.with(|cell| cell.set(0));
+    }
+
+    pub(super) fn assignment_value_calls() -> usize {
+        ASSIGNMENT_VALUE_CALLS.with(Cell::get)
+    }
+
+    pub(super) fn overlap_yields() -> usize {
+        OVERLAP_YIELDS.with(Cell::get)
+    }
+
+    pub(super) fn bump_assignment_value_calls() {
+        ASSIGNMENT_VALUE_CALLS.with(|cell| cell.set(cell.get() + 1));
+    }
+
+    pub(super) fn bump_overlap_yields() {
+        OVERLAP_YIELDS.with(|cell| cell.set(cell.get() + 1));
+    }
+}
 
 /// Classify clipboard text.
 ///
@@ -181,9 +219,13 @@ pub fn classify(text: &str) -> SensitivityReport {
 /// by existing spans adds nothing.
 ///
 /// Both lists are kept sorted so overlap lookup is a binary search, and the
-/// per-rule additions are merged once. A large clipboard with thousands of
-/// assignments therefore stays O(n log n) instead of comparing every candidate
-/// against every selected span.
+/// per-rule additions are merged once. Candidates arrive sorted by start, and
+/// after a candidate is processed every byte in its range is covered (by
+/// selected spans or additions). Tracking the end of that coverage lets later
+/// candidates skip any prefix an earlier candidate of the same rule already
+/// handled, instead of enumerating its spans and additions again. A large
+/// clipboard with thousands of assignments therefore stays O(n log n) instead
+/// of comparing every candidate against every selected span.
 fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<SensitiveSpan>) {
     // Stable order: earliest first, and for equal starts the longer span
     // first, so a value that contains another candidate masks the whole value.
@@ -193,32 +235,41 @@ fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<SensitiveSpan>) {
             .then_with(|| right.end.cmp(&left.end))
     });
     let mut additions: Vec<SensitiveSpan> = Vec::new();
+    // End of the contiguous coverage produced by the latest processed
+    // candidate in this rule. Later candidates have a start >= that
+    // candidate's start, so anything before this point in their range is
+    // either a higher-priority span or already masked by an earlier candidate.
+    let mut covered_until = 0usize;
     for candidate in candidates {
         if candidate.start >= candidate.end {
             continue;
         }
+        let start = candidate.start.max(covered_until);
+        if start >= candidate.end {
+            continue;
+        }
         let mut covered: Vec<(usize, usize)> = Vec::new();
-        overlapping_ranges(selected, candidate.start, candidate.end, &mut covered);
-        overlapping_ranges(&additions, candidate.start, candidate.end, &mut covered);
+        overlapping_ranges(selected, start, candidate.end, &mut covered);
         if covered.is_empty() {
             additions.push(SensitiveSpan {
-                start: candidate.start,
+                start,
                 end: candidate.end,
                 kind: candidate.kind,
             });
+            covered_until = candidate.end;
             continue;
         }
         covered.sort_unstable();
-        let mut cursor = candidate.start;
-        for (start, end) in covered {
-            if start > cursor {
+        let mut cursor = start;
+        for (overlap_start, overlap_end) in covered {
+            if overlap_start > cursor {
                 additions.push(SensitiveSpan {
                     start: cursor,
-                    end: start.min(candidate.end),
+                    end: overlap_start.min(candidate.end),
                     kind: candidate.kind,
                 });
             }
-            cursor = cursor.max(end);
+            cursor = cursor.max(overlap_end);
             if cursor >= candidate.end {
                 break;
             }
@@ -230,6 +281,7 @@ fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<SensitiveSpan>) {
                 kind: candidate.kind,
             });
         }
+        covered_until = candidate.end;
     }
     if additions.is_empty() {
         return;
@@ -263,6 +315,8 @@ fn overlapping_ranges(
 ) {
     let mut index = sorted.partition_point(|span| span.end <= start);
     while index < sorted.len() && sorted[index].start < end {
+        #[cfg(test)]
+        work::bump_overlap_yields();
         out.push((sorted[index].start.max(start), sorted[index].end.min(end)));
         index += 1;
     }
@@ -533,7 +587,7 @@ fn luhn_valid(digits: &[u8]) -> bool {
         }
         sum += value;
     }
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 // ---------------------------------------------------------------------------
@@ -662,13 +716,14 @@ fn window_has_keyword(window: &str) -> bool {
 
 fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
     let bytes = text.as_bytes();
+    let index = ScanIndex::new(text);
     let mut candidates = Vec::new();
     // Keys inside a placeholder value are template syntax, not assignments.
     let mut ignore_before = 0usize;
     // The last unquoted value token we scanned. Repeated matches inside the
     // same token (for example "a=a=a=...") share its end, so scanning stays
     // linear instead of walking the rest of the token once per match.
-    let mut cached_unquoted: Option<(usize, usize)> = None;
+    let mut cached_unquoted: Option<CachedUnquoted> = None;
 
     for captures in ASSIGNMENT_RE.captures_iter(text) {
         let Some(key) = captures.name("key") else {
@@ -694,44 +749,104 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
             continue;
         };
         let value_start = operator_and_spacing.end();
-        if let Some((cached_start, cached_end)) = cached_unquoted
-            && value_start >= cached_start
-            && value_start < cached_end
+        if let Some(cached) = cached_unquoted
+            && cached.whole_token
+            && value_start >= cached.start
+            && value_start < cached.end
         {
-            // The rest of this token was already scanned: it is an ordinary
-            // value (not a placeholder), so a sensitive key masks from its own
-            // value start to the shared token end.
-            if sensitive_key(key.as_str()) {
-                candidates.push(Candidate::new(
-                    value_start,
-                    cached_end,
-                    SensitivityKind::SecretAssignment,
-                ));
+            let nested = &text[value_start..cached.end];
+            // An auth scheme can extend past the token (the credential follows
+            // a space), so parse that case afresh.
+            if auth_prefix(&text[value_start..]).is_none() {
+                if is_placeholder(nested) {
+                    match placeholder_extent(text, value_start, cached.end) {
+                        Some(until) => ignore_before = ignore_before.max(until),
+                        None => {
+                            // Unclosed template: fail closed to the end of the
+                            // line, as a fresh parse would, and remember whether
+                            // that range is still a whole token.
+                            let end = index.line_end(value_start, text.len());
+                            remember_cached_unquoted(
+                                &mut cached_unquoted,
+                                text,
+                                &index,
+                                value_start,
+                                end,
+                            );
+                            push_assignment_candidate(
+                                &mut candidates,
+                                key.as_str(),
+                                value_start,
+                                end,
+                            );
+                        }
+                    }
+                } else {
+                    push_assignment_candidate(
+                        &mut candidates,
+                        key.as_str(),
+                        value_start,
+                        cached.end,
+                    );
+                }
+                continue;
             }
-            continue;
         }
         // The value is scanned even for an ordinary key: a placeholder value
         // such as ${PASSWORD:-default} belongs to the template, whatever
         // the key is called.
-        match assignment_value(text, value_start) {
+        match assignment_value(text, value_start, &index) {
             ValueScan::Skip(until) => ignore_before = ignore_before.max(until),
             ValueScan::Mask(start, end) => {
-                if start == value_start && end > start {
-                    cached_unquoted = Some((value_start, end));
+                if start == value_start && end > value_start {
+                    remember_cached_unquoted(&mut cached_unquoted, text, &index, value_start, end);
                 }
-                if sensitive_key(key.as_str()) {
-                    candidates.push(Candidate::new(
-                        start,
-                        end,
-                        SensitivityKind::SecretAssignment,
-                    ));
-                }
+                push_assignment_candidate(&mut candidates, key.as_str(), start, end);
             }
             ValueScan::Nothing => {}
         }
     }
 
     candidates
+}
+
+/// End of the last unquoted value token scanned, reused by later matches that
+/// start inside it.
+#[derive(Clone, Copy)]
+struct CachedUnquoted {
+    start: usize,
+    end: usize,
+    /// True when end is the end of one unquoted token, not the end of a line
+    /// reached by fail-closed masking of an unclosed template. Only a real
+    /// token boundary lets a nested match trust its suffix as one value.
+    whole_token: bool,
+}
+
+/// Remember an unquoted value range and whether its end is a token boundary.
+fn remember_cached_unquoted(
+    cached: &mut Option<CachedUnquoted>,
+    text: &str,
+    index: &ScanIndex,
+    value_start: usize,
+    end: usize,
+) {
+    let whole_token = end == index.token_end(value_start, text.len());
+    *cached = Some(CachedUnquoted {
+        start: value_start,
+        end,
+        whole_token,
+    });
+}
+
+/// Add a secret-assignment span for a sensitive key, ignoring empty ranges.
+fn push_assignment_candidate(candidates: &mut Vec<Candidate>, key: &str, start: usize, end: usize) {
+    if end > start && sensitive_key(key) {
+        candidates.push(Candidate::new(
+            start,
+            end,
+            SensitivityKind::SecretAssignment,
+        ));
+    }
 }
 
 /// Whether a key name looks like it holds a secret.
@@ -830,19 +945,6 @@ fn auth_prefix(rest: &str) -> Option<AuthPrefix> {
     None
 }
 
-/// End of an unquoted value: whitespace, a quote, a comma or a semicolon.
-fn unquoted_token_end(text: &str, start: usize) -> usize {
-    let Some(rest) = text.get(start..) else {
-        return start;
-    };
-    for (offset, ch) in rest.char_indices() {
-        if ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';') {
-            return start + offset;
-        }
-    }
-    text.len()
-}
-
 /// Whether a value is a placeholder rather than a real secret: empty, an
 /// angle-bracket / dollar-brace / double-brace / $VAR / percent-wrapped
 /// template, or one of the words null, true, false.
@@ -918,13 +1020,6 @@ enum ValueScan {
     Nothing,
 }
 
-/// Byte offset of the first newline at or after from (or the end of text).
-fn line_end(text: &str, from: usize) -> usize {
-    text[from..]
-        .find('\n')
-        .map_or(text.len(), |offset| from + offset)
-}
-
 /// Extent of a placeholder that starts at start and whose first token ends at
 /// token_end. Template forms with closing delimiters extend to the closing
 /// delimiter within the same line, so keys inside them are not mistaken for
@@ -979,7 +1074,9 @@ fn bounded_line_end(text: &str, from: usize, limit: usize) -> usize {
 /// Parse the value after key= or key:. The masked span is the inner part of a
 /// quoted string, the token after Bearer / Basic, or the unquoted token. An
 /// empty value, a placeholder, or a scheme with no token masks nothing.
-fn assignment_value(text: &str, start: usize) -> ValueScan {
+fn assignment_value(text: &str, start: usize, index: &ScanIndex) -> ValueScan {
+    #[cfg(test)]
+    work::bump_assignment_value_calls();
     let Some(first) = byte_at(text, start) else {
         return ValueScan::Nothing;
     };
@@ -993,7 +1090,7 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
             // An unterminated quote after a secret key is still a secret being
             // typed or pasted. Mask to the end of the line rather than letting
             // the tail through in plain text.
-            let end = line_end(text, start);
+            let end = index.line_end(start, text.len());
             return if inner_start < end {
                 ValueScan::Mask(inner_start, end)
             } else {
@@ -1013,29 +1110,29 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
             Some(AuthPrefix::NoToken) => ValueScan::Skip(literal_end),
             Some(AuthPrefix::Credentials(offset)) => {
                 let token_start = inner_start + lead + offset;
-                let token_end = unquoted_token_end(inner, lead + offset);
-                if token_end <= lead + offset {
+                let token_end = index.token_end(token_start, inner_end);
+                if token_end <= token_start {
                     return ValueScan::Skip(literal_end);
                 }
-                let token = &text[token_start..inner_start + token_end];
+                let token = &text[token_start..token_end];
                 if is_placeholder(token) {
                     return if placeholder_text_is_closed(token) {
                         ValueScan::Skip(literal_end)
                     } else {
-                        ValueScan::Mask(token_start, inner_start + token_end)
+                        ValueScan::Mask(token_start, token_end)
                     };
                 }
-                ValueScan::Mask(token_start, inner_start + token_end)
+                ValueScan::Mask(token_start, token_end)
             }
             None => ValueScan::Mask(inner_start, inner_end),
         };
     }
 
     match auth_prefix(&text[start..]) {
-        Some(AuthPrefix::NoToken) => ValueScan::Skip(line_end(text, start)),
+        Some(AuthPrefix::NoToken) => ValueScan::Skip(index.line_end(start, text.len())),
         Some(AuthPrefix::Credentials(offset)) => {
             let token_start = start + offset;
-            let token_end = unquoted_token_end(text, token_start);
+            let token_end = index.token_end(token_start, text.len());
             if token_end <= token_start {
                 return ValueScan::Nothing;
             }
@@ -1043,13 +1140,13 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
             if is_placeholder(token) {
                 return match placeholder_extent(text, token_start, token_end) {
                     Some(until) => ValueScan::Skip(until),
-                    None => ValueScan::Mask(token_start, line_end(text, token_start)),
+                    None => ValueScan::Mask(token_start, index.line_end(token_start, text.len())),
                 };
             }
             ValueScan::Mask(token_start, token_end)
         }
         None => {
-            let end = unquoted_token_end(text, start);
+            let end = index.token_end(start, text.len());
             if end <= start {
                 return ValueScan::Nothing;
             }
@@ -1057,7 +1154,7 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
             if is_placeholder(value) {
                 return match placeholder_extent(text, start, end) {
                     Some(until) => ValueScan::Skip(until),
-                    None => ValueScan::Mask(start, line_end(text, start)),
+                    None => ValueScan::Mask(start, index.line_end(start, text.len())),
                 };
             }
             ValueScan::Mask(start, end)

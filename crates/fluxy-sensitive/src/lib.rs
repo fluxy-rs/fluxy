@@ -25,6 +25,7 @@
 mod api_key;
 mod classify;
 mod mask;
+mod scan;
 mod types;
 
 pub use classify::classify;

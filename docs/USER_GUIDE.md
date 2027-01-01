@@ -54,9 +54,11 @@ content includes private keys, JWTs, API keys, credential URLs, secret
 assignments, bank card numbers, Chinese resident ID numbers, and verification
 codes with context. For such content the offer's preview is masked and labelled
 ("Sensitive content · type") and only the masked preview is shown by default;
-the receiver can click **Show** to reveal the raw preview (up to 160 characters)
-and **Hide** to mask it again. Ordinary text still shows its first 160
-characters. Anything beyond the preview is only transmitted after acceptance.
+the receiver can click **Show** to reveal the raw preview (up to 160 characters,
+or 161 in the desktop app where a trailing ellipsis marks truncation) and
+**Hide** to mask it again. Ordinary text still shows its first 160 characters,
+plus a trailing ellipsis in the desktop app when truncated. Anything beyond the
+preview is only transmitted after acceptance.
 
 The offer preview can contain the whole text when the value is 160 characters
 or fewer. If that text was classified as sensitive, it is masked unless revealed;
@@ -65,15 +67,20 @@ characters in full.
 
 **Sensitive content detection and preview masking** is on by default and applies
 to this device. Turning it off stops all local classification, masking, labels
-and report recording, restoring plain previews for every offer. While it is on,
-a received preview is classified locally even if the sender's own detection is
-off; while it is off, incoming previews are shown as sent (a sender that already
-redacted its content stays masked).
+and report recording, restoring plain previews for every offer. Send-time
+redaction also has no effect while detection is off: the original text is sent
+even if the redaction switch remains on. While detection is on, a received
+preview is classified locally even if the sender's own detection is off; while
+it is off, incoming previews are shown as sent (a sender that already redacted
+its content stays masked).
 
 **Redact sensitive content when sending** is a global switch and off by default.
 When it is on, the sender replaces sensitive spans in both the preview and the
 transmitted text before sending, so the receiver can never receive the original
 value and **Show** is not available. The receiver is told the sender redacted it.
+Redaction only masks spans the detector recognised: content it does not
+recognise, such as a standalone `123456` with no OTP context, can still be sent
+unchanged even with redaction on.
 
 When a masked item is actually not sensitive, use **Report false positive** on
 the item. This appends one entry to

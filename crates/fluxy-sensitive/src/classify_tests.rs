@@ -296,3 +296,61 @@ fn an_unclosed_placeholder_scan_does_not_slice_inside_a_multibyte_character() {
     assert_eq!(masked, "password=[••••••••]");
     assert!(!masked.contains("aaaa"));
 }
+
+#[test]
+fn repeated_placeholder_prefixes_do_not_reparse_the_suffix() {
+    // The public masking test checks the same inputs at 20,000 repeats; this
+    // asserts the work count so a reintroduced suffix rescan fails here even
+    // on a slow machine. Each input is one cached token whose nested matches
+    // must be handled inside the cached range: $/%/literal placeholders decide
+    // in place, and delimited templates look up the line end without walking
+    // the suffix again.
+    for unit in ["a=%a=", "a=$a=", "a=<a=", "a=${a=", "a={{a="] {
+        let text = unit.repeat(4_000);
+        work::reset();
+        let report = classify(&text);
+        assert!(report.spans.is_empty(), "{unit}");
+        assert!(
+            work::assignment_value_calls() <= 2,
+            "{unit}: assignment_value ran {} times",
+            work::assignment_value_calls()
+        );
+    }
+}
+
+#[test]
+fn repeated_api_key_candidates_do_not_rescan_earlier_overlaps() {
+    let unit = format!("token=ghp_{}=", "A".repeat(20));
+    let units = 4_000;
+    let text = unit.repeat(units);
+    work::reset();
+    let report = classify(&text);
+    // Each unit is an ApiKey span plus the trailing '=' that only the secret
+    // assignment rule can cover.
+    assert_eq!(report.spans.len(), units * 2, "{:?}", report.spans.len());
+    assert_eq!(
+        report
+            .spans
+            .iter()
+            .filter(|span| span.kind == SensitivityKind::SecretAssignment)
+            .count(),
+        units
+    );
+    assert!(
+        work::overlap_yields() <= units * 2,
+        "overlap yields: {}",
+        work::overlap_yields()
+    );
+}
+
+#[test]
+fn cached_literal_placeholders_are_not_masked() {
+    for sample in [
+        "config: token=null",
+        "config: token=true",
+        "config: token=false",
+        "config: token=NULL",
+    ] {
+        assert!(!classify(sample).is_sensitive(), "{sample}");
+    }
+}

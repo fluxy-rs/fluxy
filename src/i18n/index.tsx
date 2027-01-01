@@ -448,10 +448,11 @@ const zh: Messages = {
   "clipboard.sensitiveBody":
     "预览默认只显示按类型遮蔽后的安全片段；只有“发送时脱敏”会改变对方最终拿到的内容。",
   "clipboard.detectSensitiveLabel": "敏感内容识别与预览遮蔽",
-  "clipboard.detectSensitiveBody": "关闭后恢复普通预览：不再识别、遮蔽或标注，也不再记录误报。",
+  "clipboard.detectSensitiveBody":
+    "关闭后恢复普通预览：不再识别、遮蔽或标注，也不再记录误报；此时“发送时脱敏”同样不生效，即使开关保持开启也会发送原文。",
   "clipboard.redactSensitiveLabel": "发送时脱敏敏感内容",
   "clipboard.redactSensitiveBody":
-    "开启后，手动和自动发送的正文与预览都会替换为遮蔽文本，且不发送原始预览；接收方只能拿到遮蔽后的内容，无法还原。",
+    "开启后，手动和自动发送只遮蔽检测到的敏感片段，且不发送原始预览；未识别的内容（如没有验证码上下文的独立 6 位数字）仍可能原样发送，接收方无法还原被遮蔽的部分。",
   "clipboard.redactSensitiveDisabled": "敏感内容识别已关闭，此项暂不生效；需要先重新开启识别。",
   "clipboard.settingFailed": "保存设置失败：{message}",
   "clipboard.reportsLabel": "误报记录",
@@ -1216,10 +1217,10 @@ const en: Messages = {
     "Previews show only type-safe masked fragments by default. Only send-time redaction changes what the receiver ultimately gets.",
   "clipboard.detectSensitiveLabel": "Detect sensitive content and mask previews",
   "clipboard.detectSensitiveBody":
-    "When off, previews are plain again: nothing is detected, masked, or labelled, and false-positive reports are no longer recorded.",
+    "When off, previews are plain again: nothing is detected, masked, or labelled, and false-positive reports are no longer recorded. Send-time redaction also has no effect, so the original text is sent even if that switch stays on.",
   "clipboard.redactSensitiveLabel": "Redact sensitive content when sending",
   "clipboard.redactSensitiveBody":
-    "When on, manual and automatic sends replace the payload and preview with masked text and send no raw preview; the receiver gets only masked content and cannot recover the original.",
+    "When on, manual and automatic sends mask only detected sensitive spans and send no raw preview. Content the detector does not recognise (for example, a standalone 6-digit code without OTP context) may still be sent unchanged, and the receiver cannot recover the masked parts.",
   "clipboard.redactSensitiveDisabled":
     "Sensitive-content detection is off, so this option has no effect until detection is turned back on.",
   "clipboard.settingFailed": "Could not save the setting: {message}",
