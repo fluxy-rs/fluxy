@@ -494,3 +494,17 @@ fn dense_secret_assignments_do_not_make_selection_quadratic() {
     assert!(!masked.contains("abcd"));
     assert!(masked.starts_with("pwd=[••••••••] "));
 }
+
+#[test]
+fn repeated_api_key_assignments_do_not_rescan_earlier_candidates() {
+    let unit = format!("token=ghp_{}=", "A".repeat(20));
+    let text = unit.repeat(4_000);
+    let report = classify(&text);
+    check(&text, &report);
+    let masked = apply_masks(&text, &report);
+    assert!(
+        !masked.contains(&format!("ghp_{}", "A".repeat(20))),
+        "the key body must be masked"
+    );
+    assert!(report.spans.len() >= 4_000);
+}

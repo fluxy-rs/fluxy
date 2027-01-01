@@ -101,9 +101,12 @@ static CREDENTIAL_URL_RE: LazyLock<Regex> = LazyLock::new(|| {
     // The host is deliberately narrower than "anything non-space": a greedy
     // host would swallow a second URL that follows without a space. The
     // password, which is the only captured part, may contain ':'.
+    // Query and fragment delimiters end the authority: neither userinfo
+    // class may run past '?' or '#', or a URL like
+    // https://example.com?next=a:b@host would look like embedded credentials.
     Regex::new(concat!(
-        r"[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:",
-        r"(?P<password>[^\s/@]+)",
+        r"[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@?#]*:",
+        r"(?P<password>[^\s/@?#]+)",
         r"@(?:\[[0-9A-Fa-f:.]+\]|[^\s/:@,;'<>()\[\]{}?#]+)(?::[0-9]+)?",
     ))
     .expect("credential URL pattern compiles")
@@ -181,9 +184,13 @@ pub fn classify(text: &str) -> SensitivityReport {
 /// by existing spans adds nothing.
 ///
 /// Both lists are kept sorted so overlap lookup is a binary search, and the
-/// per-rule additions are merged once. A large clipboard with thousands of
-/// assignments therefore stays O(n log n) instead of comparing every candidate
-/// against every selected span.
+/// per-rule additions are merged once. Candidates arrive sorted by start, and
+/// after a candidate is processed every byte in its range is covered (by
+/// selected spans or additions). Tracking the end of that coverage lets later
+/// candidates skip any prefix an earlier candidate of the same rule already
+/// handled, instead of enumerating its spans and additions again. A large
+/// clipboard with thousands of assignments therefore stays O(n log n) instead
+/// of comparing every candidate against every selected span.
 fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<SensitiveSpan>) {
     // Stable order: earliest first, and for equal starts the longer span
     // first, so a value that contains another candidate masks the whole value.
@@ -193,32 +200,41 @@ fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<SensitiveSpan>) {
             .then_with(|| right.end.cmp(&left.end))
     });
     let mut additions: Vec<SensitiveSpan> = Vec::new();
+    // End of the contiguous coverage produced by the latest processed
+    // candidate in this rule. Later candidates have a start >= that
+    // candidate's start, so anything before this point in their range is
+    // either a higher-priority span or already masked by an earlier candidate.
+    let mut covered_until = 0usize;
     for candidate in candidates {
         if candidate.start >= candidate.end {
             continue;
         }
+        let start = candidate.start.max(covered_until);
+        if start >= candidate.end {
+            continue;
+        }
         let mut covered: Vec<(usize, usize)> = Vec::new();
-        overlapping_ranges(selected, candidate.start, candidate.end, &mut covered);
-        overlapping_ranges(&additions, candidate.start, candidate.end, &mut covered);
+        overlapping_ranges(selected, start, candidate.end, &mut covered);
         if covered.is_empty() {
             additions.push(SensitiveSpan {
-                start: candidate.start,
+                start,
                 end: candidate.end,
                 kind: candidate.kind,
             });
+            covered_until = candidate.end;
             continue;
         }
         covered.sort_unstable();
-        let mut cursor = candidate.start;
-        for (start, end) in covered {
-            if start > cursor {
+        let mut cursor = start;
+        for (overlap_start, overlap_end) in covered {
+            if overlap_start > cursor {
                 additions.push(SensitiveSpan {
                     start: cursor,
-                    end: start.min(candidate.end),
+                    end: overlap_start.min(candidate.end),
                     kind: candidate.kind,
                 });
             }
-            cursor = cursor.max(end);
+            cursor = cursor.max(overlap_end);
             if cursor >= candidate.end {
                 break;
             }
@@ -230,6 +246,7 @@ fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<SensitiveSpan>) {
                 kind: candidate.kind,
             });
         }
+        covered_until = candidate.end;
     }
     if additions.is_empty() {
         return;
@@ -533,7 +550,7 @@ fn luhn_valid(digits: &[u8]) -> bool {
         }
         sum += value;
     }
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 // ---------------------------------------------------------------------------
@@ -700,15 +717,28 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
         {
             // The rest of this token was already scanned: it is an ordinary
             // value (not a placeholder), so a sensitive key masks from its own
-            // value start to the shared token end.
-            if sensitive_key(key.as_str()) {
-                candidates.push(Candidate::new(
-                    value_start,
-                    cached_end,
-                    SensitivityKind::SecretAssignment,
-                ));
+            // value start to the shared token end. Do not reuse the cached end
+            // when the nested value introduces an auth scheme (Bearer/Basic)
+            // or a template placeholder: the real token may continue past the
+            // cached boundary, and the scheme word or placeholder must not be
+            // masked in place of the credential.
+            let nested = &text[value_start..cached_end];
+            let needs_value_parsing = auth_prefix(&text[value_start..]).is_some()
+                || nested.starts_with('<')
+                || nested.starts_with("${")
+                || nested.starts_with("{{")
+                || nested.starts_with('$')
+                || nested.starts_with('%');
+            if !needs_value_parsing {
+                if sensitive_key(key.as_str()) {
+                    candidates.push(Candidate::new(
+                        value_start,
+                        cached_end,
+                        SensitivityKind::SecretAssignment,
+                    ));
+                }
+                continue;
             }
-            continue;
         }
         // The value is scanned even for an ordinary key: a placeholder value
         // such as ${PASSWORD:-default} belongs to the template, whatever

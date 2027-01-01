@@ -462,6 +462,10 @@ fn ordinary_key_names_are_not_treated_as_secrets() {
         "passwordless=true",
         "service.version: 1.2.3",
         "api_endpoint: https://example.com",
+        // A placeholder inside a cached outer assignment stays a placeholder.
+        "config: token=<token>",
+        "config: token=${DB_PASSWORD}",
+        "config: token=%PASSWORD%",
     ];
     for sample in samples {
         assert_no_spans(sample);

@@ -936,3 +936,34 @@ fn camel_case_secret_keys_are_masked() {
         );
     }
 }
+
+#[test]
+fn url_query_and_fragment_do_not_create_fake_credentials() {
+    // A real credential URL still masks only its password, even with a query
+    // containing a colon and an @.
+    let text = "https://user:pass@example.com/path?x=a:b@host";
+    assert_one_raw(
+        text,
+        "pass",
+        CredentialUrl,
+        "https://user:••••@example.com/path?x=a:b@host",
+    );
+    for sample in [
+        "https://example.com?next=a:b@host",
+        "https://example.com#next=a:b@host",
+        "https://example.com?user:pass@host",
+    ] {
+        assert_no_spans(sample);
+    }
+}
+
+#[test]
+fn cached_assignments_still_parse_a_nested_bearer_value() {
+    let text = "config: token=Bearer abc123";
+    assert_one_raw(
+        text,
+        "abc123",
+        SecretAssignment,
+        "config: token=Bearer [••••••••]",
+    );
+}
