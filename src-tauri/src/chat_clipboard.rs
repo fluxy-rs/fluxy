@@ -184,8 +184,29 @@ impl ChatRuntime {
         self: &Arc<Self>,
         peer: ChatPeer,
     ) -> Result<ClipboardShareView, IpcError> {
-        let text = self.clipboard.read_local_text()?;
-        self.share_clipboard_text(peer, text).await
+        let content = self.clipboard.read_local_content()?;
+        self.share_clipboard_content(peer, content).await
+    }
+
+    /// Apply a manual sensitivity mark to the value currently on the clipboard.
+    pub fn mark_clipboard_current(&self, mark: ClipboardManualMark) -> Result<(), IpcError> {
+        self.clipboard.mark_current_clipboard(mark)
+    }
+
+    /// Apply a manual override to one retained share.
+    pub fn mark_clipboard_share(
+        &self,
+        offer_id: &str,
+        mark: ClipboardManualMark,
+    ) -> Result<ClipboardShareView, IpcError> {
+        self.clipboard.mark_share_by_id(offer_id, mark)
+    }
+
+    /// Where a retained share's sensitivity came from, for report metadata.
+    pub fn clipboard_provenance(&self, offer_id: &str) -> ShareProvenance {
+        Uuid::parse_str(offer_id)
+            .map(|id| self.clipboard.share_provenance(id))
+            .unwrap_or_default()
     }
 
     /// One tick of the automatic clipboard watcher. Returns the text to send
@@ -200,29 +221,37 @@ impl ChatRuntime {
         cache: &mut ClipboardWatchCache,
         token: Option<u64>,
         now: Instant,
-    ) -> Option<String> {
+    ) -> Option<ClipboardCandidate> {
         let recent = |digest: &[u8; 32]| self.clipboard.is_recent_applied(digest);
-        if let Some((digest, text)) = cache.reusable(token) {
-            return watcher.poll_known(digest, text, now, &recent);
+        if let Some((digest, text, source_mark)) = cache.reusable(token) {
+            return watcher
+                .poll_known(digest, text, now, &recent)
+                .map(|text| ClipboardCandidate { text, source_mark });
         }
-        let text = self.clipboard.read_local_text().ok()?;
+        let content = self.clipboard.read_local_content().ok()?;
+        let source_mark = content.source_mark;
+        let text = content.text;
         // Without a platform counter the text is read every tick anyway;
         // comparing it to the last read skips the hash, not the read.
         if token.is_none()
             && let Some(digest) = cache.digest_if_unchanged(&text)
         {
-            return watcher.poll_known(digest, &text, now, &recent);
+            return watcher
+                .poll_known(digest, &text, now, &recent)
+                .map(|text| ClipboardCandidate { text, source_mark });
         }
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
         if text.len() <= fluxy_net::MAX_CLIPBOARD_BYTES {
-            cache.record(token, digest, &text);
+            cache.record(token, digest, &text, source_mark);
         } else if token.is_some() {
             // Too large to send, but the token still says "unchanged": keep
             // it so the next tick skips the read, with an empty body the
             // watcher rejects without hashing.
-            cache.record(token, digest, "");
+            cache.record(token, digest, "", source_mark);
         }
-        watcher.poll_known(digest, &text, now, &recent)
+        watcher
+            .poll_known(digest, &text, now, &recent)
+            .map(|text| ClipboardCandidate { text, source_mark })
     }
 
     /// Record what is already on the clipboard when the watcher is switched on,
@@ -233,13 +262,32 @@ impl ChatRuntime {
         }
     }
 
-    /// Offer an explicit text value to one peer. The automatic watcher uses
-    /// this so the value it validated is the value that is offered.
+    /// Offer an explicit text value with no platform marker. Kept for callers
+    /// that already hold text without the clipboard read beside it.
     pub async fn share_clipboard_text(
         self: &Arc<Self>,
         peer: ChatPeer,
         text: String,
     ) -> Result<ClipboardShareView, IpcError> {
+        self.share_clipboard_content(
+            peer,
+            ClipboardContent {
+                text,
+                source_mark: ClipboardSourceMark::None,
+            },
+        )
+        .await
+    }
+
+    /// Offer a value plus the source marker captured when it was read. The
+    /// automatic watcher uses this so the value and marker it validated are
+    /// the ones offered.
+    pub async fn share_clipboard_content(
+        self: &Arc<Self>,
+        peer: ChatPeer,
+        content: ClipboardContent,
+    ) -> Result<ClipboardShareView, IpcError> {
+        let ClipboardContent { text, source_mark } = content;
         self.check_trusted(peer.device_id)?;
         let origin_id = self
             .identity()
@@ -247,12 +295,13 @@ impl ChatRuntime {
             .device_id();
         let clipboard_limit = self.clipboard_limit_for(peer.device_id);
         let (detect, redact) = self.clipboard_sensitivity_policy();
-        let draft = self.clipboard.begin_outgoing_with_policy(
+        let draft = self.clipboard.begin_outgoing_with_source_mark(
             peer.device_id,
             text,
             clipboard_limit,
             detect,
             redact,
+            source_mark,
         )?;
         self.emit_clipboard(ClipboardEvent::Offered {
             offer_id: draft.offer_id.to_string(),

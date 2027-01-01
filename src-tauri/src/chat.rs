@@ -33,16 +33,19 @@ use fluxy_net::{
 };
 use fluxy_sensitive::{SensitivityKind, SensitivityLevel};
 use tokio::sync::mpsc;
+
+use crate::clipboard_source::ClipboardSourceMark;
 use uuid::Uuid;
 
 use crate::clipboard::{
-    ClipboardAckDraft, ClipboardFollowUp, ClipboardState, ClipboardWatchCache, ClipboardWatcher,
-    IncomingOffer, IncomingOfferMeta, SystemClipboard, TextClipboard,
+    ClipboardAckDraft, ClipboardCandidate, ClipboardContent, ClipboardFollowUp, ClipboardState,
+    ClipboardWatchCache, ClipboardWatcher, IncomingOffer, IncomingOfferMeta, ShareProvenance,
+    SystemClipboard, TextClipboard,
 };
 use crate::contract::{
     AppEvent, ChatConversationView, ChatDirection, ChatEvent, ChatMessageState, ChatMessageView,
-    ChatSnapshot, ClipboardEvent, ClipboardReceivePolicy, ClipboardShareView, ClipboardSnapshot,
-    EventHub, IpcError, PeerSummary,
+    ChatSnapshot, ClipboardEvent, ClipboardManualMark, ClipboardReceivePolicy, ClipboardShareView,
+    ClipboardSnapshot, EventHub, IpcError, PeerSummary,
 };
 use crate::notify::Notifier;
 use crate::transfer::{TransferRuntime, TransferSession};

@@ -16,23 +16,36 @@ fn runtime() -> (tempfile::TempDir, Arc<ChatRuntime>) {
 /// A clipboard backend that answers with whatever the test stored.
 struct FakeClipboard {
     text: Mutex<String>,
+    source_mark: Mutex<ClipboardSourceMark>,
 }
 
 impl FakeClipboard {
     fn new(text: &str) -> Arc<Self> {
         Arc::new(Self {
             text: Mutex::new(text.to_string()),
+            source_mark: Mutex::new(ClipboardSourceMark::None),
         })
     }
 
     fn set(&self, text: &str) {
         *self.text.lock().unwrap() = text.to_string();
     }
+
+    fn set_mark(&self, mark: ClipboardSourceMark) {
+        *self.source_mark.lock().unwrap() = mark;
+    }
 }
 
 impl TextClipboard for FakeClipboard {
     fn read_text(&self) -> Result<String, String> {
         Ok(self.text.lock().unwrap().clone())
+    }
+
+    fn read_content(&self) -> Result<ClipboardContent, String> {
+        Ok(ClipboardContent {
+            text: self.text.lock().unwrap().clone(),
+            source_mark: *self.source_mark.lock().unwrap(),
+        })
     }
 
     fn write_text(&self, text: &str) -> Result<(), String> {
@@ -118,8 +131,8 @@ fn the_watcher_never_sends_received_content_back() {
                 None,
                 start + Duration::from_secs(1)
             )
-            .as_deref(),
-        Some("typed on this device")
+            .map(|candidate| candidate.text),
+        Some("typed on this device".to_string())
     );
 }
 
@@ -199,8 +212,8 @@ fn an_unchanged_token_still_sends_after_the_debounce() {
                 Some(1),
                 start + Duration::from_secs(1)
             )
-            .as_deref(),
-        Some("typed here")
+            .map(|candidate| candidate.text),
+        Some("typed here".to_string())
     );
 }
 
@@ -704,4 +717,60 @@ fn deleting_a_message_removes_it_from_the_transcript_and_preview() {
     assert!(after.messages.is_empty());
     assert_eq!(after.conversations[0].last_message, None);
     assert!(!runtime.delete_message(&message_id));
+}
+
+#[test]
+fn a_watch_tick_carries_the_source_mark_from_the_same_read() {
+    let (_dir, runtime, backend) = watching_runtime("");
+    backend.set("hunter2");
+    backend.set_mark(ClipboardSourceMark::KdePasswordManagerHint);
+    let mut watcher = ClipboardWatcher::new();
+    let mut cache = ClipboardWatchCache::default();
+    let start = Instant::now();
+    assert!(
+        runtime
+            .clipboard_watch_tick(&mut watcher, &mut cache, None, start)
+            .is_none()
+    );
+    let candidate = runtime
+        .clipboard_watch_tick(
+            &mut watcher,
+            &mut cache,
+            None,
+            start + Duration::from_secs(1),
+        )
+        .expect("stable local text should be offered");
+    assert_eq!(candidate.text, "hunter2");
+    assert_eq!(
+        candidate.source_mark,
+        ClipboardSourceMark::KdePasswordManagerHint
+    );
+}
+
+#[test]
+fn an_unchanged_token_tick_keeps_the_cached_source_mark() {
+    let (_dir, runtime, backend) = watching_runtime("");
+    backend.set("hunter2");
+    backend.set_mark(ClipboardSourceMark::AndroidSensitive);
+    let mut watcher = ClipboardWatcher::new();
+    let mut cache = ClipboardWatchCache::default();
+    let start = Instant::now();
+    assert!(
+        runtime
+            .clipboard_watch_tick(&mut watcher, &mut cache, Some(4), start)
+            .is_none()
+    );
+    // Change the marker behind the token's back: the unchanged token must
+    // reuse the mark captured with the text it cached.
+    backend.set_mark(ClipboardSourceMark::None);
+    let candidate = runtime
+        .clipboard_watch_tick(
+            &mut watcher,
+            &mut cache,
+            Some(4),
+            start + Duration::from_secs(1),
+        )
+        .expect("debounced text should be offered from the token cache");
+    assert_eq!(candidate.text, "hunter2");
+    assert_eq!(candidate.source_mark, ClipboardSourceMark::AndroidSensitive);
 }

@@ -14,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use fluxy_sensitive::classify;
 use serde_json::json;
 
+use crate::clipboard::ShareProvenance;
 use crate::contract::{ClipboardReportInfo, ClipboardShareView, IpcError};
 
 /// File name inside the application data directory. Kept out of the rotating
@@ -93,7 +94,7 @@ pub fn report_info(data_dir: &Path) -> ClipboardReportInfo {
 /// classifying that raw preview. Full clipboard text is not stored by the state
 /// layer, so the bounded preview is the sample. The caller appends it only for
 /// an explicit report action.
-fn record(share: &ClipboardShareView) -> serde_json::Value {
+fn record(share: &ClipboardShareView, provenance: ShareProvenance) -> serde_json::Value {
     let (sample, text) = match share.raw_preview.as_deref() {
         Some(raw) => (raw, Some(raw)),
         None => (share.preview.as_str(), None),
@@ -111,9 +112,12 @@ fn record(share: &ClipboardShareView) -> serde_json::Value {
         })
         .collect();
     json!({
+        "schema": 2,
         "at_ms": now_ms(),
         "app_version": env!("CARGO_PKG_VERSION"),
         "platform": std::env::consts::OS,
+        "source_mark": provenance.source_mark.report_name(),
+        "manual_mark": provenance.manual_mark,
         "offer_id": share.offer_id,
         "direction": share.direction,
         "state": share.state,
@@ -132,12 +136,13 @@ fn record(share: &ClipboardShareView) -> serde_json::Value {
 pub fn append_report(
     data_dir: &Path,
     share: &ClipboardShareView,
+    provenance: ShareProvenance,
 ) -> Result<ClipboardReportInfo, IpcError> {
     fs::create_dir_all(data_dir).map_err(|error| {
         report_unavailable(format!("cannot create the data directory: {error}"))
     })?;
     let path = report_path(data_dir);
-    let mut line = serde_json::to_string(&record(share)).map_err(|error| {
+    let mut line = serde_json::to_string(&record(share, provenance)).map_err(|error| {
         report_unavailable(format!("cannot encode the false-positive report: {error}"))
     })?;
     line.push('\n');
@@ -222,12 +227,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = report_path(dir.path());
         let first = share(Some("key=sk-••••••Xy9z"), "key=sk-••••••Xy9z");
-        let info = append_report(dir.path(), &first).unwrap();
+        let provenance = ShareProvenance {
+            source_mark: crate::clipboard_source::ClipboardSourceMark::KdePasswordManagerHint,
+            manual_mark: Some(crate::contract::ClipboardManualMark::Sensitive),
+        };
+        let info = append_report(dir.path(), &first, provenance).unwrap();
         assert_eq!(info.count, 1);
         assert_eq!(info.path, path.display().to_string());
 
         let second = share(None, "[••••••••]");
-        let info = append_report(dir.path(), &second).unwrap();
+        let info = append_report(dir.path(), &second, ShareProvenance::default()).unwrap();
         assert_eq!(info.count, 2);
 
         let contents = fs::read_to_string(&path).unwrap();
@@ -236,8 +245,16 @@ mod tests {
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
         assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["schema"], 2);
         assert_eq!(lines[0]["app_version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(lines[0]["direction"], "received");
+        assert_eq!(
+            lines[0]["source_mark"],
+            provenance.source_mark.report_name().unwrap()
+        );
+        assert_eq!(lines[0]["manual_mark"], "sensitive");
+        assert_eq!(lines[1]["source_mark"], serde_json::Value::Null);
+        assert_eq!(lines[1]["manual_mark"], serde_json::Value::Null);
         assert_eq!(lines[0]["sensitivity"], "secret");
         assert_eq!(lines[0]["content_redacted"], false);
         assert_eq!(lines[1]["raw_preview"], serde_json::Value::Null);
@@ -259,7 +276,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = report_path(dir.path());
         fs::write(&path, "x".repeat(MAX_REPORT_BYTES as usize)).unwrap();
-        let error = append_report(dir.path(), &share(None, "preview")).unwrap_err();
+        let error = append_report(
+            dir.path(),
+            &share(None, "preview"),
+            ShareProvenance::default(),
+        )
+        .unwrap_err();
         assert_eq!(error.code, "clipboard_report_full");
         assert!(!error.retryable);
         assert_eq!(fs::metadata(&path).unwrap().len(), MAX_REPORT_BYTES);
@@ -268,7 +290,12 @@ mod tests {
     #[test]
     fn clearing_reports_removes_the_file_and_resets_the_count() {
         let dir = tempfile::tempdir().unwrap();
-        append_report(dir.path(), &share(None, "preview")).unwrap();
+        append_report(
+            dir.path(),
+            &share(None, "preview"),
+            ShareProvenance::default(),
+        )
+        .unwrap();
         let info = clear_reports(dir.path()).unwrap();
         assert_eq!(info.count, 0);
         assert!(!report_path(dir.path()).exists());
@@ -299,7 +326,12 @@ mod tests {
         let path = report_path(dir.path());
         let almost_full = (MAX_REPORT_BYTES - 8) as usize;
         fs::write(&path, "x".repeat(almost_full)).unwrap();
-        let error = append_report(dir.path(), &share(None, "preview")).unwrap_err();
+        let error = append_report(
+            dir.path(),
+            &share(None, "preview"),
+            ShareProvenance::default(),
+        )
+        .unwrap_err();
         assert_eq!(error.code, "clipboard_report_full");
         assert!(!error.retryable);
         assert_eq!(fs::metadata(&path).unwrap().len(), almost_full as u64);
@@ -319,7 +351,12 @@ mod tests {
         );
         // Tighten a pre-existing loose file before appending sensitive data.
         fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-        append_report(dir.path(), &share(None, "preview")).unwrap();
+        append_report(
+            dir.path(),
+            &share(None, "preview"),
+            ShareProvenance::default(),
+        )
+        .unwrap();
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600

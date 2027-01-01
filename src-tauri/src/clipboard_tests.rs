@@ -218,7 +218,7 @@ fn a_counterless_tick_reuses_the_digest_of_unchanged_text() {
     let mut cache = ClipboardWatchCache::default();
     // No counter: the text comparison is what avoids the hash.
     assert!(cache.digest_if_unchanged("hello").is_none());
-    cache.record(None, [1; 32], "hello");
+    cache.record(None, [1; 32], "hello", ClipboardSourceMark::None);
     assert_eq!(cache.digest_if_unchanged("hello"), Some([1; 32]));
     assert!(cache.digest_if_unchanged("world").is_none());
 }
@@ -229,8 +229,11 @@ fn an_unchanged_token_reuses_the_last_read() {
     // Nothing has been read yet, so the first tick has to read.
     assert!(cache.reusable(Some(7)).is_none());
 
-    cache.record(Some(7), [1; 32], "hello");
-    assert_eq!(cache.reusable(Some(7)), Some(([1; 32], "hello")));
+    cache.record(Some(7), [1; 32], "hello", ClipboardSourceMark::None);
+    assert_eq!(
+        cache.reusable(Some(7)),
+        Some(([1; 32], "hello", ClipboardSourceMark::None))
+    );
     // A changed counter forces a read, and so does resetting the cache
     // when the switch is turned off.
     assert!(cache.reusable(Some(8)).is_none());
@@ -238,7 +241,7 @@ fn an_unchanged_token_reuses_the_last_read() {
     assert!(cache.reusable(Some(7)).is_none());
 
     // Platforms without a counter return None on every tick.
-    cache.record(Some(7), [1; 32], "hello");
+    cache.record(Some(7), [1; 32], "hello", ClipboardSourceMark::None);
     assert!(cache.reusable(None).is_none());
 }
 
@@ -698,5 +701,283 @@ fn redaction_that_expands_past_the_limit_is_rejected_before_pending_state() {
         state
             .begin_outgoing_with_policy(device, text.into(), 16, true, false)
             .is_ok()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Platform source markers, manual marks, and share overrides
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_source_mark_hides_plain_text_as_a_password() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let draft = state
+        .begin_outgoing_with_source_mark(
+            device,
+            "hunter2".into(),
+            1024,
+            true,
+            false,
+            ClipboardSourceMark::KdePasswordManagerHint,
+        )
+        .unwrap();
+    assert_eq!(draft.preview, "[••••••••]");
+    assert_eq!(draft.raw_preview.as_deref(), Some("hunter2"));
+    assert_eq!(draft.sensitivity, SensitivityLevel::Secret);
+    assert_eq!(draft.sensitivity_kinds, vec![SensitivityKind::Password]);
+    assert_eq!(draft.view.sensitivity, ClipboardSensitivity::Secret);
+    assert_eq!(
+        draft.view.sensitivity_kinds,
+        vec![ClipboardSensitivityKind::Password]
+    );
+    assert!(!draft.content_redacted);
+    let provenance = state.share_provenance(draft.offer_id);
+    assert_eq!(
+        provenance.source_mark,
+        ClipboardSourceMark::KdePasswordManagerHint
+    );
+    assert_eq!(provenance.manual_mark, None);
+}
+
+#[test]
+fn a_source_mark_with_redaction_replaces_the_payload_and_withholds_raw_preview() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let draft = state
+        .begin_outgoing_with_source_mark(
+            device,
+            "hunter2".into(),
+            1024,
+            true,
+            true,
+            ClipboardSourceMark::WindowsExcluded,
+        )
+        .unwrap();
+    assert_eq!(draft.preview, "[••••••••]");
+    assert_eq!(draft.raw_preview, None);
+    assert!(draft.content_redacted);
+    assert_eq!(
+        state
+            .outgoing
+            .lock()
+            .unwrap()
+            .get(&draft.offer_id)
+            .map(|pending| pending.text.as_str()),
+        Some("[••••••••]")
+    );
+}
+
+#[test]
+fn a_source_mark_is_ignored_when_detection_is_off() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let draft = state
+        .begin_outgoing_with_source_mark(
+            device,
+            "hunter2".into(),
+            1024,
+            false,
+            true,
+            ClipboardSourceMark::MacConcealedType,
+        )
+        .unwrap();
+    assert_eq!(draft.preview, "hunter2");
+    assert_eq!(draft.raw_preview, None);
+    assert_eq!(draft.sensitivity, SensitivityLevel::Normal);
+    assert!(!draft.content_redacted);
+}
+
+#[test]
+fn marking_the_current_clipboard_sensitive_forces_whole_text_masking() {
+    let (backend, state) = fixture();
+    *backend.text.lock().unwrap() = "hunter2".into();
+    state
+        .mark_current_clipboard(ClipboardManualMark::Sensitive)
+        .unwrap();
+    let device = Uuid::now_v7();
+    let draft = state
+        .begin_outgoing_with_policy(device, "hunter2".into(), 1024, true, false)
+        .unwrap();
+    assert_eq!(draft.preview, "[••••••••]");
+    assert_eq!(draft.raw_preview.as_deref(), Some("hunter2"));
+    assert_eq!(draft.sensitivity_kinds, vec![SensitivityKind::Custom]);
+    assert_eq!(
+        state.share_provenance(draft.offer_id).manual_mark,
+        Some(ClipboardManualMark::Sensitive)
+    );
+}
+
+#[test]
+fn marking_the_current_clipboard_not_sensitive_overrides_detection_and_source() {
+    let (backend, state) = fixture();
+    *backend.text.lock().unwrap() = KEY_TEXT.into();
+    state
+        .mark_current_clipboard(ClipboardManualMark::NotSensitive)
+        .unwrap();
+    let device = Uuid::now_v7();
+    let draft = state
+        .begin_outgoing_with_source_mark(
+            device,
+            KEY_TEXT.into(),
+            1024,
+            true,
+            true,
+            ClipboardSourceMark::KdePasswordManagerHint,
+        )
+        .unwrap();
+    assert_eq!(draft.preview, KEY_TEXT);
+    assert_eq!(draft.raw_preview, None);
+    assert_eq!(draft.sensitivity, SensitivityLevel::Normal);
+    assert!(draft.sensitivity_kinds.is_empty());
+    assert!(!draft.content_redacted);
+    let provenance = state.share_provenance(draft.offer_id);
+    assert_eq!(
+        provenance.source_mark,
+        ClipboardSourceMark::KdePasswordManagerHint
+    );
+    assert_eq!(
+        provenance.manual_mark,
+        Some(ClipboardManualMark::NotSensitive)
+    );
+    assert_eq!(
+        state
+            .outgoing
+            .lock()
+            .unwrap()
+            .get(&draft.offer_id)
+            .map(|pending| pending.text.as_str()),
+        Some(KEY_TEXT)
+    );
+    // The mark is keyed by the exact text, so other values keep detecting.
+    let other = state
+        .begin_outgoing_with_policy(device, format!("{KEY_TEXT} tail"), 1024, true, false)
+        .unwrap();
+    assert_ne!(other.sensitivity, SensitivityLevel::Normal);
+}
+
+#[test]
+fn marking_the_current_clipboard_with_detection_off_is_refused_by_the_command_gate() {
+    // The ClipboardState method itself does not know the setting; the AppState
+    // gate is tested in contract_tests. Here an empty clipboard is refused.
+    let (_backend, state) = fixture();
+    let error = state
+        .mark_current_clipboard(ClipboardManualMark::Sensitive)
+        .unwrap_err();
+    assert_eq!(error.code, "clipboard_empty");
+}
+
+#[test]
+fn marking_a_share_sensitive_masks_its_preview_and_keeps_raw_for_reveal() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let draft = state.begin_outgoing(device, "plain words".into()).unwrap();
+    let marked = state
+        .mark_share(draft.offer_id, ClipboardManualMark::Sensitive)
+        .unwrap();
+    assert_eq!(marked.preview, "[••••••••]");
+    assert_eq!(marked.raw_preview.as_deref(), Some("plain words"));
+    assert_eq!(marked.sensitivity, ClipboardSensitivity::Secret);
+    assert_eq!(
+        marked.sensitivity_kinds,
+        vec![ClipboardSensitivityKind::Custom]
+    );
+    assert!(!marked.content_redacted);
+    assert_eq!(state.share(draft.offer_id).unwrap().preview, "[••••••••]");
+    assert_eq!(
+        state.share_provenance(draft.offer_id).manual_mark,
+        Some(ClipboardManualMark::Sensitive)
+    );
+}
+
+#[test]
+fn marking_a_share_not_sensitive_restores_the_raw_preview_and_clears_kinds() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let draft = state.begin_outgoing(device, KEY_TEXT.into()).unwrap();
+    assert_ne!(draft.preview, KEY_TEXT);
+    assert_eq!(draft.raw_preview.as_deref(), Some(KEY_TEXT));
+    let marked = state
+        .mark_share(draft.offer_id, ClipboardManualMark::NotSensitive)
+        .unwrap();
+    assert_eq!(marked.preview, KEY_TEXT);
+    assert_eq!(marked.raw_preview, None);
+    assert_eq!(marked.sensitivity, ClipboardSensitivity::Normal);
+    assert!(marked.sensitivity_kinds.is_empty());
+    assert_eq!(
+        state.share_provenance(draft.offer_id).manual_mark,
+        Some(ClipboardManualMark::NotSensitive)
+    );
+}
+
+#[test]
+fn a_redacted_share_cannot_be_marked_not_sensitive() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let draft = state
+        .begin_outgoing_with_policy(device, KEY_TEXT.into(), 1024, true, true)
+        .unwrap();
+    assert!(draft.content_redacted);
+    let error = state
+        .mark_share(draft.offer_id, ClipboardManualMark::NotSensitive)
+        .unwrap_err();
+    assert_eq!(error.code, "clipboard_mark_redacted");
+    let share = state.share(draft.offer_id).unwrap();
+    assert_eq!(share.preview, KEY_MASKED);
+    assert!(share.content_redacted);
+    assert_eq!(share.sensitivity, ClipboardSensitivity::Secret);
+}
+
+#[test]
+fn marking_an_unknown_share_reports_it_missing() {
+    let (_backend, state) = fixture();
+    let error = state
+        .mark_share(Uuid::now_v7(), ClipboardManualMark::Sensitive)
+        .unwrap_err();
+    assert_eq!(error.code, "clipboard_share_missing");
+    let error = state
+        .mark_share_by_id("not-a-uuid", ClipboardManualMark::Sensitive)
+        .unwrap_err();
+    assert_eq!(error.code, "clipboard_share_missing");
+}
+
+#[test]
+fn an_unchanged_token_cache_keeps_the_source_mark() {
+    let mut cache = ClipboardWatchCache::default();
+    cache.record(
+        Some(9),
+        [3; 32],
+        "hunter2",
+        ClipboardSourceMark::AndroidSensitive,
+    );
+    assert_eq!(
+        cache.reusable(Some(9)),
+        Some(([3; 32], "hunter2", ClipboardSourceMark::AndroidSensitive))
+    );
+    assert_eq!(cache.digest_if_unchanged("hunter2"), Some([3; 32]));
+}
+
+#[test]
+fn a_manual_sensitive_mark_with_redaction_masks_the_whole_payload() {
+    let (backend, state) = fixture();
+    *backend.text.lock().unwrap() = "hunter2".into();
+    state
+        .mark_current_clipboard(ClipboardManualMark::Sensitive)
+        .unwrap();
+    let device = Uuid::now_v7();
+    let draft = state
+        .begin_outgoing_with_policy(device, "hunter2".into(), 1024, true, true)
+        .unwrap();
+    assert_eq!(draft.preview, "[••••••••]");
+    assert_eq!(draft.raw_preview, None);
+    assert!(draft.content_redacted);
+    assert_eq!(
+        state
+            .outgoing
+            .lock()
+            .unwrap()
+            .get(&draft.offer_id)
+            .map(|pending| pending.text.as_str()),
+        Some("[••••••••]")
     );
 }
