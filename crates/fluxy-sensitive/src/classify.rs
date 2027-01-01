@@ -872,6 +872,19 @@ fn is_placeholder(value: &str) -> bool {
     trimmed.len() >= 2 && trimmed.starts_with('%') && trimmed.ends_with('%')
 }
 
+/// Whether a placeholder that starts with a delimited template prefix also
+/// carries its closing delimiter. Plain $VAR and %VAR% forms are always
+/// complete; <, `${ and {{ must close, or the value is masked instead.
+fn placeholder_text_is_closed(value: &str) -> bool {
+    let trimmed = value.trim();
+    for (open, close) in [("{{", "}}"), ("${", "}"), ("<", ">")] {
+        if let Some(rest) = trimmed.strip_prefix(open) {
+            return rest.contains(close);
+        }
+    }
+    true
+}
+
 /// Find the closing quote, honouring backslash escapes, without ever landing
 /// inside a multi-byte character.
 fn closing_quote(text: &str, from: usize, quote: u8) -> Option<usize> {
@@ -990,6 +1003,9 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
         let literal_end = inner_end + 1;
         let inner = &text[inner_start..inner_end];
         if is_placeholder(inner) {
+            if !placeholder_text_is_closed(inner) {
+                return ValueScan::Mask(inner_start, inner_end);
+            }
             return ValueScan::Skip(literal_end);
         }
         let lead = inner.len() - inner.trim_start_matches([' ', '\t']).len();
@@ -1003,7 +1019,11 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
                 }
                 let token = &text[token_start..inner_start + token_end];
                 if is_placeholder(token) {
-                    return ValueScan::Skip(literal_end);
+                    return if placeholder_text_is_closed(token) {
+                        ValueScan::Skip(literal_end)
+                    } else {
+                        ValueScan::Mask(token_start, inner_start + token_end)
+                    };
                 }
                 ValueScan::Mask(token_start, inner_start + token_end)
             }

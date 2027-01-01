@@ -862,6 +862,23 @@ fn unclosed_template_values_after_a_secret_key_fail_closed() {
 }
 
 #[test]
+fn unclosed_template_values_inside_quotes_fail_closed() {
+    for (text, expected) in [
+        ("password=\"{{ token=abc123\"", "password=\"[••••••••]\""),
+        ("password=\"${hunter2\"", "password=\"[••••••••]\""),
+        ("password=\"<hunter2\"", "password=\"[••••••••]\""),
+    ] {
+        let report = fluxy_sensitive::classify(text);
+        assert!(report.is_sensitive(), "{text}");
+        assert_eq!(
+            fluxy_sensitive::apply_masks(text, &report),
+            expected,
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn redis_style_credential_url_with_an_empty_user_is_masked() {
     let text = "redis://:s3cret@localhost:6379/0";
     assert_one_raw(
