@@ -1,9 +1,14 @@
 package com.thep0y.fluxy.mobile
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+
+/** One clipboard read: the plain text plus any source-supplied sensitivity. */
+data class ClipboardReading(val text: String, val sensitive: Boolean)
 
 /**
  * The phone's own clipboard.
@@ -17,12 +22,22 @@ class ClipboardBridge(private val activity: Activity) {
     private val manager: ClipboardManager?
         get() = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
 
-    /** Current plain text, or an empty string when the clip is empty. */
-    fun read(): String {
-        val clip = manager?.primaryClip ?: return ""
-        if (clip.itemCount == 0) return ""
-        val text = clip.getItemAt(0).coerceToText(activity)?.toString() ?: return ""
-        return text
+    /** Current plain text and sensitivity, or empty/false when the clip is empty. */
+    fun read(): ClipboardReading {
+        val clip = manager?.primaryClip ?: return ClipboardReading("", false)
+        if (clip.itemCount == 0) return ClipboardReading("", false)
+        val text = clip.getItemAt(0).coerceToText(activity)?.toString() ?: ""
+        return ClipboardReading(text, isSensitive(clip))
+    }
+
+    /**
+     * Android 13 added the source-supplied sensitive flag. The constant is
+     * inlined, so older releases never touch a missing field.
+     */
+    @SuppressLint("NewApi", "InlinedApi")
+    private fun isSensitive(clip: ClipData): Boolean {
+        val extras = clip.description.extras ?: return false
+        return extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false)
     }
 
     /** Replace the clipboard with [text]. */

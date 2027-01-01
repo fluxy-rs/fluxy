@@ -170,7 +170,7 @@ impl ChatRuntime {
                 true,
             );
         }
-        self.clipboard.reset();
+        self.clipboard.reset_connections();
         self.hub.bump_snapshot();
     }
 

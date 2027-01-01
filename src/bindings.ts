@@ -197,6 +197,13 @@ export const commands = {
 	 *  issue manually; the app never uploads it.
 	 */
 	clipboardReportFalsePositive: (offerId: string) => typedError<ClipboardReportInfo, IpcError>(__TAURI_INVOKE("clipboard_report_false_positive", { offerId })),
+	/**
+	 *  Mark the value currently on the clipboard as sensitive or not sensitive for
+	 *  this session. The next sends of that exact text follow the mark.
+	 */
+	clipboardMarkCurrent: (mark: ClipboardManualMark) => typedError<null, IpcError>(__TAURI_INVOKE("clipboard_mark_current", { mark })),
+	/**  Override one retained share's sensitivity for local display and reports. */
+	clipboardMarkShare: (offerId: string, mark: ClipboardManualMark) => typedError<ClipboardShareView, IpcError>(__TAURI_INVOKE("clipboard_mark_share", { offerId, mark })),
 	/**  Remove the local false-positive report file. User-initiated from settings. */
 	clipboardReportsClear: () => typedError<ClipboardReportInfo, IpcError>(__TAURI_INVOKE("clipboard_reports_clear")),
 	/**
@@ -314,7 +321,16 @@ export type ChatSnapshot = {
 
 export type ClipboardDirection = "sent" | "received";
 
-export type ClipboardEvent = { type: "offered"; offer_id: string; device_id: string; preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | { type: "offer_received"; offer_id: string; device_id: string; text_preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | { type: "accepted"; offer_id: string; device_id: string } | { type: "applied"; offer_id: string; device_id: string } | { type: "apply_failed"; offer_id: string; device_id: string; code: string; message: string } | { type: "rejected"; offer_id: string; device_id: string };
+export type ClipboardEvent = { type: "offered"; offer_id: string; device_id: string; preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | { type: "offer_received"; offer_id: string; device_id: string; text_preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | 
+/**  A local manual override changed a retained share's display metadata. */
+{ type: "updated"; share: ClipboardShareView } | { type: "accepted"; offer_id: string; device_id: string } | { type: "applied"; offer_id: string; device_id: string } | { type: "apply_failed"; offer_id: string; device_id: string; code: string; message: string } | { type: "rejected"; offer_id: string; device_id: string };
+
+/**
+ *  A user's local override for one clipboard item. Manual marks are
+ *  session-only and never travel on the wire; they are recorded in the local
+ *  false-positive report for context.
+ */
+export type ClipboardManualMark = "sensitive" | "not_sensitive";
 
 /**
  *  Per-device receiver policy. `Ask` prompts for every offer; `Auto` is only

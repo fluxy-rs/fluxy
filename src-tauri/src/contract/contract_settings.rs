@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::clipboard::ClipboardContent;
+
 impl AppState {
     /// Validate and apply a new interface selection for this run; the choice is
     /// never persisted. A selection that cannot be parsed or that violates the
@@ -125,6 +127,28 @@ impl AppState {
             .unwrap_or(true)
     }
 
+    /// Mark the value currently on the clipboard as sensitive or not
+    /// sensitive for this session. Sends of the same text consult the mark
+    /// before content rules and the platform source marker.
+    pub fn mark_clipboard_current(&self, mark: ClipboardManualMark) -> Result<(), IpcError> {
+        if !self.clipboard_detection_enabled() {
+            return Err(crate::clipboard::mark_unavailable());
+        }
+        self.chat.mark_clipboard_current(mark)
+    }
+
+    /// Apply a manual override to one retained clipboard share.
+    pub fn mark_clipboard_share(
+        &self,
+        offer_id: &str,
+        mark: ClipboardManualMark,
+    ) -> Result<ClipboardShareView, IpcError> {
+        if !self.clipboard_detection_enabled() {
+            return Err(crate::clipboard::mark_unavailable());
+        }
+        self.chat.mark_clipboard_share(offer_id, mark)
+    }
+
     /// File one user-reported false positive for a retained share.
     ///
     /// The detection master switch gates this command: turning detection off
@@ -156,7 +180,8 @@ impl AppState {
                 message: "the clipboard share is no longer available to report".into(),
                 retryable: false,
             })?;
-        crate::clipboard_reports::append_report(&dir, &share)
+        let provenance = self.chat.clipboard_provenance(offer_id);
+        crate::clipboard_reports::append_report(&dir, &share, provenance)
     }
 
     pub fn status(&self) -> Result<EngineStatusView, IpcError> {
@@ -422,14 +447,19 @@ impl AppState {
                 // changed; an unchanged one reuses the last read instead of
                 // hashing a megabyte every 300 ms.
                 let token = clipboard_change_token();
-                let Some(text) = chat.clipboard_watch_tick(&mut watcher, &mut cache, token, now)
+                let Some(candidate) =
+                    chat.clipboard_watch_tick(&mut watcher, &mut cache, token, now)
                 else {
                     continue;
+                };
+                let content = ClipboardContent {
+                    text: candidate.text,
+                    source_mark: candidate.source_mark,
                 };
                 // Each online trusted device decides for itself; offline devices
                 // are skipped so the watcher cannot build a backlog.
                 for peer in online_trusted_peers(&engine, &network, &chat) {
-                    if let Err(error) = chat.share_clipboard_text(peer, text.clone()).await {
+                    if let Err(error) = chat.share_clipboard_content(peer, content.clone()).await {
                         tracing::debug!(code = %error.code, "automatic clipboard share skipped");
                     }
                 }

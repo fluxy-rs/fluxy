@@ -102,6 +102,9 @@ export function applyClipboardEvent(store: ClipboardStore, data: ClipboardEventD
         error_message: null,
       });
       break;
+    case "updated":
+      upsertClipboardShare(store, data.share);
+      break;
     case "accepted": {
       const current = store
         .snapshot()

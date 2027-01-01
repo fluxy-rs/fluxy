@@ -4,6 +4,7 @@ import { summarizeTransfers } from "../lib/transfers";
 import type {
   AppSnapshot,
   ChatMessageView,
+  ClipboardManualMark,
   ClipboardReportInfo,
   ClipboardShareView,
   EngineStatusView,
@@ -94,6 +95,15 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
     setClipboardPolicy: vi.fn(async () => {}),
     acceptClipboard: vi.fn(async (): Promise<ClipboardShareView> => makeShare()),
     rejectClipboard: vi.fn(async (): Promise<ClipboardShareView> => makeShare()),
+    markClipboardCurrent: vi.fn(async (_mark: ClipboardManualMark) => {}),
+    markClipboardShare: vi.fn(
+      async (_offerId: string, mark: ClipboardManualMark): Promise<ClipboardShareView> =>
+        makeShare(
+          mark === "sensitive"
+            ? { sensitivity: "secret", sensitivity_kinds: ["custom"] }
+            : { sensitivity: "normal", sensitivity_kinds: [] },
+        ),
+    ),
     setClipboardDetectSensitive: vi.fn(
       async (enabled: boolean): Promise<SettingsSnapshot> =>
         makeSettings({ clipboard_detect_sensitive: enabled }),

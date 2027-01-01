@@ -649,6 +649,16 @@ pub enum ClipboardSensitivity {
     Ephemeral,
 }
 
+/// A user's local override for one clipboard item. Manual marks are
+/// session-only and never travel on the wire; they are recorded in the local
+/// false-positive report for context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipboardManualMark {
+    Sensitive,
+    NotSensitive,
+}
+
 impl From<WireSensitivityLevel> for ClipboardSensitivity {
     fn from(value: WireSensitivityLevel) -> Self {
         match value {
@@ -777,6 +787,10 @@ pub enum ClipboardEvent {
         content_redacted: bool,
         size_bytes: u64,
         expires_at_ms: i64,
+    },
+    /// A local manual override changed a retained share's display metadata.
+    Updated {
+        share: ClipboardShareView,
     },
     Accepted {
         offer_id: String,

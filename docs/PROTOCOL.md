@@ -218,7 +218,8 @@ because it arrived.
    Receivers reject `hop > 1`; this version never forwards an offer to a third
    device.
 
-   Newer senders also classify the text locally and attach `sensitivity`
+   Newer senders also classify the text locally (content rules, a platform
+   clipboard source marker, or a session manual mark) and attach `sensitivity`
    (UNSPECIFIED / NORMAL / PERSONAL / SECRET / EPHEMERAL),
    `sensitivity_kinds` (password, API key, private key, JWT, OTP, bank card,
    national ID, credential URL, secret assignment, custom, other),

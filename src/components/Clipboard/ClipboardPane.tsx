@@ -48,7 +48,9 @@ export function ClipboardPane() {
       <div class="flex flex-col gap-3 p-3">
         <ClipboardSend
           pending={actions.pending()}
+          markingCurrent={actions.markingCurrent()}
           onSend={(deviceId) => void actions.send(deviceId)}
+          onMarkCurrent={(mark) => void actions.markCurrent(mark)}
         />
         <ClipboardIncoming
           incoming={incoming()}

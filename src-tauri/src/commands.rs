@@ -1094,6 +1094,8 @@ pub fn specta_builder() -> Builder<Wry> {
             crate::clipboard_commands::set_clipboard_redact_sensitive,
             crate::clipboard_commands::clipboard_reports_info,
             crate::clipboard_commands::clipboard_report_false_positive,
+            crate::clipboard_commands::clipboard_mark_current,
+            crate::clipboard_commands::clipboard_mark_share,
             crate::clipboard_commands::clipboard_reports_clear,
             crate::clipboard_commands::open_clipboard_reports,
             set_autostart,

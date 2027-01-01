@@ -2,7 +2,10 @@
 
 use tauri::State;
 
-use crate::contract::{AppState, ClipboardReportInfo, IpcError, SettingsSnapshot};
+use crate::contract::{
+    AppState, ClipboardManualMark, ClipboardReportInfo, ClipboardShareView, IpcError,
+    SettingsSnapshot,
+};
 
 /// Turn the sensitive-content detection and preview-masking master switch on
 /// or off. Off restores the pre-feature behaviour for the next offer.
@@ -47,6 +50,32 @@ pub fn clipboard_report_false_positive(
     offer_id: String,
 ) -> Result<ClipboardReportInfo, IpcError> {
     state.report_clipboard_false_positive(&offer_id)
+}
+
+/// Mark the value currently on the clipboard as sensitive or not sensitive for
+/// this session. The next sends of that exact text follow the mark.
+#[tauri::command]
+#[specta::specta]
+pub async fn clipboard_mark_current(
+    state: State<'_, AppState>,
+    mark: ClipboardManualMark,
+) -> Result<(), IpcError> {
+    if !state.clipboard_detection_enabled() {
+        return Err(crate::clipboard::mark_unavailable());
+    }
+    let chat = state.chat.clone();
+    crate::commands::off_thread(move || chat.mark_clipboard_current(mark)).await
+}
+
+/// Override one retained share's sensitivity for local display and reports.
+#[tauri::command]
+#[specta::specta]
+pub fn clipboard_mark_share(
+    state: State<'_, AppState>,
+    offer_id: String,
+    mark: ClipboardManualMark,
+) -> Result<ClipboardShareView, IpcError> {
+    state.mark_clipboard_share(&offer_id, mark)
 }
 
 /// Remove the local false-positive report file. User-initiated from settings.

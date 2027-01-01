@@ -143,10 +143,14 @@ async fn fs_open_source<R: Runtime>(
     }
 }
 
-/// The phone clipboard's current text.
+/// The phone clipboard's current text and whether the source marked it
+/// sensitive (`ClipDescription.EXTRA_IS_SENSITIVE` on Android 13+).
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ClipboardText {
     pub text: String,
+    /// Older plugin builds omit the flag, which means "not marked".
+    #[serde(default)]
+    pub sensitive: bool,
 }
 
 #[tauri::command]

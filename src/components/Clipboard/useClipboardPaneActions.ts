@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import type { ClipboardShareView } from "../../bindings";
+import type { ClipboardManualMark, ClipboardShareView } from "../../bindings";
 import { useI18n } from "../../i18n";
 import { useEngine } from "../../state/engine";
 import { toast } from "../../ui";
@@ -19,6 +19,7 @@ export function useClipboardPaneActions() {
   const engine = useEngine();
   const { t } = useI18n();
   const [pending, setPending] = createSignal<string | null>(null);
+  const [markingCurrent, setMarkingCurrent] = createSignal(false);
 
   const nameOf = (deviceId: string) =>
     (engine.snapshot()?.peers ?? []).find((peer) => peer.device_id === deviceId)?.name ??
@@ -39,6 +40,25 @@ export function useClipboardPaneActions() {
     }
   }
 
+  async function markCurrent(mark: ClipboardManualMark) {
+    if (markingCurrent()) return;
+    setMarkingCurrent(true);
+    try {
+      await engine.markClipboardCurrent(mark);
+      toast.success(
+        t(
+          mark === "sensitive"
+            ? "clipboard.markCurrentSensitiveDone"
+            : "clipboard.markCurrentNotSensitiveDone",
+        ),
+      );
+    } catch (cause) {
+      toast.error(t("clipboard.markCurrentFailed", { message: errorText(cause) }));
+    } finally {
+      setMarkingCurrent(false);
+    }
+  }
+
   async function respond(share: ClipboardShareView, accept: boolean) {
     setPending(share.offer_id);
     try {
@@ -56,5 +76,5 @@ export function useClipboardPaneActions() {
     }
   }
 
-  return { pending, send, respond };
+  return { pending, markingCurrent, send, respond, markCurrent };
 }

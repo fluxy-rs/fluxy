@@ -145,8 +145,10 @@ describe("i18n catalog", () => {
     expect(missing).toEqual([]);
   });
 
-  it("has translations for the ad-hoc clipboard report error codes", () => {
+  it("has translations for the ad-hoc clipboard error codes", () => {
     const codes = [
+      "clipboard_mark_redacted",
+      "clipboard_mark_unavailable",
       "clipboard_report_disabled",
       "clipboard_report_failed",
       "clipboard_report_full",

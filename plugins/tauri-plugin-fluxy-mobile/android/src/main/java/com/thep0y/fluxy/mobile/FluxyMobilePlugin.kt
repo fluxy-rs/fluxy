@@ -247,8 +247,10 @@ class FluxyMobilePlugin(private val host: Activity) : Plugin(host) {
     @Command
     fun clipboardRead(invoke: Invoke) {
         runCatching {
+            val reading = clipboard.read()
             val result = JSObject()
-            result.put("text", clipboard.read())
+            result.put("text", reading.text)
+            result.put("sensitive", reading.sensitive)
             invoke.resolve(result)
         }.onFailure {
             invoke.reject(it.message ?: "the clipboard could not be read")

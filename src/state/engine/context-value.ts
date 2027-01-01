@@ -5,6 +5,7 @@ import type {
   AppSnapshot,
   ChatConversationView,
   ChatMessageView,
+  ClipboardManualMark,
   ClipboardReceivePolicy,
   ClipboardReportInfo,
   ClipboardShareView,
@@ -77,6 +78,8 @@ export type EngineContextValue = {
   setDeviceAutoAccept: (deviceId: string, policy: DeviceAutoAccept) => Promise<void>;
   acceptClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
   rejectClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
+  markClipboardCurrent: (mark: ClipboardManualMark) => Promise<void>;
+  markClipboardShare: (offerId: string, mark: ClipboardManualMark) => Promise<ClipboardShareView>;
   setClipboardDetectSensitive: (enabled: boolean) => Promise<SettingsSnapshot>;
   setClipboardRedactSensitive: (enabled: boolean) => Promise<SettingsSnapshot>;
   clipboardReportsInfo: () => Promise<ClipboardReportInfo>;

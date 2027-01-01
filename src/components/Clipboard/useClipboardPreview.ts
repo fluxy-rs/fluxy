@@ -1,8 +1,20 @@
 import { createEffect, createSignal } from "solid-js";
-import type { ClipboardSensitivityKind, ClipboardShareView } from "../../bindings";
+import type {
+  ClipboardManualMark,
+  ClipboardSensitivityKind,
+  ClipboardShareView,
+} from "../../bindings";
 import { useI18n } from "../../i18n";
 import { useEngine } from "../../state/engine";
 import { toast } from "../../ui";
+
+/// Kinds whose mask can leave a visible safe fragment when a sender redacts.
+const PARTIAL_MASK_KINDS: ClipboardSensitivityKind[] = [
+  "api_key",
+  "bank_card",
+  "credential_url",
+  "secret_assignment",
+];
 
 const KIND_KEYS: Record<ClipboardSensitivityKind, string> = {
   password: "clipboard.sensitivityKind.password",
@@ -35,6 +47,7 @@ export function useClipboardPreview(share: () => ClipboardShareView) {
   const { t } = useI18n();
   const [revealed, setRevealed] = createSignal(false);
   const [reporting, setReporting] = createSignal(false);
+  const [marking, setMarking] = createSignal(false);
   const detectionOn = () => engine.snapshot()?.settings.clipboard_detect_sensitive ?? true;
 
   createEffect(
@@ -60,6 +73,15 @@ export function useClipboardPreview(share: () => ClipboardShareView) {
   const sensitive = () =>
     detectionOn() && (share().sensitivity !== "normal" || share().sensitivity_kinds.length > 0);
   const revealable = () => detectionOn() && !redacted() && share().raw_preview !== null;
+  // A redacted share is still sensitive, but these kinds keep a partial mask
+  // (an API-key prefix/last four, a card's last four, a credential URL host, or
+  // a secret assignment's key name). Allow the whole-value sensitive mark only
+  // while such a fragment is on screen; marking not sensitive stays blocked
+  // because the original payload is unrecoverable.
+  const redactedCanHideMore = () =>
+    redacted() && share().sensitivity_kinds.some((kind) => PARTIAL_MASK_KINDS.includes(kind));
+  const canMarkSensitive = () => detectionOn() && (!sensitive() || redactedCanHideMore());
+  const canMarkNotSensitive = () => detectionOn() && sensitive() && !redacted();
   const showingRaw = () => revealable() && revealed();
   const badgeLabel = () => {
     const kinds = share()
@@ -95,18 +117,37 @@ export function useClipboardPreview(share: () => ClipboardShareView) {
     }
   }
 
+  async function markShare(mark: ClipboardManualMark) {
+    if (marking()) return;
+    setMarking(true);
+    try {
+      await engine.markClipboardShare(share().offer_id, mark);
+      toast.success(
+        t(mark === "sensitive" ? "clipboard.markSensitiveDone" : "clipboard.markNotSensitiveDone"),
+      );
+    } catch (cause) {
+      toast.error(t("clipboard.markFailed", { message: errorText(cause) }));
+    } finally {
+      setMarking(false);
+    }
+  }
+
   return {
     detectionOn,
     redacted,
     sensitive,
     revealable,
     showingRaw,
+    canMarkSensitive,
+    canMarkNotSensitive,
     badgeLabel,
     previewText,
     revealLabel,
     revealAriaLabel,
     reporting,
+    marking,
     toggleReveal,
     report,
+    markShare,
   };
 }

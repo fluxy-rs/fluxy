@@ -15,18 +15,25 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 use fluxy_sensitive::{
-    SensitivityKind, SensitivityLevel, SensitivityReport, apply_masks, classify,
+    SensitiveSpan, SensitivityKind, SensitivityLevel, SensitivityReport, apply_masks, classify,
+    classify_with_source_mark,
 };
 
+use crate::clipboard_source::ClipboardSourceMark;
 use crate::contract::{
-    ClipboardDirection, ClipboardEvent, ClipboardSensitivity, ClipboardSensitivityKind,
-    ClipboardShareState, ClipboardShareView, ClipboardSnapshot, IpcError,
+    ClipboardDirection, ClipboardEvent, ClipboardManualMark, ClipboardSensitivity,
+    ClipboardSensitivityKind, ClipboardShareState, ClipboardShareView, ClipboardSnapshot, IpcError,
 };
 
 #[path = "clipboard_exchange.rs"]
 mod clipboard_exchange;
+#[path = "clipboard_manual.rs"]
+mod clipboard_manual;
 #[path = "clipboard_offers.rs"]
 mod clipboard_offers;
+
+pub use clipboard_manual::ShareProvenance;
+pub(crate) use clipboard_manual::mark_unavailable;
 
 const MAX_SHARES: usize = 64;
 const MAX_PENDING_OFFERS: usize = 32;
@@ -51,10 +58,28 @@ struct RecentDigest {
     applied: bool,
 }
 
+/// One clipboard read: the plain text plus any sensitive-source marker the
+/// copying application left on the platform clipboard.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClipboardContent {
+    pub text: String,
+    pub source_mark: ClipboardSourceMark,
+}
+
 /// Small abstraction so clipboard state can be unit-tested without an X11,
 /// Wayland, Windows, or macOS clipboard server.
 pub trait TextClipboard: Send + Sync {
     fn read_text(&self) -> Result<String, String>;
+
+    /// Text plus the platform source marker. Backends that cannot observe a
+    /// marker (tests, unsupported platforms) keep the text-only default.
+    fn read_content(&self) -> Result<ClipboardContent, String> {
+        self.read_text().map(|text| ClipboardContent {
+            text,
+            source_mark: ClipboardSourceMark::None,
+        })
+    }
+
     fn write_text(&self, text: &str) -> Result<(), String>;
 
     /// Queue a write without waiting for the clipboard owner. Chat receipt uses
@@ -82,6 +107,7 @@ pub trait TextClipboard: Send + Sync {
 
 enum ClipboardRequest {
     Read(mpsc::Sender<Result<String, String>>),
+    ReadContent(mpsc::Sender<Result<ClipboardContent, String>>),
     Write(String, mpsc::Sender<Result<(), String>>),
 }
 
@@ -148,6 +174,10 @@ impl TextClipboard for SystemClipboard {
         self.request(ClipboardRequest::Read)
     }
 
+    fn read_content(&self) -> Result<ClipboardContent, String> {
+        self.request(ClipboardRequest::ReadContent)
+    }
+
     fn write_text(&self, text: &str) -> Result<(), String> {
         self.request(|reply| ClipboardRequest::Write(text.to_string(), reply))
     }
@@ -196,6 +226,14 @@ fn run_mobile_clipboard(receiver: mpsc::Receiver<ClipboardRequest>) {
         match request {
             ClipboardRequest::Read(reply) => {
                 let outcome = match handle {
+                    Some(app) => tauri::async_runtime::block_on(read_through_plugin(app))
+                        .map(|content| content.text),
+                    None => Err(CLIPBOARD_UNAVAILABLE.to_string()),
+                };
+                let _ = reply.send(outcome);
+            }
+            ClipboardRequest::ReadContent(reply) => {
+                let outcome = match handle {
                     Some(app) => tauri::async_runtime::block_on(read_through_plugin(app)),
                     None => Err(CLIPBOARD_UNAVAILABLE.to_string()),
                 };
@@ -213,10 +251,19 @@ fn run_mobile_clipboard(receiver: mpsc::Receiver<ClipboardRequest>) {
 }
 
 #[cfg(target_os = "android")]
-async fn read_through_plugin(app: tauri::AppHandle) -> Result<String, String> {
+async fn read_through_plugin(app: tauri::AppHandle) -> Result<ClipboardContent, String> {
     use tauri::Manager;
     let handle = app.state::<tauri_plugin_fluxy_mobile::FluxyMobile<tauri::Wry>>();
-    handle.clipboard_read().await.map(|payload| payload.text)
+    let payload = handle.clipboard_read().await?;
+    let source_mark = if payload.sensitive {
+        ClipboardSourceMark::AndroidSensitive
+    } else {
+        ClipboardSourceMark::None
+    };
+    Ok(ClipboardContent {
+        text: payload.text,
+        source_mark,
+    })
 }
 
 #[cfg(target_os = "android")]
@@ -229,6 +276,61 @@ async fn write_through_plugin(app: tauri::AppHandle, text: String) -> Result<(),
 #[cfg(target_os = "android")]
 const CLIPBOARD_UNAVAILABLE: &str = "the system clipboard is not available on this platform";
 
+/// Read the desktop clipboard text and its platform marker as one consistent
+/// sample. Windows and macOS expose a change counter; without one the text is
+/// read again and must be unchanged. A read that the clipboard changes under
+/// is retried once and then refused rather than returning a mixed pair.
+#[cfg(not(target_os = "android"))]
+fn read_desktop_content(clipboard: &mut arboard::Clipboard) -> Result<ClipboardContent, String> {
+    for _ in 0..2 {
+        let before = clipboard_change_token();
+        // Without a platform counter (Linux X11), sample the marker on both
+        // sides of the text read so switching between a marked and an unmarked
+        // owner of identical text cannot pair the old text with the new mark.
+        let mark_before = before
+            .is_none()
+            .then(crate::clipboard_source::detect_platform_mark);
+        let text = clipboard.get_text().map_err(|error| error.to_string())?;
+        let source_mark = crate::clipboard_source::detect_platform_mark();
+        let after = clipboard_change_token();
+        let recheck = if before.is_none() || after.is_none() {
+            Some(clipboard.get_text().map_err(|error| error.to_string())?)
+        } else {
+            None
+        };
+        if read_was_stable(
+            before,
+            after,
+            mark_before,
+            source_mark,
+            &text,
+            recheck.as_deref(),
+        ) {
+            return Ok(ClipboardContent { text, source_mark });
+        }
+    }
+    Err("the clipboard changed while it was read".into())
+}
+
+/// Whether the text and marker read in one probe still describe one clipboard
+/// version. A platform change counter is authoritative when both samples have
+/// it; otherwise the marker is sampled on both sides and the text is read
+/// again, and both must match.
+#[cfg(not(target_os = "android"))]
+fn read_was_stable(
+    before: Option<u64>,
+    after: Option<u64>,
+    mark_before: Option<ClipboardSourceMark>,
+    mark_after: ClipboardSourceMark,
+    text: &str,
+    recheck: Option<&str>,
+) -> bool {
+    match (before, after) {
+        (Some(before), Some(after)) => before == after,
+        _ => recheck == Some(text) && mark_before.is_none_or(|mark| mark == mark_after),
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 fn run_system_clipboard(receiver: mpsc::Receiver<ClipboardRequest>) {
     let mut clipboard: Option<arboard::Clipboard> = None;
@@ -238,6 +340,10 @@ fn run_system_clipboard(receiver: mpsc::Receiver<ClipboardRequest>) {
                 let value = with_clipboard(&mut clipboard, |clipboard| {
                     clipboard.get_text().map_err(|error| error.to_string())
                 });
+                let _ = reply.send(value);
+            }
+            ClipboardRequest::ReadContent(reply) => {
+                let value = with_clipboard(&mut clipboard, read_desktop_content);
                 let _ = reply.send(value);
             }
             ClipboardRequest::Write(text, reply) => {
@@ -385,6 +491,13 @@ pub struct ClipboardState {
     incoming: Mutex<HashMap<Uuid, PendingIncoming>>,
     outgoing: Mutex<HashMap<Uuid, PendingOutgoing>>,
     recent_applied: Arc<Mutex<VecDeque<RecentDigest>>>,
+    /// Where each retained share's sensitivity came from: a platform source
+    /// marker on the sending side and/or a local manual mark. Kept beside the
+    /// share so the interface does not need new wire fields.
+    provenance: Mutex<HashMap<Uuid, ShareProvenance>>,
+    /// Session-local manual marks for clipboard values, keyed by digest. A mark
+    /// applies to sends of the same text and disappears on restart.
+    manual_marks: Mutex<HashMap<[u8; 32], ClipboardManualMark>>,
 }
 
 impl ClipboardState {
@@ -395,6 +508,8 @@ impl ClipboardState {
             incoming: Mutex::new(HashMap::new()),
             outgoing: Mutex::new(HashMap::new()),
             recent_applied: Arc::new(Mutex::new(VecDeque::new())),
+            provenance: Mutex::new(HashMap::new()),
+            manual_marks: Mutex::new(HashMap::new()),
         }
     }
 
@@ -441,6 +556,10 @@ impl ClipboardState {
 
     pub fn read_local_text(&self) -> Result<String, IpcError> {
         self.backend.read_text().map_err(clipboard_error)
+    }
+
+    pub fn read_local_content(&self) -> Result<ClipboardContent, IpcError> {
+        self.backend.read_content().map_err(clipboard_error)
     }
 
     pub fn share(&self, offer_id: Uuid) -> Option<ClipboardShareView> {
@@ -538,7 +657,17 @@ impl ClipboardState {
 
     pub fn revoke(&self, device_id: Uuid) {
         if let Ok(mut shares) = self.shares.lock() {
+            let removed: Vec<Uuid> = shares
+                .iter()
+                .filter(|share| share.device_id == device_id.to_string())
+                .filter_map(|share| Uuid::parse_str(&share.offer_id).ok())
+                .collect();
             shares.retain(|share| share.device_id != device_id.to_string());
+            if let Ok(mut provenance) = self.provenance.lock() {
+                for id in removed {
+                    provenance.remove(&id);
+                }
+            }
         }
         if let Ok(mut incoming) = self.incoming.lock() {
             incoming.retain(|_, pending| pending.device_id != device_id);
@@ -548,7 +677,21 @@ impl ClipboardState {
         }
     }
 
+    /// Clear transient clipboard state for a listener rebind or address-family
+    /// change. Manual sensitivity marks belong to the app session and survive.
+    pub fn reset_connections(&self) {
+        self.reset_clipboard_state();
+    }
+
+    /// End the session: clear transient clipboard state and manual marks.
     pub fn reset(&self) {
+        self.reset_clipboard_state();
+        if let Ok(mut manual) = self.manual_marks.lock() {
+            manual.clear();
+        }
+    }
+
+    fn reset_clipboard_state(&self) {
         if let Ok(mut shares) = self.shares.lock() {
             shares.clear();
         }
@@ -560,6 +703,9 @@ impl ClipboardState {
         }
         if let Ok(mut recent) = self.recent_applied.lock() {
             recent.clear();
+        }
+        if let Ok(mut provenance) = self.provenance.lock() {
+            provenance.clear();
         }
     }
 
@@ -624,7 +770,12 @@ impl ClipboardState {
         if let Ok(mut shares) = self.shares.lock() {
             shares.push_back(share);
             while shares.len() > MAX_SHARES {
-                shares.pop_front();
+                if let Some(removed) = shares.pop_front()
+                    && let Ok(id) = Uuid::parse_str(&removed.offer_id)
+                    && let Ok(mut provenance) = self.provenance.lock()
+                {
+                    provenance.remove(&id);
+                }
             }
         }
     }
@@ -737,32 +888,50 @@ pub fn clipboard_change_token() -> Option<u64> {
     None
 }
 
+/// One clipboard value the watcher decided to offer, together with the
+/// source marker captured when it read the text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardCandidate {
+    pub text: String,
+    pub source_mark: ClipboardSourceMark,
+}
+
 /// What the last tick read, so an unchanged clipboard is not read again.
 ///
 /// The token is recorded with the text rather than before the read: if the
 /// read fails, the old token stays and the next tick tries again instead of
-/// answering with text the clipboard no longer holds.
+/// answering with text the clipboard no longer holds. The source marker is
+/// cached with the text so a token-only tick keeps it too.
 #[derive(Debug, Default)]
 pub struct ClipboardWatchCache {
     token: Option<u64>,
-    seen: Option<([u8; 32], String)>,
+    seen: Option<([u8; 32], String, ClipboardSourceMark)>,
 }
 
 impl ClipboardWatchCache {
     /// The last value, when the platform counter says nothing has changed.
-    pub(crate) fn reusable(&self, token: Option<u64>) -> Option<([u8; 32], &str)> {
+    pub(crate) fn reusable(
+        &self,
+        token: Option<u64>,
+    ) -> Option<([u8; 32], &str, ClipboardSourceMark)> {
         let current = token?;
         if self.token != Some(current) {
             return None;
         }
         self.seen
             .as_ref()
-            .map(|(digest, text)| (*digest, text.as_str()))
+            .map(|(digest, text, mark)| (*digest, text.as_str(), *mark))
     }
 
-    pub(crate) fn record(&mut self, token: Option<u64>, digest: [u8; 32], text: &str) {
+    pub(crate) fn record(
+        &mut self,
+        token: Option<u64>,
+        digest: [u8; 32],
+        text: &str,
+        source_mark: ClipboardSourceMark,
+    ) {
         self.token = token;
-        self.seen = Some((digest, text.to_string()));
+        self.seen = Some((digest, text.to_string(), source_mark));
     }
 
     /// The digest of the last read, when the text has not changed.
@@ -771,7 +940,7 @@ impl ClipboardWatchCache {
     /// costs a memcmp, while hashing a megabyte costs orders of magnitude more.
     pub(crate) fn digest_if_unchanged(&self, text: &str) -> Option<[u8; 32]> {
         match &self.seen {
-            Some((digest, cached)) if cached == text => Some(*digest),
+            Some((digest, cached, _)) if cached == text => Some(*digest),
             _ => None,
         }
     }

@@ -22,7 +22,7 @@ export function ClipboardPreview(props: { share: ClipboardShareView; compact?: b
 
   return (
     <div class={["flex min-w-0 flex-col", props.compact ? "gap-1" : "gap-1.5"]}>
-      <Show when={preview.sensitive() || preview.revealable()}>
+      <Show when={preview.sensitive() || preview.revealable() || preview.canMarkSensitive()}>
         <div class="flex flex-wrap items-center gap-1.5">
           <Show when={preview.sensitive()}>
             <span class="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-micro font-medium text-warning">
@@ -40,6 +40,26 @@ export function ClipboardPreview(props: { share: ClipboardShareView; compact?: b
               onClick={preview.toggleReveal}
             >
               {preview.revealLabel()}
+            </Button>
+          </Show>
+          <Show when={preview.canMarkSensitive()}>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={preview.marking() || preview.reporting()}
+              onClick={() => void preview.markShare("sensitive")}
+            >
+              {preview.marking() ? t("clipboard.marking") : t("clipboard.markSensitive")}
+            </Button>
+          </Show>
+          <Show when={preview.canMarkNotSensitive()}>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={preview.marking() || preview.reporting()}
+              onClick={() => void preview.markShare("not_sensitive")}
+            >
+              {preview.marking() ? t("clipboard.marking") : t("clipboard.markNotSensitive")}
             </Button>
           </Show>
           <Show when={preview.sensitive()}>

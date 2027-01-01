@@ -510,3 +510,26 @@ fn rotation_bumps_snapshot_and_emits_trust_removal() {
         other => panic!("expected trust removal, got {other:?}"),
     }
 }
+
+#[test]
+fn manual_marking_is_refused_while_detection_is_off() {
+    let (_dir, state) = state_with_trust();
+    let offer_id = "0193a000-0000-7000-8000-000000000001";
+    state.set_clipboard_detect_sensitive(false).unwrap();
+    let error = state
+        .mark_clipboard_current(ClipboardManualMark::Sensitive)
+        .unwrap_err();
+    assert_eq!(error.code, "clipboard_mark_unavailable");
+    let error = state
+        .mark_clipboard_share(offer_id, ClipboardManualMark::Sensitive)
+        .unwrap_err();
+    assert_eq!(error.code, "clipboard_mark_unavailable");
+
+    // With detection back on, the gate lets the call through and only the
+    // missing share refuses it.
+    state.set_clipboard_detect_sensitive(true).unwrap();
+    let error = state
+        .mark_clipboard_share(offer_id, ClipboardManualMark::Sensitive)
+        .unwrap_err();
+    assert_eq!(error.code, "clipboard_share_missing");
+}
