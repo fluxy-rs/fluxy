@@ -1,10 +1,12 @@
 import { For, Show } from "solid-js";
+import type { ClipboardManualMark } from "../../bindings";
 import { useEngine } from "../../state/engine";
 import { useI18n } from "../../i18n";
 import { PeerAvatar } from "../PeerAvatar";
 import { platformLabel } from "../../lib/platform";
 import { Section } from "../Section";
 import { Clipboard, LoaderCircle, LockKeyhole, Send } from "../../lib/icons";
+import { Button } from "../../ui";
 
 /**
  * "Send what is on the clipboard to that device."
@@ -14,7 +16,9 @@ import { Clipboard, LoaderCircle, LockKeyhole, Send } from "../../lib/icons";
  */
 export function ClipboardSend(props: {
   pending: string | null;
+  markingCurrent: boolean;
   onSend: (deviceId: string) => void;
+  onMarkCurrent: (mark: ClipboardManualMark) => void;
 }) {
   const engine = useEngine();
   const { t } = useI18n();
@@ -68,6 +72,31 @@ export function ClipboardSend(props: {
                 </button>
               )}
             </For>
+          </div>
+        </Show>
+        <Show when={engine.snapshot()?.settings.clipboard_detect_sensitive ?? true}>
+          <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-border bg-muted/40 px-2.5 py-2">
+            <p class="min-w-56 flex-1 text-micro text-muted-foreground">
+              {t("clipboard.markCurrentHint")}
+            </p>
+            <div class="flex flex-wrap gap-1.5">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={props.markingCurrent}
+                onClick={() => props.onMarkCurrent("sensitive")}
+              >
+                {t("clipboard.markCurrentSensitive")}
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={props.markingCurrent}
+                onClick={() => props.onMarkCurrent("not_sensitive")}
+              >
+                {t("clipboard.markCurrentNotSensitive")}
+              </Button>
+            </div>
           </div>
         </Show>
         <p class="mt-2 text-micro text-muted-foreground">{t("clipboard.readHint")}</p>

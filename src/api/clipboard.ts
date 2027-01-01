@@ -1,4 +1,10 @@
-import { commands, type ClipboardReportInfo, type SettingsSnapshot } from "../bindings";
+import {
+  commands,
+  type ClipboardManualMark,
+  type ClipboardReportInfo,
+  type ClipboardShareView,
+  type SettingsSnapshot,
+} from "../bindings";
 import { unwrap } from "./client";
 
 /**
@@ -35,4 +41,21 @@ export async function clearClipboardReports(): Promise<ClipboardReportInfo> {
 /** Open the local report file in a text editor (desktop only). */
 export async function openClipboardReports(): Promise<void> {
   unwrap(await commands.openClipboardReports());
+}
+
+/**
+ * Mark the text currently on the clipboard as sensitive or not sensitive for
+ * this session. The mark is keyed by content digest, so it follows that exact
+ * text and not a later replacement.
+ */
+export async function markClipboardCurrent(mark: ClipboardManualMark): Promise<void> {
+  unwrap(await commands.clipboardMarkCurrent(mark));
+}
+
+/** Override one retained share's sensitivity locally and return the updated share. */
+export async function markClipboardShare(
+  offerId: string,
+  mark: ClipboardManualMark,
+): Promise<ClipboardShareView> {
+  return unwrap(await commands.clipboardMarkShare(offerId, mark));
 }

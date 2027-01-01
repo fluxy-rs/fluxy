@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ClipboardShareView } from "../../bindings";
 import { toast } from "../../ui";
 import {
   makeClipboardReportInfo,
@@ -15,6 +16,14 @@ import { ClipboardPreview } from "./ClipboardPreview";
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 describe("ClipboardPreview", () => {
   it("shows the masked preview and reveals the raw preview only on request", async () => {
@@ -127,6 +136,8 @@ describe("ClipboardPreview", () => {
     expect(screen.queryByRole("button", { name: "显示完整预览" })).not.toBeInTheDocument();
     expect(screen.queryByText("sk-secret-Xy9z")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "报告误报" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记为不敏感" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记为敏感" })).not.toBeInTheDocument();
   });
 
   it("drops labels, reveal and report while detection is disabled", () => {
@@ -166,6 +177,8 @@ describe("ClipboardPreview", () => {
     expect(screen.queryByText(/敏感内容/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "显示完整预览" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "报告误报" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记为敏感" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记为不敏感" })).not.toBeInTheDocument();
     expect(screen.getByText("发送方已脱敏，只能查看遮蔽后的文本。")).toBeInTheDocument();
     expect(screen.getByText("masked redacted")).toBeInTheDocument();
     expect(screen.queryByText("raw redacted")).not.toBeInTheDocument();
@@ -227,6 +240,146 @@ describe("ClipboardPreview", () => {
     fireEvent.click(screen.getByRole("button", { name: "报告误报" }));
 
     await waitFor(() => expect(error).toHaveBeenCalledWith("记录误报失败：report failed"));
+  });
+
+  it("marks a normal share as sensitive and shows the custom badge", async () => {
+    const [share, setShare] = createSignal(
+      makeShare({
+        offer_id: "offer-mark-sensitive",
+        preview: "plain preview",
+        raw_preview: null,
+        sensitivity: "normal",
+        sensitivity_kinds: [],
+      }),
+    );
+    const engine = createMockEngine({
+      markClipboardShare: vi.fn(async (_offerId, _mark) => {
+        const updated = makeShare({
+          ...share(),
+          preview: "••••••",
+          raw_preview: "plain preview",
+          sensitivity: "secret",
+          sensitivity_kinds: ["custom"],
+        });
+        setShare(updated);
+        return updated;
+      }),
+    });
+    const success = vi.spyOn(toast, "success").mockReturnValue("toast-mark");
+    renderWithEngine(() => <ClipboardPreview share={share()} />, engine);
+
+    fireEvent.click(screen.getByRole("button", { name: "标记为敏感" }));
+
+    await waitFor(() =>
+      expect(engine.markClipboardShare).toHaveBeenCalledWith("offer-mark-sensitive", "sensitive"),
+    );
+    await waitFor(() => expect(success).toHaveBeenCalledWith("已标记为敏感。"));
+    expect(await screen.findByText("敏感内容 · 自定义")).toBeInTheDocument();
+    expect(screen.getByText("••••••")).toBeInTheDocument();
+    expect(screen.queryByText("plain preview")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "标记为不敏感" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记为敏感" })).not.toBeInTheDocument();
+  });
+
+  it("marks a sensitive share as not sensitive and shows its raw preview", async () => {
+    const [share, setShare] = createSignal(
+      makeShare({
+        offer_id: "offer-mark-not-sensitive",
+        preview: "sk-••••••Xy9z",
+        raw_preview: "sk-secret-Xy9z",
+        sensitivity: "secret",
+        sensitivity_kinds: ["api_key"],
+      }),
+    );
+    const engine = createMockEngine({
+      markClipboardShare: vi.fn(async () => {
+        const updated = makeShare({
+          ...share(),
+          preview: "sk-secret-Xy9z",
+          raw_preview: null,
+          sensitivity: "normal",
+          sensitivity_kinds: [],
+        });
+        setShare(updated);
+        return updated;
+      }),
+    });
+    const success = vi.spyOn(toast, "success").mockReturnValue("toast-mark");
+    renderWithEngine(() => <ClipboardPreview share={share()} />, engine);
+
+    fireEvent.click(screen.getByRole("button", { name: "标记为不敏感" }));
+
+    await waitFor(() =>
+      expect(engine.markClipboardShare).toHaveBeenCalledWith(
+        "offer-mark-not-sensitive",
+        "not_sensitive",
+      ),
+    );
+    await waitFor(() => expect(success).toHaveBeenCalledWith("已标记为不敏感。"));
+    expect(await screen.findByText("sk-secret-Xy9z")).toBeInTheDocument();
+    expect(screen.queryByText("sk-••••••Xy9z")).not.toBeInTheDocument();
+    expect(screen.queryByText(/敏感内容/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "标记为敏感" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记为不敏感" })).not.toBeInTheDocument();
+  });
+
+  it("disables the mark control while a mark is in flight and ignores repeats", async () => {
+    const pending = deferred<ClipboardShareView>();
+    const mark = vi.fn(() => pending.promise);
+    const engine = createMockEngine({ markClipboardShare: mark });
+    const success = vi.spyOn(toast, "success").mockReturnValue("toast-marking");
+    renderWithEngine(
+      () => (
+        <ClipboardPreview
+          share={makeShare({
+            offer_id: "offer-marking",
+            preview: "plain",
+            raw_preview: null,
+            sensitivity: "normal",
+            sensitivity_kinds: [],
+          })}
+        />
+      ),
+      engine,
+    );
+
+    const button = screen.getByRole("button", { name: "标记为敏感" });
+    fireEvent.click(button);
+    expect(mark).toHaveBeenCalledTimes(1);
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent("标记中…");
+
+    fireEvent.click(button);
+    expect(mark).toHaveBeenCalledTimes(1);
+
+    pending.resolve(makeShare({ offer_id: "offer-marking" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("已标记为敏感。"));
+  });
+
+  it("toasts an error when marking fails", async () => {
+    const engine = createMockEngine({
+      markClipboardShare: vi.fn(async () => {
+        throw new Error("mark failed");
+      }),
+    });
+    const error = vi.spyOn(toast, "error").mockReturnValue("toast-mark-error");
+    renderWithEngine(
+      () => (
+        <ClipboardPreview
+          share={makeShare({
+            offer_id: "offer-mark-error",
+            preview: "plain",
+            raw_preview: null,
+            sensitivity: "normal",
+            sensitivity_kinds: [],
+          })}
+        />
+      ),
+      engine,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "标记为敏感" }));
+    await waitFor(() => expect(error).toHaveBeenCalledWith("标记失败：mark failed"));
   });
 
   it("leaves a normal share plain", () => {

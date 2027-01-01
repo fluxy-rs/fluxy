@@ -1,4 +1,5 @@
 import type {
+  ClipboardManualMark,
   ClipboardReceivePolicy,
   ClipboardReportInfo,
   ClipboardShareView,
@@ -7,6 +8,8 @@ import {
   acceptClipboard as acceptClipboardCommand,
   clearClipboardReports as clearClipboardReportsCommand,
   clipboardReportsInfo as clipboardReportsInfoCommand,
+  markClipboardCurrent as markClipboardCurrentCommand,
+  markClipboardShare as markClipboardShareCommand,
   openClipboardReports as openClipboardReportsCommand,
   reportClipboardFalsePositive as reportClipboardFalsePositiveCommand,
   rejectClipboard as rejectClipboardCommand,
@@ -26,6 +29,8 @@ export interface ClipboardCommands {
   shareClipboard: (deviceId: string) => Promise<ClipboardShareView>;
   acceptClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
   rejectClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
+  markClipboardCurrent: (mark: ClipboardManualMark) => Promise<void>;
+  markClipboardShare: (offerId: string, mark: ClipboardManualMark) => Promise<ClipboardShareView>;
   setClipboardPolicy: (deviceId: string, policy: ClipboardReceivePolicy) => Promise<void>;
   clipboardReportsInfo: () => Promise<ClipboardReportInfo>;
   reportClipboardFalsePositive: (offerId: string) => Promise<ClipboardReportInfo>;
@@ -51,6 +56,14 @@ export function createClipboardCommands({
     },
     async rejectClipboard(deviceId, offerId) {
       const share = await rejectClipboardCommand(deviceId, offerId);
+      upsertClipboardShare(store, share);
+      return share;
+    },
+    async markClipboardCurrent(mark) {
+      await markClipboardCurrentCommand(mark);
+    },
+    async markClipboardShare(offerId, mark) {
+      const share = await markClipboardShareCommand(offerId, mark);
       upsertClipboardShare(store, share);
       return share;
     },
