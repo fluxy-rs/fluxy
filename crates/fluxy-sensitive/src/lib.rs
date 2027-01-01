@@ -26,8 +26,10 @@ mod api_key;
 mod classify;
 mod mask;
 mod scan;
+mod source_mark;
 mod types;
 
 pub use classify::classify;
 pub use mask::{apply_masks, mask_kind};
+pub use source_mark::classify_with_source_mark;
 pub use types::{SensitiveSpan, SensitivityKind, SensitivityLevel, SensitivityReport};

@@ -322,7 +322,7 @@ fn overlapping_ranges(
     }
 }
 
-fn level_for(kind: SensitivityKind) -> SensitivityLevel {
+pub(crate) fn level_for(kind: SensitivityKind) -> SensitivityLevel {
     match kind {
         SensitivityKind::Password
         | SensitivityKind::ApiKey
@@ -339,7 +339,7 @@ fn level_for(kind: SensitivityKind) -> SensitivityLevel {
 }
 
 /// Severity rank: Secret > Personal > Ephemeral > Normal.
-fn severity(level: SensitivityLevel) -> u8 {
+pub(crate) fn severity(level: SensitivityLevel) -> u8 {
     match level {
         SensitivityLevel::Unspecified | SensitivityLevel::Normal => 0,
         SensitivityLevel::Ephemeral => 1,
