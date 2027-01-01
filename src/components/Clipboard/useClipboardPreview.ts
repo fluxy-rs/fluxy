@@ -8,6 +8,14 @@ import { useI18n } from "../../i18n";
 import { useEngine } from "../../state/engine";
 import { toast } from "../../ui";
 
+/// Kinds whose mask can leave a visible safe fragment when a sender redacts.
+const PARTIAL_MASK_KINDS: ClipboardSensitivityKind[] = [
+  "api_key",
+  "bank_card",
+  "credential_url",
+  "secret_assignment",
+];
+
 const KIND_KEYS: Record<ClipboardSensitivityKind, string> = {
   password: "clipboard.sensitivityKind.password",
   api_key: "clipboard.sensitivityKind.apiKey",
@@ -65,11 +73,14 @@ export function useClipboardPreview(share: () => ClipboardShareView) {
   const sensitive = () =>
     detectionOn() && (share().sensitivity !== "normal" || share().sensitivity_kinds.length > 0);
   const revealable = () => detectionOn() && !redacted() && share().raw_preview !== null;
-  // A redacted share is still sensitive, but its preview can keep a partial
-  // type mask (for example a card's last four digits). Allow the whole-value
-  // sensitive mark there so the remaining fragment can be hidden too; marking
-  // not sensitive stays blocked because the original payload is unrecoverable.
-  const canMarkSensitive = () => detectionOn() && (!sensitive() || redacted());
+  // A redacted share is still sensitive, but these kinds keep a partial mask
+  // (an API-key prefix/last four, a card's last four, a credential URL host, or
+  // a secret assignment's key name). Allow the whole-value sensitive mark only
+  // while such a fragment is on screen; marking not sensitive stays blocked
+  // because the original payload is unrecoverable.
+  const redactedCanHideMore = () =>
+    redacted() && share().sensitivity_kinds.some((kind) => PARTIAL_MASK_KINDS.includes(kind));
+  const canMarkSensitive = () => detectionOn() && (!sensitive() || redactedCanHideMore());
   const canMarkNotSensitive = () => detectionOn() && sensitive() && !redacted();
   const showingRaw = () => revealable() && revealed();
   const badgeLabel = () => {

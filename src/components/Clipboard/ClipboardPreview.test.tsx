@@ -281,7 +281,6 @@ describe("ClipboardPreview", () => {
     expect(screen.queryByRole("button", { name: "标记为敏感" })).not.toBeInTheDocument();
   });
 
-
   it("marks a partially masked redacted share sensitive to hide the rest", async () => {
     const [share, setShare] = createSignal(
       makeShare({
@@ -319,7 +318,31 @@ describe("ClipboardPreview", () => {
     expect(await screen.findByText("[••••••••]")).toBeInTheDocument();
     expect(screen.queryByText("sk-••••••Xy9z")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "标记为不敏感" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记为敏感" })).not.toBeInTheDocument();
     expect(screen.getByText("发送方已脱敏，只能查看遮蔽后的文本。")).toBeInTheDocument();
+  });
+
+  it("does not offer sensitive marking on a redacted share that is already fully hidden", () => {
+    renderWithEngine(
+      () => (
+        <ClipboardPreview
+          share={makeShare({
+            offer_id: "offer-redacted-otp",
+            preview: "[验证码已隐藏，6 位]",
+            raw_preview: null,
+            sensitivity: "ephemeral",
+            sensitivity_kinds: ["otp"],
+            content_redacted: true,
+          })}
+        />
+      ),
+      createMockEngine(),
+    );
+
+    expect(screen.queryByRole("button", { name: "标记为敏感" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记为不敏感" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "报告误报" })).toBeInTheDocument();
+    expect(screen.getByText("[验证码已隐藏，6 位]")).toBeInTheDocument();
   });
 
   it("marks a sensitive share as not sensitive and shows its raw preview", async () => {

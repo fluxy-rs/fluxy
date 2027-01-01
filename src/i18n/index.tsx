@@ -391,7 +391,7 @@ const zh: Messages = {
     "读取本机剪贴板中的文字，先发送含预览、大小和摘要的邀约。普通内容预览为开头最多 160 个字符；敏感内容默认只显示遮蔽后的预览，完整预览需手动显示；开启“发送时脱敏”后只发送遮蔽文本。",
   "clipboard.noOnlineBody": "让已配对设备打开 Fluxy，并接入同一个 Wi-Fi、热点或以太网。",
   "clipboard.readHint":
-    "关闭自动发送时，点击发送才会读取系统剪贴板；正文不写入磁盘或日志，“最近共享”只保留内存中的预览。只有你主动点击“报告误报”时，相关内容才会写入本地记录文件。",
+    "关闭自动发送时，只有点击发送或标记当前剪贴板才会读取系统剪贴板；正文不写入磁盘或日志，“最近共享”只保留内存中的预览。只有你主动点击“报告误报”时，相关内容才会写入本地记录文件。",
   "clipboard.sendButton": "发送当前剪贴板",
   "clipboard.sentToast": "已向 {name} 发送剪贴板邀约。",
   "clipboard.sensitivePreviewHidden": "敏感内容预览已隐藏。",
@@ -682,10 +682,12 @@ const zh: Messages = {
   "error.code.autostart_failed": "开机自启动设置失败",
   "error.code.clipboard_duplicate": "剪贴板内容重复",
   "error.code.clipboard_empty": "剪贴板里没有文字",
+  "error.code.clipboard_mark_redacted": "已脱敏的内容不能标为不敏感",
+  "error.code.clipboard_mark_unavailable": "敏感内容识别已关闭，无法手动标记",
   "error.code.clipboard_report_disabled": "敏感内容识别已关闭，无法记录误报",
   "error.code.clipboard_report_failed": "记录误报失败",
   "error.code.clipboard_report_full": "误报记录文件已满，请先打开检查并清空",
-  "error.code.clipboard_share_missing": "该剪贴板记录已不可用，无法报告",
+  "error.code.clipboard_share_missing": "该剪贴板记录已不可用",
   "error.code.clipboard_too_large": "剪贴板文字超出大小上限",
   "error.code.clipboard_unavailable": "无法读取剪贴板",
   "error.code.clipboard_write_failed": "写入剪贴板失败",
@@ -1171,7 +1173,7 @@ const en: Messages = {
   "clipboard.noOnlineBody":
     "Open Fluxy on a paired device and connect it to the same Wi-Fi, hotspot, or Ethernet.",
   "clipboard.readHint":
-    "With auto send off, the system clipboard is read only when you press send; the text is not written to disk or logs, and Recent shares keeps only the preview in memory. Content is written to the local report file only when you explicitly choose Report false positive.",
+    "With auto send off, the system clipboard is read only when you press send or mark the current clipboard; the text is not written to disk or logs, and Recent shares keeps only the preview in memory. Content is written to the local report file only when you explicitly choose Report false positive.",
   "clipboard.sendButton": "Send current clipboard",
   "clipboard.sentToast": "Clipboard offer sent to {name}.",
   "clipboard.sensitivePreviewHidden": "Sensitive preview hidden.",
@@ -1486,12 +1488,16 @@ const en: Messages = {
   "error.code.autostart_failed": "Could not change the autostart setting",
   "error.code.clipboard_duplicate": "That clipboard content is already in use",
   "error.code.clipboard_empty": "The clipboard has no text",
+  "error.code.clipboard_mark_redacted":
+    "This content was already redacted and cannot be marked not sensitive",
+  "error.code.clipboard_mark_unavailable":
+    "Sensitive-content detection is off, so manual marking is unavailable",
   "error.code.clipboard_report_disabled":
     "Sensitive-content detection is off, so false positives cannot be recorded",
   "error.code.clipboard_report_failed": "Could not record the false positive",
   "error.code.clipboard_report_full":
     "The false-positive report file is full; open, review, and clear it first",
-  "error.code.clipboard_share_missing": "That clipboard share is no longer available to report",
+  "error.code.clipboard_share_missing": "That clipboard share is no longer available",
   "error.code.clipboard_too_large": "The clipboard text is too large",
   "error.code.clipboard_unavailable": "The clipboard is unavailable",
   "error.code.clipboard_write_failed": "Could not write to the clipboard",

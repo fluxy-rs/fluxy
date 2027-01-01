@@ -111,8 +111,10 @@ the item. This appends one entry to
 open the file (a desktop action), or clear it; the section explains that the
 file may contain clipboard content. The app never uploads it: review the file,
 remove anything sensitive, and attach it to an issue manually. Each JSON line
-uses report schema 2 and records the detected kinds and spans, the platform,
-and `source_mark` / `manual_mark` when classification used one.
+uses report schema 2 and records the share's sensitivity kinds, the spans found
+by re-classifying the stored preview (so marker-only or manually marked spans
+can be absent), the platform, and `source_mark` / `manual_mark` when
+classification used one.
 
 | Per-device policy | Behaviour |
 | --- | --- |

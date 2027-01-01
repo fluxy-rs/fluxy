@@ -502,8 +502,10 @@ preview and sends no raw preview, so the receiver only gets the masked text.
 Detection and masking can be turned off entirely; false-positive reports are
 appended to a local file only on an explicit
 **Report false positive** action and are never uploaded automatically. Report
-entries (schema 2) carry the detected kinds and spans, the platform, and
-`source_mark` / `manual_mark` provenance when the classification used one. Accepted
+entries (schema 2) carry the share's sensitivity kinds, the spans found by
+re-classifying the stored preview (so marker-only or manually marked spans can
+be absent), the platform, and `source_mark` / `manual_mark` provenance when the
+classification used one. Accepted
 text is verified against the offer digest, and the history keeps only in-memory
 previews and status. Each trusted device has a persisted receive policy: **Ask**
 (default) shows the incoming queue, **Auto** requires an explicit per-device

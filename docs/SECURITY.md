@@ -216,8 +216,9 @@ is not a claim that any risk is eliminated.
   X11 KDE password-manager hint, macOS concealed pasteboard types, Windows
   clipboard exclusion formats, Android `EXTRA_IS_SENSITIVE`) or a session-local
   manual mark; both are best effort, and manual marks are keyed by content
-  digest and never persisted. A source-marked or manually sensitive value is
-  masked as a whole, with content rules keeping their type-specific masks. The
+  digest and never persisted. A source-marked value is masked as a whole while
+  content rules keep their type-specific masks for the parts they identified; a
+  manually sensitive value is masked as a whole with the Custom kind. The
   raw preview is sent only when the payload is not redacted and
   the masked preview differs, so the receiver can explicitly reveal it. It holds
   at most 160 characters from `fluxy clipboard`, or at most 161 from the desktop
