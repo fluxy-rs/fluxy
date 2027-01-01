@@ -697,6 +697,27 @@ Two files are outside the count, and the reason is stated in the script:
 `src/ui/app/**` holds only the wrappers that add behaviour; the rest of the
 control surface is re-exported from `@neut/ui` in `src/ui/index.ts`. The library
 itself is a dependency, so there is no vendored copy to keep in step.
+
+## Rust functions: 100-line maximum
+
+A Rust function body must not exceed 100 lines. Count the physical lines between
+the opening and closing braces, including comments, blank lines, and nested
+closures.
+
+When a function would exceed the limit, split it by responsibility: extract
+distinct phases, validation, state transitions, or I/O into named helpers and
+leave the caller as a readable outline. Do not split it into arbitrary chunks
+just to satisfy the count; each extracted helper must have a coherent job of its
+own.
+
+Only a function that genuinely cannot be split without making the code worse may
+exceed 100 lines. Such a function must have a comment immediately above it
+stating the concrete reason it cannot be split and why extraction would hurt
+correctness or clarity - for example, a single state machine whose phases share
+too much mutable state, or an allocation-sensitive hot path. "Too long to split"
+or "cannot be split" is not a reason. The comment records the exception; it does
+not approve it - a reviewer may still require the function to be split.
+
 ## A release is gated by CI's cargo deny, not the local one
 
 `release.yml` runs `cargo deny check` in preflight and refuses to build on a
