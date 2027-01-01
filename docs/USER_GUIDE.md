@@ -52,7 +52,16 @@ auto-apply for that device.
 Fluxy classifies clipboard text locally before sending. Recognised sensitive
 content includes private keys, JWTs, API keys, credential URLs, secret
 assignments, bank card numbers, Chinese resident ID numbers, and verification
-codes with context. For such content the offer's preview is masked and labelled
+codes with context. Detection also reads platform source markers left by the
+copying app: `x-kde-passwordManagerHint=secret` on Linux X11,
+`org.nspasteboard.ConcealedType` (or its legacy spelling) on macOS, the
+clipboard history/cloud exclusion formats on Windows, and `EXTRA_IS_SENSITIVE`
+on Android. A marked value is treated as confidential as a whole: content
+rules keep their specific masks and the remaining text is masked as a password.
+These markers are best effort; apps that do not set them fall back to the
+content rules, and `fluxy clipboard` cannot read them.
+
+For such content the offer's preview is masked and labelled
 ("Sensitive content · type") and only the masked preview is shown by default;
 the receiver can click **Show** to reveal the raw preview (up to 160 characters,
 or 161 in the desktop app where a trailing ellipsis marks truncation) and
@@ -82,13 +91,26 @@ Redaction only masks spans the detector recognised: content it does not
 recognise, such as a standalone `123456` with no OTP context, can still be sent
 unchanged even with redaction on.
 
+You can override detection. In the send section, **Mark clipboard sensitive**
+and **Mark clipboard not sensitive** apply to the current clipboard text
+(matched by exact content) for the rest of the session, before later manual or
+automatic sends. Marking a secret as sensitive masks its preview as a whole and,
+when send-time redaction is on, masks the whole payload; marking a false
+positive as not sensitive suppresses redaction for that text. On any preview,
+**Mark as sensitive** / **Mark as not sensitive** changes that share's local
+preview and report label only: it cannot un-redact content the sender already
+redacted and does not alter an offer that was already exchanged. Both kinds of
+manual mark require sensitive-content detection to be on.
+
 When a masked item is actually not sensitive, use **Report false positive** on
 the item. This appends one entry to
 `clipboard-sensitivity-reports.jsonl` in the application data directory. Open
 **Clipboard → Sensitive content → False-positive reports** to see the path,
 open the file (a desktop action), or clear it; the section explains that the
 file may contain clipboard content. The app never uploads it: review the file,
-remove anything sensitive, and attach it to an issue manually.
+remove anything sensitive, and attach it to an issue manually. Each JSON line
+uses report schema 2 and records the detected kinds and spans, the platform,
+and `source_mark` / `manual_mark` when classification used one.
 
 | Per-device policy | Behaviour |
 | --- | --- |
@@ -102,7 +124,11 @@ to online trusted devices. It never offers a value that arrived from a peer, nev
 offers the same value twice, and turning the switch on records whatever is already
 on the clipboard instead of sending it. The same preview masking and the global
 redaction switch apply to auto-sent offers; sensitive content is still sent to
-every online trusted device unless redaction is on.
+every online trusted device unless redaction is on. Platform source markers and
+a session manual mark for the same text are applied to auto-sent offers when
+present, but a manual mark cannot beat the debounce for an unprefixed secret
+copied while auto send is already on; turn auto send off before copying if you
+need to mark it.
 
 ## Files and folders
 

@@ -212,7 +212,13 @@ is not a claim that any risk is eliminated.
   classify sensitive spans locally (private keys, JWTs, API keys, credential
   URLs, secret assignments, bank card numbers, Chinese resident ID numbers, and
   verification codes with context), mask them in the default preview, and label
-  the offer; the raw preview is sent only when the payload is not redacted and
+  the offer. Classification can also come from a platform source marker (Linux
+  X11 KDE password-manager hint, macOS concealed pasteboard types, Windows
+  clipboard exclusion formats, Android `EXTRA_IS_SENSITIVE`) or a session-local
+  manual mark; both are best effort, and manual marks are keyed by content
+  digest and never persisted. A source-marked or manually sensitive value is
+  masked as a whole, with content rules keeping their type-specific masks. The
+  raw preview is sent only when the payload is not redacted and
   the masked preview differs, so the receiver can explicitly reveal it. It holds
   at most 160 characters from `fluxy clipboard`, or at most 161 from the desktop
   app (160 plus a trailing ellipsis when truncated). A sender that enables the
@@ -223,8 +229,10 @@ is not a claim that any risk is eliminated.
   redaction preference remains on. Users can turn detection and masking off, and
   a user-reported false
   positive is written only to a local report file the user reviews and uploads
-  manually (the app never uploads it); that file is the only clipboard-content-
-  bearing artefact left on disk and only on an explicit report action. The
+  manually (the app never uploads it); the file uses schema 2 and stores the
+  OS platform plus `source_mark`/`manual_mark` provenance when present. It is
+  the only clipboard-content-bearing artefact left on disk and only on an
+  explicit report action. The
   receiver writes the OS clipboard only after an explicit accept, or after the
   user has explicitly set that trusted device to Auto; Ask is the default.
 - Desktop notifications are emitted only while the main window is unfocused.

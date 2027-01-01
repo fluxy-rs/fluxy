@@ -377,7 +377,13 @@ Clipboard sharing is a two-step exchange. The sender classifies the text
 locally and offers a default display preview in which detected sensitive spans
 are masked and labelled; text outside those spans is kept, and a mask retains
 only the type-specific safe part (for example an API-key prefix plus its last
-four characters, or a card's last four digits). A short value that is entirely
+four characters, or a card's last four digits). Classification also honours a
+platform source marker left by the copying application (Linux X11
+`x-kde-passwordManagerHint=secret`, macOS `org.nspasteboard.ConcealedType`,
+Windows clipboard history/cloud exclusion formats, Android
+`EXTRA_IS_SENSITIVE`): a marked value is confidential as a whole, so content
+rules keep their masks and the remaining text is masked as a password. A short
+value that is entirely
 a detected span is therefore hidden as a whole, while ordinary text keeps its
 first 160 characters (the desktop app adds a trailing ellipsis when the text is
 longer). The offer also carries the size and a BLAKE3 digest. For a non-redacted
@@ -403,7 +409,9 @@ cargo run -p fluxy-cli -- clipboard 127.0.0.1:xxxxx \
 never written to disk or logs; the CLI reads the same config file, so the
 detection and redaction switches apply to `fluxy clipboard` too (with detection
 off it sends a plain offer; with redaction on it sends only masked text). The
-headless `serve` log omits previews entirely. A headless `serve` has no consent
+CLI receives its text as an argument rather than reading the system clipboard,
+so platform source markers and UI manual marks do not apply to it. The headless
+`serve` log omits previews entirely. A headless `serve` has no consent
 UI and rejects offers with `cli_no_consent`.
 
 File transfer is a receiver-driven pull over the same session. `transfer-send`
@@ -493,11 +501,22 @@ when sending** switch (off by default) on, the sender masks the payload and
 preview and sends no raw preview, so the receiver only gets the masked text.
 Detection and masking can be turned off entirely; false-positive reports are
 appended to a local file only on an explicit
-**Report false positive** action and are never uploaded automatically. Accepted
+**Report false positive** action and are never uploaded automatically. Report
+entries (schema 2) carry the detected kinds and spans, the platform, and
+`source_mark` / `manual_mark` provenance when the classification used one. Accepted
 text is verified against the offer digest, and the history keeps only in-memory
 previews and status. Each trusted device has a persisted receive policy: **Ask**
 (default) shows the incoming queue, **Auto** requires an explicit per-device
 selection and writes without a prompt, and **Reject** declines silently.
+
+Detection can miss (for example an unprefixed password) or misjudge text. The
+send section offers **Mark clipboard sensitive** / **Mark clipboard not
+sensitive** for the current clipboard text; the choice is keyed to that text's
+digest, lasts for this session only, and is applied before detection on later
+manual and automatic sends. On any preview, **Mark as sensitive** / **Mark as
+not sensitive** overrides that share's local display and report classification;
+it does not change an offer already sent or received, and content the sender
+already redacted stays masked. Manual marks require detection to be on.
 
 **Auto send** is the other, separate switch and is off by default. When it is
 on, the backend reads the system clipboard every 300 ms and offers a value only
@@ -509,9 +528,14 @@ id and a hop count, a receiver never forwards, and a digest that the local
 clipboard applied from a peer is never offered back - so a device that just
 received text does not echo it to the sender even though it is now on its
 clipboard. The same content is never auto-sent twice, only text is synced, and
-the 1 MiB cap still applies. Turning the switch off stops all clipboard reads,
-and turning it on records whatever is already on the clipboard instead of
-sending it, so enabling never broadcasts a password copied a moment earlier.
+the 1 MiB cap still applies. Platform source markers and a session manual mark
+for the same text are applied to auto-sent offers when present, but a manual
+mark cannot beat the debounce for an unprefixed secret copied while auto send
+is already on; turn auto send off before copying if you need to mark it.
+Turning the switch
+off stops all clipboard reads, and turning it on records whatever is already on
+the clipboard instead of sending it, so enabling never broadcasts a password
+copied a moment earlier.
 
 ## Install
 
