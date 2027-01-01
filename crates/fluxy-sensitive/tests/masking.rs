@@ -498,7 +498,8 @@ fn dense_secret_assignments_do_not_make_selection_quadratic() {
 #[test]
 fn repeated_api_key_assignments_do_not_rescan_earlier_candidates() {
     let unit = format!("token=ghp_{}=", "A".repeat(20));
-    let text = unit.repeat(4_000);
+    let units = 4_000;
+    let text = unit.repeat(units);
     let report = classify(&text);
     check(&text, &report);
     let masked = apply_masks(&text, &report);
@@ -506,16 +507,28 @@ fn repeated_api_key_assignments_do_not_rescan_earlier_candidates() {
         !masked.contains(&format!("ghp_{}", "A".repeat(20))),
         "the key body must be masked"
     );
-    assert!(report.spans.len() >= 4_000);
+    // Every unit must yield both the ApiKey span and the trailing '=' covered
+    // by the secret-assignment candidate; the unit test counterpart also
+    // bounds the overlap work so the old quadratic selection cannot pass.
+    assert_eq!(report.spans.len(), units * 2);
+    assert_eq!(
+        report
+            .spans
+            .iter()
+            .filter(|span| span.kind == SecretAssignment)
+            .count(),
+        units
+    );
 }
 
 #[test]
-fn repeated_non_placeholder_dollar_and_percent_values_stay_linear() {
+fn repeated_placeholder_values_do_not_rescan_the_suffix() {
     // A cached outer token ends only at a delimiter. These repeats all sit in
-    // one long token, so a nested match must decide placeholder status inside
-    // the cached window instead of rescanning the suffix. At this size the
-    // old rescan took tens of seconds; the cached path is effectively instant.
-    for unit in ["a=%a=", "a=$a="] {
+    // one long token, so nested matches must be resolved inside the cached
+    // range instead of walking the suffix again. The unit test
+    // repeated_placeholder_prefixes_do_not_reparse_the_suffix bounds that work
+    // directly; this checks the public outcome at the same scale.
+    for unit in ["a=%a=", "a=$a=", "a=<a=", "a=${a=", "a={{a="] {
         let text = unit.repeat(20_000);
         let report = classify(&text);
         assert_eq!(report.spans.len(), 0, "{unit}");

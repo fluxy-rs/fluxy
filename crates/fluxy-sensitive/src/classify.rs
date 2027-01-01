@@ -123,6 +123,40 @@ static ASSIGNMENT_RE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("assignment pattern compiles")
 });
 
+/// Test-only work counters so regression tests can assert that repeated
+/// inputs reuse cached scans instead of walking a suffix or selected spans
+/// once per match. Thread-local keeps parallel tests independent.
+#[cfg(test)]
+mod work {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ASSIGNMENT_VALUE_CALLS: Cell<usize> = const { Cell::new(0) };
+        static OVERLAP_YIELDS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn reset() {
+        ASSIGNMENT_VALUE_CALLS.with(|cell| cell.set(0));
+        OVERLAP_YIELDS.with(|cell| cell.set(0));
+    }
+
+    pub(super) fn assignment_value_calls() -> usize {
+        ASSIGNMENT_VALUE_CALLS.with(Cell::get)
+    }
+
+    pub(super) fn overlap_yields() -> usize {
+        OVERLAP_YIELDS.with(Cell::get)
+    }
+
+    pub(super) fn bump_assignment_value_calls() {
+        ASSIGNMENT_VALUE_CALLS.with(|cell| cell.set(cell.get() + 1));
+    }
+
+    pub(super) fn bump_overlap_yields() {
+        OVERLAP_YIELDS.with(|cell| cell.set(cell.get() + 1));
+    }
+}
+
 /// Classify clipboard text.
 ///
 /// Rules run in this order: private key, JWT, API key, credential URL,
@@ -280,6 +314,8 @@ fn overlapping_ranges(
 ) {
     let mut index = sorted.partition_point(|span| span.end <= start);
     while index < sorted.len() && sorted[index].start < end {
+        #[cfg(test)]
+        work::bump_overlap_yields();
         out.push((sorted[index].start.max(start), sorted[index].end.min(end)));
         index += 1;
     }
@@ -679,13 +715,14 @@ fn window_has_keyword(window: &str) -> bool {
 
 fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
     let bytes = text.as_bytes();
+    let index = ScanIndex::new(text);
     let mut candidates = Vec::new();
     // Keys inside a placeholder value are template syntax, not assignments.
     let mut ignore_before = 0usize;
     // The last unquoted value token we scanned. Repeated matches inside the
     // same token (for example "a=a=a=...") share its end, so scanning stays
     // linear instead of walking the rest of the token once per match.
-    let mut cached_unquoted: Option<(usize, usize)> = None;
+    let mut cached_unquoted: Option<CachedUnquoted> = None;
 
     for captures in ASSIGNMENT_RE.captures_iter(text) {
         let Some(key) = captures.name("key") else {
@@ -711,35 +748,47 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
             continue;
         };
         let value_start = operator_and_spacing.end();
-        if let Some((cached_start, cached_end)) = cached_unquoted
-            && value_start >= cached_start
-            && value_start < cached_end
+        if let Some(cached) = cached_unquoted
+            && cached.whole_token
+            && value_start >= cached.start
+            && value_start < cached.end
         {
-            // The rest of this token was already scanned. Do not reuse the
-            // cached end when the nested value introduces an auth scheme
-            // (Bearer/Basic) or a delimited template placeholder: the real
-            // token may continue past the cached boundary, and the scheme word
-            // or placeholder must not be masked in place of the credential.
-            // Those forms need a fresh parse.
-            let nested = &text[value_start..cached_end];
-            let extends_past_cache = auth_prefix(&text[value_start..]).is_some()
-                || nested.starts_with('<')
-                || nested.starts_with("${")
-                || nested.starts_with("{{");
-            if !extends_past_cache {
-                // A plain $VAR or %VAR% placeholder is wholly inside the
-                // cached token, so deciding that needs no rescan; anything
-                // else is an ordinary value ending at cached_end. Calling
-                // assignment_value here would walk the rest of a long token
-                // once per match and make repeated values quadratic.
-                if (nested.starts_with('$') || nested.starts_with('%')) && is_placeholder(nested) {
-                    ignore_before = ignore_before.max(cached_end);
-                    continue;
+            let nested = &text[value_start..cached.end];
+            // An auth scheme can extend past the token (the credential follows
+            // a space), so parse that case afresh.
+            if auth_prefix(&text[value_start..]).is_none() {
+                if is_placeholder(nested) {
+                    match placeholder_extent(text, value_start, cached.end) {
+                        Some(until) => {
+                            ignore_before = ignore_before.max(until);
+                            continue;
+                        }
+                        None => {
+                            // Unclosed template: fail closed to the end of the
+                            // line, as a fresh parse would, and remember whether
+                            // that range is still a whole token.
+                            let end = index.line_end(value_start, text.len());
+                            let whole_token = end == index.token_end(value_start, text.len());
+                            cached_unquoted = Some(CachedUnquoted {
+                                start: value_start,
+                                end,
+                                whole_token,
+                            });
+                            if end > value_start && sensitive_key(key.as_str()) {
+                                candidates.push(Candidate::new(
+                                    value_start,
+                                    end,
+                                    SensitivityKind::SecretAssignment,
+                                ));
+                            }
+                            continue;
+                        }
+                    }
                 }
                 if sensitive_key(key.as_str()) {
                     candidates.push(Candidate::new(
                         value_start,
-                        cached_end,
+                        cached.end,
                         SensitivityKind::SecretAssignment,
                     ));
                 }
@@ -749,11 +798,16 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
         // The value is scanned even for an ordinary key: a placeholder value
         // such as ${PASSWORD:-default} belongs to the template, whatever
         // the key is called.
-        match assignment_value(text, value_start) {
+        match assignment_value(text, value_start, &index) {
             ValueScan::Skip(until) => ignore_before = ignore_before.max(until),
             ValueScan::Mask(start, end) => {
-                if start == value_start && end > start {
-                    cached_unquoted = Some((value_start, end));
+                if start == value_start && end > value_start {
+                    let whole_token = end == index.token_end(value_start, text.len());
+                    cached_unquoted = Some(CachedUnquoted {
+                        start: value_start,
+                        end,
+                        whole_token,
+                    });
                 }
                 if sensitive_key(key.as_str()) {
                     candidates.push(Candidate::new(
@@ -768,6 +822,18 @@ fn secret_assignment_candidates(text: &str) -> Vec<Candidate> {
     }
 
     candidates
+}
+
+/// End of the last unquoted value token scanned, reused by later matches that
+/// start inside it.
+#[derive(Clone, Copy)]
+struct CachedUnquoted {
+    start: usize,
+    end: usize,
+    /// True when end is the end of one unquoted token, not the end of a line
+    /// reached by fail-closed masking of an unclosed template. Only a real
+    /// token boundary lets a nested match trust its suffix as one value.
+    whole_token: bool,
 }
 
 /// Whether a key name looks like it holds a secret.
@@ -866,17 +932,46 @@ fn auth_prefix(rest: &str) -> Option<AuthPrefix> {
     None
 }
 
-/// End of an unquoted value: whitespace, a quote, a comma or a semicolon.
-fn unquoted_token_end(text: &str, start: usize) -> usize {
-    let Some(rest) = text.get(start..) else {
-        return start;
-    };
-    for (offset, ch) in rest.char_indices() {
-        if ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';') {
-            return start + offset;
+/// Sorted delimiter and newline offsets for one input, so parsing nested
+/// values inside a cached token can look up token and line ends without
+/// walking the remaining suffix once per match.
+struct ScanIndex {
+    /// Positions of whitespace, quotes, commas and semicolons.
+    delimiters: Vec<usize>,
+    /// Positions of newlines.
+    newlines: Vec<usize>,
+}
+
+impl ScanIndex {
+    fn new(text: &str) -> Self {
+        let mut delimiters = Vec::new();
+        let mut newlines = Vec::new();
+        for (offset, ch) in text.char_indices() {
+            if ch == '\n' {
+                newlines.push(offset);
+            }
+            if ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';') {
+                delimiters.push(offset);
+            }
+        }
+        Self {
+            delimiters,
+            newlines,
         }
     }
-    text.len()
+
+    /// End of the unquoted value starting at start, capped at limit. This is
+    /// the first delimiter at or after start, or limit when there is none.
+    fn token_end(&self, start: usize, limit: usize) -> usize {
+        let next = self.delimiters.partition_point(|&at| at < start);
+        self.delimiters.get(next).map_or(limit, |&at| at.min(limit))
+    }
+
+    /// First newline at or after from, capped at limit.
+    fn line_end(&self, from: usize, limit: usize) -> usize {
+        let next = self.newlines.partition_point(|&at| at < from);
+        self.newlines.get(next).map_or(limit, |&at| at.min(limit))
+    }
 }
 
 /// Whether a value is a placeholder rather than a real secret: empty, an
@@ -954,13 +1049,6 @@ enum ValueScan {
     Nothing,
 }
 
-/// Byte offset of the first newline at or after from (or the end of text).
-fn line_end(text: &str, from: usize) -> usize {
-    text[from..]
-        .find('\n')
-        .map_or(text.len(), |offset| from + offset)
-}
-
 /// Extent of a placeholder that starts at start and whose first token ends at
 /// token_end. Template forms with closing delimiters extend to the closing
 /// delimiter within the same line, so keys inside them are not mistaken for
@@ -1015,7 +1103,9 @@ fn bounded_line_end(text: &str, from: usize, limit: usize) -> usize {
 /// Parse the value after key= or key:. The masked span is the inner part of a
 /// quoted string, the token after Bearer / Basic, or the unquoted token. An
 /// empty value, a placeholder, or a scheme with no token masks nothing.
-fn assignment_value(text: &str, start: usize) -> ValueScan {
+fn assignment_value(text: &str, start: usize, index: &ScanIndex) -> ValueScan {
+    #[cfg(test)]
+    work::bump_assignment_value_calls();
     let Some(first) = byte_at(text, start) else {
         return ValueScan::Nothing;
     };
@@ -1029,7 +1119,7 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
             // An unterminated quote after a secret key is still a secret being
             // typed or pasted. Mask to the end of the line rather than letting
             // the tail through in plain text.
-            let end = line_end(text, start);
+            let end = index.line_end(start, text.len());
             return if inner_start < end {
                 ValueScan::Mask(inner_start, end)
             } else {
@@ -1049,29 +1139,29 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
             Some(AuthPrefix::NoToken) => ValueScan::Skip(literal_end),
             Some(AuthPrefix::Credentials(offset)) => {
                 let token_start = inner_start + lead + offset;
-                let token_end = unquoted_token_end(inner, lead + offset);
+                let token_end = index.token_end(token_start, inner_end);
                 if token_end <= lead + offset {
                     return ValueScan::Skip(literal_end);
                 }
-                let token = &text[token_start..inner_start + token_end];
+                let token = &text[token_start..token_end];
                 if is_placeholder(token) {
                     return if placeholder_text_is_closed(token) {
                         ValueScan::Skip(literal_end)
                     } else {
-                        ValueScan::Mask(token_start, inner_start + token_end)
+                        ValueScan::Mask(token_start, token_end)
                     };
                 }
-                ValueScan::Mask(token_start, inner_start + token_end)
+                ValueScan::Mask(token_start, token_end)
             }
             None => ValueScan::Mask(inner_start, inner_end),
         };
     }
 
     match auth_prefix(&text[start..]) {
-        Some(AuthPrefix::NoToken) => ValueScan::Skip(line_end(text, start)),
+        Some(AuthPrefix::NoToken) => ValueScan::Skip(index.line_end(start, text.len())),
         Some(AuthPrefix::Credentials(offset)) => {
             let token_start = start + offset;
-            let token_end = unquoted_token_end(text, token_start);
+            let token_end = index.token_end(token_start, text.len());
             if token_end <= token_start {
                 return ValueScan::Nothing;
             }
@@ -1079,13 +1169,13 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
             if is_placeholder(token) {
                 return match placeholder_extent(text, token_start, token_end) {
                     Some(until) => ValueScan::Skip(until),
-                    None => ValueScan::Mask(token_start, line_end(text, token_start)),
+                    None => ValueScan::Mask(token_start, index.line_end(token_start, text.len())),
                 };
             }
             ValueScan::Mask(token_start, token_end)
         }
         None => {
-            let end = unquoted_token_end(text, start);
+            let end = index.token_end(start, text.len());
             if end <= start {
                 return ValueScan::Nothing;
             }
@@ -1093,7 +1183,7 @@ fn assignment_value(text: &str, start: usize) -> ValueScan {
             if is_placeholder(value) {
                 return match placeholder_extent(text, start, end) {
                     Some(until) => ValueScan::Skip(until),
-                    None => ValueScan::Mask(start, line_end(text, start)),
+                    None => ValueScan::Mask(start, index.line_end(start, text.len())),
                 };
             }
             ValueScan::Mask(start, end)

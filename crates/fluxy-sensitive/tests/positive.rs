@@ -967,3 +967,17 @@ fn cached_assignments_still_parse_a_nested_bearer_value() {
         "config: token=Bearer [••••••••]",
     );
 }
+
+#[test]
+fn cached_unclosed_template_still_parses_nested_assignments() {
+    // The outer value is an unclosed ${ template that fails closed to the end
+    // of the line, so the cached range is not a whole token. The nested
+    // sensitive assignment must still mask its own value.
+    let text = "a=${unclosed token=%secret bar%";
+    assert_one_raw(
+        text,
+        "%secret",
+        SecretAssignment,
+        "a=${unclosed token=[••••••••] bar%",
+    );
+}

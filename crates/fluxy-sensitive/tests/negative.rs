@@ -466,6 +466,14 @@ fn ordinary_key_names_are_not_treated_as_secrets() {
         "config: token=<token>",
         "config: token=${DB_PASSWORD}",
         "config: token=%PASSWORD%",
+        "config: token=null",
+        "config: token=true",
+        "config: token=false",
+        "config: token=NULL",
+        // A cached line ending in an unclosed template is not a whole token:
+        // nested placeholders must still be resolved by a fresh parse.
+        "a=${unclosed token=$VAR next=value",
+        "a=${unclosed token=%PASSWORD% next=value",
     ];
     for sample in samples {
         assert_no_spans(sample);
