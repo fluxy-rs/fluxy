@@ -48,8 +48,11 @@ export function ClipboardPane() {
   async function send(deviceId: string) {
     setPending(deviceId);
     try {
-      await engine.shareClipboard(deviceId);
+      const share = await engine.shareClipboard(deviceId);
       toast.success(t("clipboard.sentToast", { name: nameOf(deviceId) }));
+      if (share.sensitivity !== "normal" || share.content_redacted) {
+        toast.info(t("clipboard.sensitivePreviewHidden"));
+      }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       toast.error(t("clipboard.sendFailed", { message }));

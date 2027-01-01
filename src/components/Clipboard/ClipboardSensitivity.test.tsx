@@ -3,9 +3,15 @@ import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClipboardReportInfo } from "../../bindings";
 import { toast } from "../../ui";
-import { makeClipboardReportInfo, makeSettings, makeSnapshot } from "../../test/fixtures";
+import {
+  makeClipboardReportInfo,
+  makeSettings,
+  makeShare,
+  makeSnapshot,
+} from "../../test/fixtures";
 import { createMockEngine, type MockEngineOptions } from "../../test/mock-engine";
 import { renderWithEngine, settle } from "../../test/render";
+import { ClipboardPreview } from "./ClipboardPreview";
 import { ClipboardSensitivity } from "./ClipboardSensitivity";
 
 afterEach(() => {
@@ -161,9 +167,39 @@ describe("ClipboardSensitivity", () => {
     expect(success).toHaveBeenCalledWith("已清空误报记录。");
   });
 
-  it("hides the open-file action on mobile", async () => {
+  it("refreshes the report count after reporting from a preview", async () => {
+    const success = vi.spyOn(toast, "success").mockReturnValue("toast-1");
+    const engine = createMockEngine({ snapshot: () => makeSnapshot() });
+    renderWithEngine(
+      () => (
+        <>
+          <ClipboardPreview
+            share={makeShare({
+              offer_id: "offer-report-count",
+              preview: "sk-••••••Xy9z",
+              raw_preview: "sk-secret-Xy9z",
+              sensitivity: "secret",
+              sensitivity_kinds: ["api_key"],
+            })}
+          />
+          <ClipboardSensitivity />
+        </>
+      ),
+      engine,
+    );
+    await settle();
+    expect(await screen.findByText("已记录 0 条")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "报告误报" }));
+
+    expect(await screen.findByText("已记录 1 条")).toBeInTheDocument();
+    expect(success).toHaveBeenCalled();
+  });
+
+  it("hides the open-file action on Android even though the Tauri bridge exists", async () => {
     renderSensitivity({
-      desktop: false,
+      desktop: true,
+      mobile: () => true,
       clipboardReportsInfo: vi.fn(async () =>
         makeClipboardReportInfo({ path: "C:\\data\\fp.jsonl", count: 1 }),
       ),

@@ -1,4 +1,4 @@
-import { createSignal, onSettled } from "solid-js";
+import { createEffect, createSignal, onSettled } from "solid-js";
 import type { ClipboardReportInfo } from "../../bindings";
 import { useEngine } from "../../state/engine";
 import { useI18n } from "../../i18n";
@@ -18,8 +18,8 @@ export function useClipboardReports() {
   const [clearing, setClearing] = createSignal(false);
   const [clearOpen, setClearOpen] = createSignal(false);
 
-  async function load() {
-    setLoading(true);
+  async function load(silent = false) {
+    if (!silent) setLoading(true);
     setLoadError(null);
     try {
       setInfo(await engine.clipboardReportsInfo());
@@ -27,13 +27,25 @@ export function useClipboardReports() {
       setInfo(null);
       setLoadError(errorText(cause));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
   onSettled(() => {
     void load();
   });
+
+  // Reports can also be filed from an incoming card or history row; the
+  // command bumps this counter so the visible count refreshes without a page
+  // reload.
+  createEffect(
+    () => engine.clipboardReportsVersion(),
+    (version, previous) => {
+      if (previous !== undefined && version !== previous) {
+        void load(true);
+      }
+    },
+  );
 
   async function openFile() {
     setOpening(true);
@@ -61,7 +73,7 @@ export function useClipboardReports() {
   }
 
   return {
-    desktop: engine.desktop,
+    canOpenFile: () => engine.desktop && !engine.mobile(),
     info,
     loading,
     loadError,

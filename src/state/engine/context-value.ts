@@ -44,6 +44,8 @@ export type EngineContextValue = {
   chatConversations: Accessor<ChatConversationView[]>;
   chatMessages: Accessor<ChatMessageView[]>;
   clipboardShares: Accessor<ClipboardShareView[]>;
+  /** Increments when a report is filed from this UI, so settings refresh its count. */
+  clipboardReportsVersion: Accessor<number>;
   transfers: Accessor<TransferSummary[]>;
   /** One shared derived summary for the shell chrome (rail, footer, tab bar). */
   transferSummary: Accessor<TransferSummaryState>;

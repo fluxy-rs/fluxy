@@ -29,8 +29,9 @@ function errorText(cause: unknown): string {
  *
  * The masked preview is the only string shown until someone explicitly asks
  * for the raw preview; the reveal is local state, never persisted, and resets
- * whenever the share identity or its reveal metadata changes. A redacted
- * share has no raw preview at all, so the reveal is not offered.
+ * when the share identity or its reveal metadata changes. With detection off
+ * the raw preview (when present) is the default and no controls are shown; a
+ * redacted share never reveals anything.
  */
 export function ClipboardPreview(props: { share: ClipboardShareView; compact?: boolean }) {
   const engine = useEngine();
@@ -38,29 +39,32 @@ export function ClipboardPreview(props: { share: ClipboardShareView; compact?: b
   const previewId = createUniqueId();
   const [revealed, setRevealed] = createSignal(false);
   const [reporting, setReporting] = createSignal(false);
+  const detectionOn = () => engine.snapshot()?.settings.clipboard_detect_sensitive ?? true;
 
   createEffect(
     () => props.share.offer_id,
-    () => {
-      setRevealed(false);
+    (offerId, previous) => {
+      if (previous !== undefined && offerId !== previous) setRevealed(false);
     },
   );
   createEffect(
     () => props.share.raw_preview,
-    () => {
-      setRevealed(false);
+    (rawPreview, previous) => {
+      if (previous !== undefined && rawPreview !== previous) setRevealed(false);
     },
   );
   createEffect(
     () => props.share.content_redacted,
-    () => {
-      setRevealed(false);
+    (redacted, previous) => {
+      if (previous !== undefined && redacted !== previous) setRevealed(false);
     },
   );
 
   const sensitive = () =>
-    props.share.sensitivity !== "normal" || props.share.sensitivity_kinds.length > 0;
-  const revealable = () => !props.share.content_redacted && props.share.raw_preview !== null;
+    detectionOn() &&
+    (props.share.sensitivity !== "normal" || props.share.sensitivity_kinds.length > 0);
+  const revealable = () =>
+    detectionOn() && !props.share.content_redacted && props.share.raw_preview !== null;
   const showingRaw = () => revealable() && revealed();
   const badgeLabel = () => {
     const kinds = props.share.sensitivity_kinds
@@ -68,8 +72,19 @@ export function ClipboardPreview(props: { share: ClipboardShareView; compact?: b
       .join(t("clipboard.kindSeparator"));
     return kinds ? t("clipboard.sensitiveBadge", { kinds }) : t("clipboard.sensitiveLabel");
   };
-  const previewText = () =>
-    (showingRaw() ? props.share.raw_preview : props.share.preview) || t("clipboard.previewEmpty");
+  const previewText = () => {
+    if (!detectionOn()) {
+      // Detection off restores the pre-feature display: the raw preview when
+      // one exists, except that a redacted share can only show masked text.
+      const plain = props.share.content_redacted
+        ? props.share.preview
+        : (props.share.raw_preview ?? props.share.preview);
+      return plain || t("clipboard.previewEmpty");
+    }
+    return (
+      (showingRaw() ? props.share.raw_preview : props.share.preview) || t("clipboard.previewEmpty")
+    );
+  };
 
   function toggleReveal() {
     setRevealed((current) => !current);

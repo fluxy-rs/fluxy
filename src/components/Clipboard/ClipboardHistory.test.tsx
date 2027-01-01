@@ -1,8 +1,9 @@
-import { screen } from "@solidjs/testing-library";
+import { fireEvent, screen } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { makeShare, makeSnapshot } from "../../test/fixtures";
 import { createMockEngine } from "../../test/mock-engine";
-import { renderWithEngine } from "../../test/render";
+import { renderWithEngine, settle } from "../../test/render";
 import { ClipboardHistory } from "./ClipboardHistory";
 
 describe("ClipboardHistory", () => {
@@ -47,5 +48,30 @@ describe("ClipboardHistory", () => {
     expect(screen.getByText("masked sent")).toBeInTheDocument();
     expect(screen.getByText("敏感内容 · 银行卡")).toBeInTheDocument();
     expect(screen.getByText("发送方已脱敏，只能查看遮蔽后的文本。")).toBeInTheDocument();
+  });
+
+  it("keeps an explicit reveal when a snapshot refresh replaces the share object", async () => {
+    const base = makeShare({
+      offer_id: "offer-history-persist",
+      direction: "sent",
+      state: "offered",
+      preview: "masked history",
+      raw_preview: "raw history",
+      sensitivity: "secret",
+      sensitivity_kinds: ["api_key"],
+    });
+    const [snapshot, setSnapshot] = createSignal(makeSnapshot({ clipboard: { shares: [base] } }));
+    renderWithEngine(() => <ClipboardHistory />, createMockEngine({ snapshot }));
+
+    fireEvent.click(screen.getByRole("button", { name: "显示完整预览" }));
+    expect(screen.getByText("raw history")).toBeInTheDocument();
+
+    setSnapshot(
+      makeSnapshot({ clipboard: { shares: [makeShare({ ...base, state: "applied" })] } }),
+    );
+    await settle();
+
+    expect(screen.getByText("raw history")).toBeInTheDocument();
+    expect(screen.queryByText("masked history")).not.toBeInTheDocument();
   });
 });

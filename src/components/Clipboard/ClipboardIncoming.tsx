@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import { useEngine } from "../../state/engine";
 import { useI18n } from "../../i18n";
 import { Section } from "../Section";
@@ -27,6 +27,11 @@ export function ClipboardIncoming(props: {
   const nameOf = (deviceId: string) =>
     (engine.snapshot()?.peers ?? []).find((peer) => peer.device_id === deviceId)?.name ??
     deviceId.slice(0, 10);
+  // Rows are keyed by offer id, not by object identity: accepting or a
+  // snapshot refresh replaces the share object, and the preview's reveal
+  // state must survive that until the row leaves the list.
+  const incomingIds = () => props.incoming.map((share) => share.offer_id);
+  const shareOf = (offerId: string) => props.incoming.find((share) => share.offer_id === offerId);
 
   return (
     <Section
@@ -41,48 +46,52 @@ export function ClipboardIncoming(props: {
       }
     >
       <For
-        each={props.incoming}
+        each={incomingIds()}
         fallback={
           <p class="px-4 py-3 text-label text-muted-foreground">{t("clipboard.incomingEmpty")}</p>
         }
       >
-        {(share) => (
-          <div class="flex flex-col gap-2 border-b border-border px-4 py-3 last:border-0">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-body-sm font-medium">{nameOf(share.device_id)}</span>
-              <span class="font-mono text-micro text-muted-foreground">
-                {share.state === "offered"
-                  ? t("clipboard.expiresIn", {
-                      seconds: String(props.secondsLeft(share.expires_at_ms)),
-                    })
-                  : t("clipboard.waitingText")}
-              </span>
-            </div>
-            <ClipboardPreview share={share} />
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-mono text-micro text-muted-foreground">
-                {formatBytes(share.size_bytes)}
-              </span>
-              <div class="flex gap-1">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={props.pending === share.offer_id}
-                  onClick={() => props.onRespond(share, false)}
-                  icon={<X size={13} />}
-                >
-                  {t("clipboard.reject")}
-                </Button>
-                <Button
-                  size="xs"
-                  disabled={props.pending === share.offer_id || share.state !== "offered"}
-                  onClick={() => props.onRespond(share, true)}
-                >
-                  {t("clipboard.accept")}
-                </Button>
+        {(offerId) => (
+          <Show when={shareOf(offerId)}>
+            {(share) => (
+              <div class="flex flex-col gap-2 border-b border-border px-4 py-3 last:border-0">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-body-sm font-medium">{nameOf(share().device_id)}</span>
+                  <span class="font-mono text-micro text-muted-foreground">
+                    {share().state === "offered"
+                      ? t("clipboard.expiresIn", {
+                          seconds: String(props.secondsLeft(share().expires_at_ms)),
+                        })
+                      : t("clipboard.waitingText")}
+                  </span>
+                </div>
+                <ClipboardPreview share={share()} />
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-mono text-micro text-muted-foreground">
+                    {formatBytes(share().size_bytes)}
+                  </span>
+                  <div class="flex gap-1">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={props.pending === share().offer_id}
+                      onClick={() => props.onRespond(share(), false)}
+                      icon={<X size={13} />}
+                    >
+                      {t("clipboard.reject")}
+                    </Button>
+                    <Button
+                      size="xs"
+                      disabled={props.pending === share().offer_id || share().state !== "offered"}
+                      onClick={() => props.onRespond(share(), true)}
+                    >
+                      {t("clipboard.accept")}
+                    </Button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            )}
+          </Show>
         )}
       </For>
     </Section>

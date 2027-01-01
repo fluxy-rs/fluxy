@@ -1,4 +1,4 @@
-import type { ParentProps } from "solid-js";
+import { createSignal, type ParentProps } from "solid-js";
 import { vi } from "vitest";
 import { summarizeTransfers } from "../lib/transfers";
 import type {
@@ -26,6 +26,25 @@ import {
 
 export type MockEngineOptions = Partial<EngineContextValue>;
 
+/** Shared report-file state so a report from one component refreshes another. */
+function createMockReports() {
+  const [version, setVersion] = createSignal(0);
+  let current = makeClipboardReportInfo();
+  return {
+    version,
+    info: () => current,
+    report: async () => {
+      current = makeClipboardReportInfo({ count: current.count + 1 });
+      setVersion((value) => value + 1);
+      return current;
+    },
+    clear: async () => {
+      current = makeClipboardReportInfo();
+      return current;
+    },
+  };
+}
+
 /**
  * Build a typed stand-in for the engine context. Tests only override the
  * accessors and actions they exercise; every other action is a spy that
@@ -33,6 +52,7 @@ export type MockEngineOptions = Partial<EngineContextValue>;
  */
 export function createMockEngine(options: MockEngineOptions = {}): EngineContextValue {
   const snapshot = options.snapshot ?? (() => null as AppSnapshot | null);
+  const reports = createMockReports();
   const base: EngineContextValue = {
     snapshot,
     lastEvent: () => null,
@@ -48,6 +68,7 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
     chatConversations: () => snapshot()?.chat.conversations ?? [],
     chatMessages: () => snapshot()?.chat.messages ?? [],
     clipboardShares: () => snapshot()?.clipboard.shares ?? [],
+    clipboardReportsVersion: reports.version,
     transfers: () => snapshot()?.transfers ?? [],
     transferSummary: () => summarizeTransfers(snapshot()?.transfers ?? []),
     shellRequest: () => null,
@@ -81,15 +102,9 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
       async (enabled: boolean): Promise<SettingsSnapshot> =>
         makeSettings({ clipboard_redact_sensitive: enabled }),
     ),
-    clipboardReportsInfo: vi.fn(
-      async (): Promise<ClipboardReportInfo> => makeClipboardReportInfo(),
-    ),
-    reportClipboardFalsePositive: vi.fn(
-      async (): Promise<ClipboardReportInfo> => makeClipboardReportInfo({ count: 1 }),
-    ),
-    clearClipboardReports: vi.fn(
-      async (): Promise<ClipboardReportInfo> => makeClipboardReportInfo(),
-    ),
+    clipboardReportsInfo: vi.fn(async (): Promise<ClipboardReportInfo> => reports.info()),
+    reportClipboardFalsePositive: vi.fn(reports.report),
+    clearClipboardReports: vi.fn(reports.clear),
     openClipboardReports: vi.fn(async () => {}),
     pickFile: vi.fn(async (): Promise<RegisteredFileView | null> => makeRegisteredFile()),
     registerFile: vi.fn(async (): Promise<RegisteredFileView> => makeRegisteredFile()),

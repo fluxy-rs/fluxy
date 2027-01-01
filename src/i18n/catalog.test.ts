@@ -145,6 +145,19 @@ describe("i18n catalog", () => {
     expect(missing).toEqual([]);
   });
 
+  it("has translations for the ad-hoc clipboard report error codes", () => {
+    const codes = [
+      "clipboard_report_disabled",
+      "clipboard_report_failed",
+      "clipboard_report_full",
+      "clipboard_share_missing",
+    ];
+    const missing = codes.filter(
+      (code) => !(`error.code.${code}` in zh) || !(`error.code.${code}` in en),
+    );
+    expect(missing).toEqual([]);
+  });
+
   it("has a failure reason for every protocol error code", () => {
     const missing = errorCodes().filter(
       (code) => !(`transfers.reason.${code}` in zh) || !(`transfers.reason.${code}` in en),

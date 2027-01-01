@@ -2,7 +2,12 @@ import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toast } from "../../ui";
-import { makeClipboardReportInfo, makeShare } from "../../test/fixtures";
+import {
+  makeClipboardReportInfo,
+  makeSettings,
+  makeShare,
+  makeSnapshot,
+} from "../../test/fixtures";
 import { createMockEngine } from "../../test/mock-engine";
 import { renderWithEngine, settle } from "../../test/render";
 import { ClipboardPreview } from "./ClipboardPreview";
@@ -122,6 +127,48 @@ describe("ClipboardPreview", () => {
     expect(screen.queryByRole("button", { name: "显示完整预览" })).not.toBeInTheDocument();
     expect(screen.queryByText("sk-secret-Xy9z")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "报告误报" })).toBeInTheDocument();
+  });
+
+  it("drops labels, reveal and report while detection is disabled", () => {
+    const engine = createMockEngine({
+      snapshot: () =>
+        makeSnapshot({ settings: makeSettings({ clipboard_detect_sensitive: false }) }),
+    });
+    renderWithEngine(
+      () => (
+        <div>
+          <ClipboardPreview
+            share={makeShare({
+              offer_id: "offer-detection-off",
+              preview: "masked secret",
+              raw_preview: "raw secret",
+              sensitivity: "secret",
+              sensitivity_kinds: ["api_key"],
+            })}
+          />
+          <ClipboardPreview
+            share={makeShare({
+              offer_id: "offer-redacted",
+              preview: "masked redacted",
+              raw_preview: "raw redacted",
+              sensitivity: "secret",
+              sensitivity_kinds: ["api_key"],
+              content_redacted: true,
+            })}
+          />
+        </div>
+      ),
+      engine,
+    );
+
+    expect(screen.getByText("raw secret")).toBeInTheDocument();
+    expect(screen.queryByText("masked secret")).not.toBeInTheDocument();
+    expect(screen.queryByText(/敏感内容/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "显示完整预览" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "报告误报" })).not.toBeInTheDocument();
+    expect(screen.getByText("发送方已脱敏，只能查看遮蔽后的文本。")).toBeInTheDocument();
+    expect(screen.getByText("masked redacted")).toBeInTheDocument();
+    expect(screen.queryByText("raw redacted")).not.toBeInTheDocument();
   });
 
   it("reports a false positive with the share id and toasts path and count", async () => {

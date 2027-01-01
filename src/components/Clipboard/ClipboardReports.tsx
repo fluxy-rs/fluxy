@@ -49,7 +49,7 @@ export function ClipboardReports() {
                     {t("clipboard.reportsCount", { count: info().count })}
                   </span>
                   <div class="flex flex-wrap gap-2">
-                    <Show when={reports.desktop}>
+                    <Show when={reports.canOpenFile()}>
                       <Button
                         size="sm"
                         variant="outline"

@@ -18,6 +18,8 @@ import { type ClipboardStore, upsertClipboardShare } from "../clipboard";
 export interface ClipboardCommandsDeps {
   store: ClipboardStore;
   refresh: () => Promise<void>;
+  /** Notify the report settings section that the local file gained an entry. */
+  onReportsChanged?: () => void;
 }
 
 export interface ClipboardCommands {
@@ -34,6 +36,7 @@ export interface ClipboardCommands {
 export function createClipboardCommands({
   store,
   refresh,
+  onReportsChanged,
 }: ClipboardCommandsDeps): ClipboardCommands {
   return {
     async shareClipboard(deviceId) {
@@ -56,7 +59,11 @@ export function createClipboardCommands({
       await refresh();
     },
     clipboardReportsInfo: () => clipboardReportsInfoCommand(),
-    reportClipboardFalsePositive: (offerId) => reportClipboardFalsePositiveCommand(offerId),
+    async reportClipboardFalsePositive(offerId) {
+      const info = await reportClipboardFalsePositiveCommand(offerId);
+      onReportsChanged?.();
+      return info;
+    },
     clearClipboardReports: () => clearClipboardReportsCommand(),
     openClipboardReports: () => openClipboardReportsCommand(),
   };
