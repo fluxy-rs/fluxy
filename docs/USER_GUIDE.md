@@ -49,10 +49,39 @@ Clipboard sharing is manual by default. **Share clipboard** offers the current t
 (up to 1 MiB) to one device; the receiver sees a prompt unless it has opted into
 auto-apply for that device.
 
-The offer shows the receiver a preview before they accept: the first 160
-characters of the text, unredacted. Text of 160 characters or fewer is therefore
-present in the offer in full before acceptance; anything beyond the preview is
-only transmitted after acceptance.
+Fluxy classifies clipboard text locally before sending. Recognised sensitive
+content includes private keys, JWTs, API keys, credential URLs, secret
+assignments, bank card numbers, Chinese resident ID numbers, and verification
+codes with context. For such content the offer's preview is masked and labelled
+("Sensitive content · type") and only the masked preview is shown by default;
+the receiver can click **Show** to reveal the raw preview (up to 160 characters)
+and **Hide** to mask it again. Ordinary text still shows its first 160
+characters. Anything beyond the preview is only transmitted after acceptance.
+
+The offer preview can contain the whole text when the value is 160 characters
+or fewer. If that text was classified as sensitive, it is masked unless revealed;
+if it was not recognised as sensitive, the preview is still the first 160
+characters in full.
+
+**Sensitive content detection and preview masking** is on by default and applies
+to this device. Turning it off stops all local classification, masking, labels
+and report recording, restoring plain previews for every offer. While it is on,
+a received preview is classified locally even if the sender's own detection is
+off; while it is off, incoming previews are shown as sent (a sender that already
+redacted its content stays masked).
+
+**Redact sensitive content when sending** is a global switch and off by default.
+When it is on, the sender replaces sensitive spans in both the preview and the
+transmitted text before sending, so the receiver can never receive the original
+value and **Show** is not available. The receiver is told the sender redacted it.
+
+When a masked item is actually not sensitive, use **Report false positive** on
+the item. This appends one entry to
+`clipboard-sensitivity-reports.jsonl` in the application data directory. Open
+**Clipboard → Sensitive content → False-positive reports** to see the path,
+open the file (a desktop action), or clear it; the section explains that the
+file may contain clipboard content. The app never uploads it: review the file,
+remove anything sensitive, and attach it to an issue manually.
 
 | Per-device policy | Behaviour |
 | --- | --- |
@@ -64,7 +93,9 @@ only transmitted after acceptance.
 the app reads the clipboard every 300 ms, waits for a stable value, and offers it
 to online trusted devices. It never offers a value that arrived from a peer, never
 offers the same value twice, and turning the switch on records whatever is already
-on the clipboard instead of sending it.
+on the clipboard instead of sending it. The same preview masking and the global
+redaction switch apply to auto-sent offers; sensitive content is still sent to
+every online trusted device unless redaction is on.
 
 ## Files and folders
 

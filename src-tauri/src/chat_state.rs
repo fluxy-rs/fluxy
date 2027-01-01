@@ -228,6 +228,30 @@ impl ChatRuntime {
             .unwrap_or(ClipboardReceivePolicy::Reject)
     }
 
+    /// The current clipboard sensitivity settings: (detect, redact). Falls back
+    /// to the safe defaults (detection on, payload redaction off) if the
+    /// engine lock is unavailable or the config cannot be read.
+    pub(super) fn clipboard_sensitivity_policy(&self) -> (bool, bool) {
+        self.engine
+            .lock()
+            .ok()
+            .map(|engine| {
+                let config = engine.config();
+                (
+                    config.clipboard_detect_sensitive,
+                    config.clipboard_redact_sensitive,
+                )
+            })
+            .unwrap_or((true, false))
+    }
+
+    /// One share record, for the local false-positive report command.
+    pub fn clipboard_share(&self, offer_id: &str) -> Option<ClipboardShareView> {
+        Uuid::parse_str(offer_id)
+            .ok()
+            .and_then(|id| self.clipboard.share(id))
+    }
+
     pub(super) fn check_trusted(&self, device_id: Uuid) -> Result<(), IpcError> {
         let trusted = self
             .engine

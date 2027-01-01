@@ -208,11 +208,20 @@ is not a claim that any risk is eliminated.
 - Loopback is explicit, never advertised, and still uses the production
   TLS/SAS path.
 - Chat and clipboard text are memory-only; logs do not record message or
-  clipboard bodies. Clipboard offers carry a bounded preview: the unredacted
-  first 160 characters, which is the whole value for text of 160 characters or
-  fewer. The receiver
-  writes the OS clipboard only after an explicit accept, or after the user has
-  explicitly set that trusted device to Auto; Ask is the default.
+  clipboard bodies. Clipboard offers carry a bounded preview. Newer senders
+  classify sensitive spans locally (private keys, JWTs, API keys, credential
+  URLs, secret assignments, bank card numbers, Chinese resident ID numbers, and
+  verification codes with context), mask them in the default preview, and label
+  the offer; the raw preview (at most 160 characters) is sent only when the
+  payload is not redacted and the masked preview differs, so the receiver can
+  explicitly reveal it. A sender that enables the off-by-default redaction
+  switch sends no raw preview and no raw
+  payload. Users can turn detection and masking off, and a user-reported false
+  positive is written only to a local report file the user reviews and uploads
+  manually (the app never uploads it); that file is the only clipboard-content-
+  bearing artefact left on disk and only on an explicit report action. The
+  receiver writes the OS clipboard only after an explicit accept, or after the
+  user has explicitly set that trusted device to Auto; Ask is the default.
 - Desktop notifications are emitted only while the main window is unfocused.
   Their title/body contain the event type and a control-stripped, 64-character
   peer display name, never message or clipboard text. Notification clicks and

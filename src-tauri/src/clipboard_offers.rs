@@ -8,15 +8,44 @@ impl ClipboardState {
         device_id: Uuid,
         text: String,
     ) -> Result<ClipboardOfferDraft, IpcError> {
-        self.begin_outgoing_with_limit(device_id, text, fluxy_net::MAX_CLIPBOARD_BYTES)
+        self.begin_outgoing_with_policy(
+            device_id,
+            text,
+            fluxy_net::MAX_CLIPBOARD_BYTES,
+            true,
+            false,
+        )
     }
 
     /// Like `begin_outgoing`, but with the payload budget the peer negotiated.
+    /// Uses the default policy: detect sensitive content, do not redact the
+    /// payload. The chat path calls `begin_outgoing_with_policy` with the
+    /// user's current settings instead.
     pub fn begin_outgoing_with_limit(
         &self,
         device_id: Uuid,
         text: String,
         max_bytes: usize,
+    ) -> Result<ClipboardOfferDraft, IpcError> {
+        self.begin_outgoing_with_policy(device_id, text, max_bytes, true, false)
+    }
+
+    /// Build an outgoing offer.
+    ///
+    /// With `detect` on, the text is classified locally. Sensitive spans are
+    /// masked in the display preview; the raw preview is kept only when the
+    /// payload is not redacted and the masked preview differs, so the receiver
+    /// can reveal it. With `redact` on (and detection on), the payload itself
+    /// is the masked text: the raw text never enters pending state or the wire.
+    /// With detection off, both flags are ignored and the offer is the plain
+    /// pre-feature shape.
+    pub fn begin_outgoing_with_policy(
+        &self,
+        device_id: Uuid,
+        text: String,
+        max_bytes: usize,
+        detect: bool,
+        redact: bool,
     ) -> Result<ClipboardOfferDraft, IpcError> {
         let max_bytes = max_bytes.clamp(1, fluxy_net::MAX_CLIPBOARD_BYTES);
         if text.is_empty() {
@@ -35,7 +64,39 @@ impl ClipboardState {
                 retryable: false,
             });
         }
-        let digest = *blake3::hash(text.as_bytes()).as_bytes();
+        let report = if detect {
+            classify(&text)
+        } else {
+            SensitivityReport::default()
+        };
+        let sensitive = detect && report.is_sensitive();
+        let masked = if sensitive {
+            apply_masks(&text, &report)
+        } else {
+            text.clone()
+        };
+        let content_redacted = sensitive && redact;
+        let masked_preview = preview(&masked);
+        let raw_preview = if sensitive && !content_redacted {
+            let raw = preview(&text);
+            (raw != masked_preview).then_some(raw)
+        } else {
+            None
+        };
+        let preview = masked_preview;
+        let payload = if content_redacted { masked } else { text };
+        if payload.len() > max_bytes {
+            // Masks can be longer than the text they replace. Reject the
+            // expanded payload before creating pending state or a share that
+            // the command worker would only reject later.
+            return Err(IpcError {
+                code: "clipboard_too_large".into(),
+                code_number: 4303,
+                message: format!("clipboard text exceeds the {max_bytes} byte limit"),
+                retryable: false,
+            });
+        }
+        let digest = *blake3::hash(payload.as_bytes()).as_bytes();
         if self.is_recent_applied(&digest) {
             return Err(IpcError {
                 code: "clipboard_duplicate".into(),
@@ -47,14 +108,20 @@ impl ClipboardState {
         let now = now_ms();
         let expires_at_ms = now + OFFER_TTL_MS;
         let offer_id = Uuid::now_v7();
-        let preview = preview(&text);
-        let size_bytes = text.len() as u64;
+        let size_bytes = payload.len() as u64;
+        let sensitivity: ClipboardSensitivity = report.level.into();
+        let sensitivity_kinds: Vec<ClipboardSensitivityKind> =
+            report.kinds.iter().map(|kind| (*kind).into()).collect();
         let view = ClipboardShareView {
             offer_id: offer_id.to_string(),
             device_id: device_id.to_string(),
             direction: ClipboardDirection::Sent,
             state: ClipboardShareState::Offered,
             preview: preview.clone(),
+            raw_preview: raw_preview.clone(),
+            sensitivity,
+            sensitivity_kinds: sensitivity_kinds.clone(),
+            content_redacted,
             size_bytes,
             created_at_ms: now,
             expires_at_ms,
@@ -69,7 +136,7 @@ impl ClipboardState {
                 PendingOutgoing {
                     device_id,
                     digest,
-                    text,
+                    text: payload,
                 },
             );
         self.push_share(view.clone());
@@ -79,6 +146,10 @@ impl ClipboardState {
             size_bytes,
             digest,
             preview,
+            raw_preview,
+            sensitivity: report.level,
+            sensitivity_kinds: report.kinds,
+            content_redacted,
             ttl_ms: OFFER_TTL_MS as u64,
             view,
         })
@@ -90,6 +161,10 @@ impl ClipboardState {
     /// [`Self::decline_offer`] instead: this retains the preview for the
     /// offer card and the share history, and for short text the preview is
     /// the whole body.
+    ///
+    /// This legacy-shaped entry point takes a raw or already-masked preview
+    /// without metadata: it classifies the preview locally (the old-sender
+    /// fallback) and then delegates to [`Self::receive_offer_with_meta`].
     pub fn receive_offer(
         &self,
         device_id: Uuid,
@@ -99,6 +174,39 @@ impl ClipboardState {
         preview: String,
         ttl_ms: u64,
     ) -> Vec<ClipboardEvent> {
+        let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(&preview);
+        self.receive_offer_with_meta(
+            device_id,
+            IncomingOffer {
+                offer_id,
+                size_bytes,
+                digest,
+                preview: masked,
+                ttl_ms,
+                meta,
+            },
+        )
+    }
+
+    /// Receive an offer whose display preview and sensitivity metadata were
+    /// decided by the sender (or by the old-sender fallback).
+    ///
+    /// `preview` is always the default display-safe string. `meta.raw_preview`
+    /// is stored only when the content was not redacted and differs from the
+    /// display preview, for explicit reveal.
+    pub fn receive_offer_with_meta(
+        &self,
+        device_id: Uuid,
+        offer: IncomingOffer,
+    ) -> Vec<ClipboardEvent> {
+        let IncomingOffer {
+            offer_id,
+            size_bytes,
+            digest,
+            preview,
+            ttl_ms,
+            meta,
+        } = offer;
         if self.shares_contains(offer_id) {
             return Vec::new();
         }
@@ -108,7 +216,33 @@ impl ClipboardState {
         let ttl_ms = (ttl_ms as i64).clamp(MIN_OFFER_TTL_MS, MAX_OFFER_TTL_MS);
         let now = now_ms();
         let expires_at_ms = now + ttl_ms;
-        let preview = preview.chars().take(MAX_PREVIEW_CHARS).collect::<String>();
+        let preview = clamp_preview(&preview);
+        let raw_preview = if meta.content_redacted {
+            None
+        } else {
+            meta.raw_preview
+                .map(|raw| clamp_preview(&raw))
+                .filter(|raw| raw != &preview)
+        };
+        let mut sensitivity_kinds: Vec<SensitivityKind> = Vec::new();
+        for kind in meta.sensitivity_kinds {
+            if kind != SensitivityKind::Unspecified && !sensitivity_kinds.contains(&kind) {
+                sensitivity_kinds.push(kind);
+            }
+            if sensitivity_kinds.len() >= 32 {
+                break;
+            }
+        }
+        let sensitivity = if meta.sensitivity == SensitivityLevel::Unspecified {
+            SensitivityLevel::Normal
+        } else {
+            meta.sensitivity
+        };
+        let sensitivity: ClipboardSensitivity = sensitivity.into();
+        let sensitivity_kinds: Vec<ClipboardSensitivityKind> = sensitivity_kinds
+            .iter()
+            .map(|kind| (*kind).into())
+            .collect();
         if self
             .incoming
             .lock()
@@ -136,6 +270,10 @@ impl ClipboardState {
             direction: ClipboardDirection::Received,
             state: ClipboardShareState::Offered,
             preview: preview.clone(),
+            raw_preview: raw_preview.clone(),
+            sensitivity,
+            sensitivity_kinds: sensitivity_kinds.clone(),
+            content_redacted: meta.content_redacted,
             size_bytes,
             created_at_ms: now,
             expires_at_ms,
@@ -146,6 +284,10 @@ impl ClipboardState {
             offer_id: offer_id.to_string(),
             device_id: device_id.to_string(),
             text_preview: preview,
+            raw_preview,
+            sensitivity,
+            sensitivity_kinds,
+            content_redacted: meta.content_redacted,
             size_bytes,
             expires_at_ms,
         }]

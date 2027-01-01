@@ -1,5 +1,7 @@
 pub mod chat;
 pub mod clipboard;
+pub mod clipboard_commands;
+pub mod clipboard_reports;
 pub mod commands;
 pub mod contract;
 pub mod network;

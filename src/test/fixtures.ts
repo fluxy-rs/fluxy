@@ -2,6 +2,7 @@ import type {
   AppSnapshot,
   ChatConversationView,
   ChatMessageView,
+  ClipboardReportInfo,
   ClipboardShareView,
   EngineStatusView,
   NetworkStatusView,
@@ -37,6 +38,8 @@ export function makeSettings(overrides: Partial<SettingsSnapshot> = {}): Setting
     discovery_port: 42420,
     clipboard_max_bytes: 1_048_576,
     auto_clipboard: false,
+    clipboard_detect_sensitive: true,
+    clipboard_redact_sensitive: false,
     max_active_transfers: 2,
     notifications: true,
     debug_logging: false,
@@ -165,11 +168,25 @@ export function makeShare(overrides: Partial<ClipboardShareView> = {}): Clipboar
     direction: "received",
     state: "offered",
     preview: "clipboard preview",
+    raw_preview: null,
+    sensitivity: "normal",
+    sensitivity_kinds: [],
+    content_redacted: false,
     size_bytes: 16,
     created_at_ms: Date.now(),
     expires_at_ms: Date.now() + 120_000,
     error_code: null,
     error_message: null,
+    ...overrides,
+  };
+}
+
+export function makeClipboardReportInfo(
+  overrides: Partial<ClipboardReportInfo> = {},
+): ClipboardReportInfo {
+  return {
+    path: "C:\\Users\\test\\AppData\\Roaming\\fluxy\\clipboard-sensitivity-reports.jsonl",
+    count: 0,
     ...overrides,
   };
 }

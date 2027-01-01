@@ -190,6 +190,14 @@ pub(super) async fn actor_loop(
                             ttl_ms: offer.ttl_ms,
                             origin_id: offer.origin_id.as_bytes().to_vec(),
                             hop: offer.hop,
+                            sensitivity: offer.sensitivity as i32,
+                            sensitivity_kinds: offer
+                                .sensitivity_kinds
+                                .iter()
+                                .map(|kind| *kind as i32)
+                                .collect(),
+                            content_redacted: offer.content_redacted,
+                            raw_preview: offer.raw_preview,
                         };
                         sequence = sequence.saturating_add(1);
                         let mut envelope = make_envelope(

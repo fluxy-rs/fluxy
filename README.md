@@ -373,10 +373,18 @@ cargo run -p fluxy-cli -- chat 127.0.0.1:xxxxx \
 the application-level `MESSAGE_ACK`. The legacy `connect` command combines
 pairing or resume with an optional `--message` for compatibility.
 
-Clipboard sharing is a two-step exchange. The sender offers a preview (the first
-160 characters, unredacted, so for text of 160 characters or fewer the preview
-is the whole text), size, and BLAKE3 digest; the receiver must accept before the
-full text is sent:
+Clipboard sharing is a two-step exchange. The sender classifies the text
+locally and offers a default display preview in which detected sensitive spans
+are masked and labelled; text outside those spans is kept, and a mask retains
+only the type-specific safe part (for example an API-key prefix plus its last
+four characters, or a card's last four digits). A short value that is entirely
+a detected span is therefore hidden as a whole, while ordinary text remains
+the first 160 characters. The offer also carries the size and a BLAKE3 digest;
+the receiver must accept before the full text is sent. A raw preview of at most
+160 characters is sent only when the payload is not redacted and the masked
+preview differs, so the receiver can explicitly reveal it. With the off-by-
+default "redact sensitive content when sending" switch on, the sender masks the
+payload too and sends no raw preview:
 
 ```bash
 cargo run -p fluxy-cli -- clipboard 127.0.0.1:xxxxx \
@@ -385,8 +393,11 @@ cargo run -p fluxy-cli -- clipboard 127.0.0.1:xxxxx \
 
 `clipboard` waits up to 90 seconds for the receiver's decision, then prints
 `clipboard-applied` only after the final ACK. The text is capped at 1 MiB and is
-never written to disk or logs. A headless `serve` has no consent UI and rejects
-offers with `cli_no_consent`.
+never written to disk or logs; the CLI reads the same config file, so the
+detection and redaction switches apply to `fluxy clipboard` too (with detection
+off it sends a plain offer; with redaction on it sends only masked text). The
+headless `serve` log omits previews entirely. A headless `serve` has no consent
+UI and rejects offers with `cli_no_consent`.
 
 File transfer is a receiver-driven pull over the same session. `transfer-send`
 offers one file, `transfer-recv` accepts it and reports the final root hash:
@@ -462,16 +473,23 @@ rotation.
 
 The clipboard route lists online trusted peers and sends the current system
 clipboard only after **Send current clipboard** is clicked. The sender reads the
-clipboard at that moment, sends a preview/size/digest offer, and sends the full
-text only after the receiver accepts. The preview is the first 160 characters,
-unredacted, so for text of 160 characters or fewer the whole text is in the
-offer before acceptance. Incoming offers show the peer, preview, size, and a
-countdown; nothing is written to the system clipboard until **Accept**.
-Accepted text is verified against the offer digest, and the history keeps only
-in-memory previews and status. Each trusted device has a persisted receive
-policy: **Ask** (default) shows the incoming queue, **Auto** requires an
-explicit per-device selection and writes without a prompt, and **Reject**
-declines silently.
+clipboard at that moment and classifies it locally: recognised sensitive
+content (private keys, JWTs, API keys, credential URLs, secret assignments,
+bank card numbers, Chinese resident ID numbers, and contextual verification
+codes) has its preview masked and labelled "Sensitive content · type", while
+ordinary text keeps its first-160-character preview. Incoming offers show the
+peer, the default (masked when sensitive) preview, size, a countdown, and a
+**Show / Hide** action that toggles the raw preview when the sender included
+one; nothing is written to the system clipboard until **Accept**. With the
+global **Redact sensitive content when sending** switch (off by default) on, the
+sender masks the payload and preview and sends no raw preview, so the receiver
+only gets the masked text. Detection and masking can be turned off entirely;
+false-positive reports are appended to a local file only on an explicit
+**Report false positive** action and are never uploaded automatically. Accepted
+text is verified against the offer digest, and the history keeps only in-memory
+previews and status. Each trusted device has a persisted receive policy: **Ask**
+(default) shows the incoming queue, **Auto** requires an explicit per-device
+selection and writes without a prompt, and **Reject** declines silently.
 
 **Auto send** is the other, separate switch and is off by default. When it is
 on, the backend reads the system clipboard every 300 ms and offers a value only

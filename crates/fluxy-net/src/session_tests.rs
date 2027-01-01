@@ -264,6 +264,10 @@ async fn clipboard_offer_text_and_ack_round_trip() {
                 ttl_ms,
                 origin_id: received_origin,
                 hop,
+                sensitivity,
+                sensitivity_kinds,
+                content_redacted,
+                raw_preview,
                 ..
             } => {
                 assert_eq!(id, offer_id);
@@ -273,6 +277,13 @@ async fn clipboard_offer_text_and_ack_round_trip() {
                 assert!(ttl_ms > 0);
                 assert!(received_origin.is_some());
                 assert_eq!(hop, 0);
+                assert_eq!(sensitivity, fluxy_sensitive::SensitivityLevel::Secret);
+                assert_eq!(
+                    sensitivity_kinds,
+                    vec![fluxy_sensitive::SensitivityKind::ApiKey]
+                );
+                assert!(!content_redacted);
+                assert_eq!(raw_preview, text);
             }
             other => panic!("expected clipboard offer, got {other:?}"),
         }
@@ -334,6 +345,10 @@ async fn clipboard_offer_text_and_ack_round_trip() {
             ttl_ms: 120_000,
             origin_id,
             hop: 0,
+            sensitivity: fluxy_sensitive::SensitivityLevel::Secret,
+            sensitivity_kinds: vec![fluxy_sensitive::SensitivityKind::ApiKey],
+            content_redacted: false,
+            raw_preview: text.to_owned(),
         })
         .await
         .unwrap();

@@ -18,6 +18,7 @@ fluxy-app.workspace = true
 fluxy-core.workspace = true
 fluxy-net.workspace = true
 fluxy-proto.workspace = true
+fluxy-sensitive.workspace = true
 fs2.workspace = true
 if-addrs.workspace = true
 # APK signatures are minisign, the same format the desktop updater verifies.

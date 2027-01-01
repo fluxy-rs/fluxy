@@ -26,14 +26,9 @@ impl ChatRuntime {
                     .decline_offer(offer.offer_id, offer.size_bytes, code, message))
             }
             decision @ (OfferDecision::Ask | OfferDecision::Auto) => {
-                let events = self.clipboard.receive_offer(
-                    device_id,
-                    offer.offer_id,
-                    offer.size_bytes,
-                    offer.digest,
-                    offer.preview,
-                    offer.ttl_ms,
-                );
+                let offer_id = offer.offer_id;
+                let (detect, _) = self.clipboard_sensitivity_policy();
+                let events = self.receive_incoming_offer(device_id, offer, detect);
                 if events.is_empty() {
                     return Ok(None);
                 }
@@ -44,11 +39,125 @@ impl ChatRuntime {
                     self.notifier.notify_clipboard_offer(peer_name);
                     return Ok(None);
                 }
-                let (ack, event) = self.clipboard.accept(device_id, offer.offer_id)?;
+                let (ack, event) = self.clipboard.accept(device_id, offer_id)?;
                 self.emit_clipboard(event);
                 Ok(Some(ack))
             }
         }
+    }
+
+    /// Decide what the local display should keep for an incoming offer.
+    ///
+    /// The local detection switch is the user's choice for this device:
+    /// - off: no local classification or masking. Show the sender's raw
+    ///   preview when it is available; a sender that redacted its payload
+    ///   still has no raw text, so keep the masked preview and its redaction
+    ///   notice without a sensitivity label.
+    /// - on: trust a sender's sensitive metadata, but classify the preview
+    ///   locally when the sender reports Normal or is old. That keeps this
+    ///   device's preview masked even if the peer turned detection off.
+    fn receive_incoming_offer(
+        &self,
+        device_id: Uuid,
+        offer: IncomingClipboardOffer,
+        detect: bool,
+    ) -> Vec<ClipboardEvent> {
+        if !detect {
+            let (preview, content_redacted) = if offer.content_redacted {
+                (offer.preview, true)
+            } else if !offer.raw_preview.is_empty() {
+                (offer.raw_preview, false)
+            } else {
+                (offer.preview, false)
+            };
+            return self.clipboard.receive_offer_with_meta(
+                device_id,
+                IncomingOffer {
+                    offer_id: offer.offer_id,
+                    size_bytes: offer.size_bytes,
+                    digest: offer.digest,
+                    preview,
+                    ttl_ms: offer.ttl_ms,
+                    meta: IncomingOfferMeta {
+                        sensitivity: SensitivityLevel::Normal,
+                        sensitivity_kinds: Vec::new(),
+                        raw_preview: None,
+                        content_redacted,
+                    },
+                },
+            );
+        }
+        if offer.sensitivity == SensitivityLevel::Unspecified {
+            if offer.content_redacted {
+                // Unknown or absent sensitivity must not clear the sender's
+                // redaction flag: the receiver still gets only masked text and
+                // must not be offered a raw preview.
+                return self.clipboard.receive_offer_with_meta(
+                    device_id,
+                    IncomingOffer {
+                        offer_id: offer.offer_id,
+                        size_bytes: offer.size_bytes,
+                        digest: offer.digest,
+                        preview: offer.preview,
+                        ttl_ms: offer.ttl_ms,
+                        meta: IncomingOfferMeta {
+                            sensitivity: SensitivityLevel::Normal,
+                            sensitivity_kinds: offer.sensitivity_kinds,
+                            raw_preview: None,
+                            content_redacted: true,
+                        },
+                    },
+                );
+            }
+            // Older sender: no metadata. Classify its raw preview locally and
+            // mask the display preview; keep the raw preview for explicit
+            // reveal when it differs.
+            return self.clipboard.receive_offer(
+                device_id,
+                offer.offer_id,
+                offer.size_bytes,
+                offer.digest,
+                offer.preview,
+                offer.ttl_ms,
+            );
+        }
+        if offer.sensitivity == SensitivityLevel::Normal && !offer.content_redacted {
+            // A normal sender may still have detection off. Classify the
+            // received preview locally so this device's masking still applies.
+            let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(&offer.preview);
+            return self.clipboard.receive_offer_with_meta(
+                device_id,
+                IncomingOffer {
+                    offer_id: offer.offer_id,
+                    size_bytes: offer.size_bytes,
+                    digest: offer.digest,
+                    preview: masked,
+                    ttl_ms: offer.ttl_ms,
+                    meta,
+                },
+            );
+        }
+        let raw_preview = if offer.content_redacted || offer.raw_preview.is_empty() {
+            None
+        } else {
+            Some(offer.raw_preview)
+        };
+        self.clipboard.receive_offer_with_meta(
+            device_id,
+            IncomingOffer {
+                offer_id: offer.offer_id,
+                size_bytes: offer.size_bytes,
+                digest: offer.digest,
+                preview: offer.preview,
+                ttl_ms: offer.ttl_ms,
+                meta: IncomingOfferMeta {
+                    sensitivity: offer.sensitivity,
+                    sensitivity_kinds: offer.sensitivity_kinds,
+                    raw_preview,
+                    content_redacted: offer.content_redacted,
+                },
+            },
+        )
     }
 
     /// The clipboard payload budget this peer negotiated in the handshake.
@@ -137,13 +246,22 @@ impl ChatRuntime {
             .map_err(|error| IpcError::internal(format!("identity unavailable: {error}")))?
             .device_id();
         let clipboard_limit = self.clipboard_limit_for(peer.device_id);
-        let draft =
-            self.clipboard
-                .begin_outgoing_with_limit(peer.device_id, text, clipboard_limit)?;
+        let (detect, redact) = self.clipboard_sensitivity_policy();
+        let draft = self.clipboard.begin_outgoing_with_policy(
+            peer.device_id,
+            text,
+            clipboard_limit,
+            detect,
+            redact,
+        )?;
         self.emit_clipboard(ClipboardEvent::Offered {
             offer_id: draft.offer_id.to_string(),
             device_id: peer.device_id.to_string(),
             preview: draft.preview.clone(),
+            raw_preview: draft.view.raw_preview.clone(),
+            sensitivity: draft.view.sensitivity,
+            sensitivity_kinds: draft.view.sensitivity_kinds.clone(),
+            content_redacted: draft.view.content_redacted,
             size_bytes: draft.size_bytes,
             expires_at_ms: draft.view.expires_at_ms,
         });
@@ -163,6 +281,10 @@ impl ChatRuntime {
                 size_bytes: draft.size_bytes,
                 digest: draft.digest,
                 preview: draft.preview,
+                raw_preview: draft.raw_preview.unwrap_or_default(),
+                sensitivity: draft.sensitivity,
+                sensitivity_kinds: draft.sensitivity_kinds,
+                content_redacted: draft.content_redacted,
                 ttl_ms: draft.ttl_ms,
                 origin_id,
                 hop: 0,

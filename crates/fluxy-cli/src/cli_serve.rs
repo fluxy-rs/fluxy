@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// Summary line for a clipboard offer in the headless CLI.
+///
+/// The preview is deliberately absent: an older sender's preview is raw, and a
+/// headless log must not carry clipboard text at all. Dropping it is safer than
+/// trying to classify and mask it a second time (which would also double-mask
+/// an already masked preview).
+fn offer_summary(offer_id: &Uuid, size_bytes: u64, ttl_ms: u64) -> String {
+    format!("clipboard-offer id={offer_id} size={size_bytes} ttl_ms={ttl_ms}")
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn serve(
     paths: AppPaths,
@@ -166,13 +176,10 @@ pub(super) async fn serve(
                 SessionEvent::ClipboardOffer {
                     offer_id,
                     size_bytes,
-                    preview,
                     ttl_ms,
                     ..
                 } => {
-                    println!(
-                        "clipboard-offer id={offer_id} size={size_bytes} ttl_ms={ttl_ms} preview={preview:?}"
-                    );
+                    println!("{}", offer_summary(&offer_id, size_bytes, ttl_ms));
                     std::io::stdout().flush()?;
                     // The headless CLI has no secure way to ask the user for
                     // consent, so it never writes an incoming clipboard.
@@ -280,4 +287,21 @@ pub(super) async fn serve(
         eprintln!("waiting for a reconnect");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offer_summary;
+    use uuid::Uuid;
+
+    #[test]
+    fn the_offer_summary_never_carries_the_preview() {
+        let line = offer_summary(&Uuid::nil(), 48, 120_000);
+        assert_eq!(
+            line,
+            "clipboard-offer id=00000000-0000-0000-0000-000000000000 size=48 ttl_ms=120000"
+        );
+        assert!(!line.contains("preview"));
+        assert!(!line.contains("sk-"));
+    }
 }

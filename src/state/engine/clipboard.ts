@@ -29,7 +29,15 @@ export function upsertClipboardShare(store: ClipboardStore, initial: ClipboardSh
       // Command responses can race the session event that already moved
       // this share forward. Never roll a newer state backwards.
       shares[index] = stale
-        ? { ...existing, preview: initial.preview, size_bytes: initial.size_bytes }
+        ? {
+            ...existing,
+            preview: initial.preview,
+            raw_preview: initial.raw_preview,
+            sensitivity: initial.sensitivity,
+            sensitivity_kinds: initial.sensitivity_kinds,
+            content_redacted: initial.content_redacted,
+            size_bytes: initial.size_bytes,
+          }
         : { ...existing, ...initial };
     } else {
       shares.push(initial);
@@ -65,6 +73,10 @@ export function applyClipboardEvent(store: ClipboardStore, data: ClipboardEventD
         direction: "sent",
         state: "offered",
         preview: data.preview,
+        raw_preview: data.raw_preview,
+        sensitivity: data.sensitivity,
+        sensitivity_kinds: data.sensitivity_kinds,
+        content_redacted: data.content_redacted,
         size_bytes: data.size_bytes,
         created_at_ms: Date.now(),
         expires_at_ms: data.expires_at_ms,
@@ -79,6 +91,10 @@ export function applyClipboardEvent(store: ClipboardStore, data: ClipboardEventD
         direction: "received",
         state: "offered",
         preview: data.text_preview,
+        raw_preview: data.raw_preview,
+        sensitivity: data.sensitivity,
+        sensitivity_kinds: data.sensitivity_kinds,
+        content_redacted: data.content_redacted,
         size_bytes: data.size_bytes,
         created_at_ms: Date.now(),
         expires_at_ms: data.expires_at_ms,

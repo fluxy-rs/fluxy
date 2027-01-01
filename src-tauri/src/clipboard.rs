@@ -14,9 +14,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use uuid::Uuid;
 
+use fluxy_sensitive::{
+    SensitivityKind, SensitivityLevel, SensitivityReport, apply_masks, classify,
+};
+
 use crate::contract::{
-    ClipboardDirection, ClipboardEvent, ClipboardShareState, ClipboardShareView, ClipboardSnapshot,
-    IpcError,
+    ClipboardDirection, ClipboardEvent, ClipboardSensitivity, ClipboardSensitivityKind,
+    ClipboardShareState, ClipboardShareView, ClipboardSnapshot, IpcError,
 };
 
 #[path = "clipboard_exchange.rs"]
@@ -272,9 +276,74 @@ pub struct ClipboardOfferDraft {
     pub offer_id: Uuid,
     pub size_bytes: u64,
     pub digest: [u8; 32],
+    /// The default, display-safe preview (masked when sensitive).
     pub preview: String,
+    /// Raw preview for explicit reveal, when the payload is not redacted and
+    /// the preview differs from the masked one.
+    pub raw_preview: Option<String>,
+    pub sensitivity: SensitivityLevel,
+    pub sensitivity_kinds: Vec<SensitivityKind>,
+    pub content_redacted: bool,
     pub ttl_ms: u64,
     pub view: ClipboardShareView,
+}
+
+/// Sensitivity metadata attached to an incoming offer. The legacy wrapper in
+/// clipboard_offers.rs creates the same shape from an old sender's raw preview.
+#[derive(Debug, Clone)]
+pub struct IncomingOfferMeta {
+    pub sensitivity: SensitivityLevel,
+    pub sensitivity_kinds: Vec<SensitivityKind>,
+    pub raw_preview: Option<String>,
+    pub content_redacted: bool,
+}
+
+impl Default for IncomingOfferMeta {
+    fn default() -> Self {
+        Self {
+            sensitivity: SensitivityLevel::Unspecified,
+            sensitivity_kinds: Vec::new(),
+            raw_preview: None,
+            content_redacted: false,
+        }
+    }
+}
+
+impl IncomingOfferMeta {
+    /// Treat a preview from an older sender (which carries no sensitivity
+    /// metadata) as raw input: classify it locally, mask the display preview,
+    /// and keep the raw preview for explicit reveal when it differs.
+    pub fn classify_legacy_preview(preview: &str) -> (String, Self) {
+        let report = classify(preview);
+        let masked = apply_masks(preview, &report);
+        let sensitive = report.is_sensitive();
+        let raw_preview = if sensitive && masked != preview {
+            Some(preview.to_string())
+        } else {
+            None
+        };
+        (
+            masked,
+            Self {
+                sensitivity: report.level,
+                sensitivity_kinds: report.kinds,
+                raw_preview,
+                content_redacted: false,
+            },
+        )
+    }
+}
+
+/// One offer as handed to [`ClipboardState::receive_offer_with_meta`]: the
+/// wire fields plus the sender's (or fallback's) sensitivity metadata.
+#[derive(Debug, Clone)]
+pub struct IncomingOffer {
+    pub offer_id: Uuid,
+    pub size_bytes: u64,
+    pub digest: [u8; 32],
+    pub preview: String,
+    pub ttl_ms: u64,
+    pub meta: IncomingOfferMeta,
 }
 
 #[derive(Debug, Clone)]
@@ -836,6 +905,13 @@ fn preview(text: &str) -> String {
         value.push('…');
     }
     value
+}
+
+/// Bound a preview received from the wire or another module. The sender's
+/// preview can carry one trailing ellipsis in addition to the 160 characters,
+/// so keeping 161 characters preserves it instead of silently dropping it.
+fn clamp_preview(text: &str) -> String {
+    text.chars().take(MAX_PREVIEW_CHARS + 1).collect()
 }
 
 fn now_ms() -> i64 {

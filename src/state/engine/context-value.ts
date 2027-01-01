@@ -6,6 +6,7 @@ import type {
   ChatConversationView,
   ChatMessageView,
   ClipboardReceivePolicy,
+  ClipboardReportInfo,
   ClipboardShareView,
   DeviceAutoAccept,
   EngineStatusView,
@@ -43,6 +44,8 @@ export type EngineContextValue = {
   chatConversations: Accessor<ChatConversationView[]>;
   chatMessages: Accessor<ChatMessageView[]>;
   clipboardShares: Accessor<ClipboardShareView[]>;
+  /** Increments when a report is filed from this UI, so settings refresh its count. */
+  clipboardReportsVersion: Accessor<number>;
   transfers: Accessor<TransferSummary[]>;
   /** One shared derived summary for the shell chrome (rail, footer, tab bar). */
   transferSummary: Accessor<TransferSummaryState>;
@@ -74,6 +77,12 @@ export type EngineContextValue = {
   setDeviceAutoAccept: (deviceId: string, policy: DeviceAutoAccept) => Promise<void>;
   acceptClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
   rejectClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
+  setClipboardDetectSensitive: (enabled: boolean) => Promise<SettingsSnapshot>;
+  setClipboardRedactSensitive: (enabled: boolean) => Promise<SettingsSnapshot>;
+  clipboardReportsInfo: () => Promise<ClipboardReportInfo>;
+  reportClipboardFalsePositive: (offerId: string) => Promise<ClipboardReportInfo>;
+  clearClipboardReports: () => Promise<ClipboardReportInfo>;
+  openClipboardReports: () => Promise<void>;
   pickFile: (title: string | null) => Promise<RegisteredFileView | null>;
   registerFile: (path: string) => Promise<RegisteredFileView>;
   startTransfer: (deviceId: string, fileId: string) => Promise<TransferSummary>;

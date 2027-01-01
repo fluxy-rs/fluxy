@@ -1,6 +1,14 @@
-import type { ClipboardReceivePolicy, ClipboardShareView } from "../../../bindings";
+import type {
+  ClipboardReceivePolicy,
+  ClipboardReportInfo,
+  ClipboardShareView,
+} from "../../../bindings";
 import {
   acceptClipboard as acceptClipboardCommand,
+  clearClipboardReports as clearClipboardReportsCommand,
+  clipboardReportsInfo as clipboardReportsInfoCommand,
+  openClipboardReports as openClipboardReportsCommand,
+  reportClipboardFalsePositive as reportClipboardFalsePositiveCommand,
   rejectClipboard as rejectClipboardCommand,
   setClipboardPolicy as setClipboardPolicyCommand,
   shareClipboard as shareClipboardCommand,
@@ -10,6 +18,8 @@ import { type ClipboardStore, upsertClipboardShare } from "../clipboard";
 export interface ClipboardCommandsDeps {
   store: ClipboardStore;
   refresh: () => Promise<void>;
+  /** Notify the report settings section that the local file gained an entry. */
+  onReportsChanged?: () => void;
 }
 
 export interface ClipboardCommands {
@@ -17,11 +27,16 @@ export interface ClipboardCommands {
   acceptClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
   rejectClipboard: (deviceId: string, offerId: string) => Promise<ClipboardShareView>;
   setClipboardPolicy: (deviceId: string, policy: ClipboardReceivePolicy) => Promise<void>;
+  clipboardReportsInfo: () => Promise<ClipboardReportInfo>;
+  reportClipboardFalsePositive: (offerId: string) => Promise<ClipboardReportInfo>;
+  clearClipboardReports: () => Promise<ClipboardReportInfo>;
+  openClipboardReports: () => Promise<void>;
 }
 
 export function createClipboardCommands({
   store,
   refresh,
+  onReportsChanged,
 }: ClipboardCommandsDeps): ClipboardCommands {
   return {
     async shareClipboard(deviceId) {
@@ -43,5 +58,13 @@ export function createClipboardCommands({
       await setClipboardPolicyCommand(deviceId, policy);
       await refresh();
     },
+    clipboardReportsInfo: () => clipboardReportsInfoCommand(),
+    async reportClipboardFalsePositive(offerId) {
+      const info = await reportClipboardFalsePositiveCommand(offerId);
+      onReportsChanged?.();
+      return info;
+    },
+    clearClipboardReports: () => clearClipboardReportsCommand(),
+    openClipboardReports: () => openClipboardReportsCommand(),
   };
 }

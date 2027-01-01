@@ -32,6 +32,7 @@ function createEngineSignals() {
   const [transferBusy, setTransferBusy] = createSignal<string | null>(null);
   const [dragActive, setDragActive] = createSignal(false);
   const [drop, setDrop] = createSignal<TransferDrop | null>(null);
+  const [clipboardReportsVersion, setClipboardReportsVersion] = createSignal(0);
   return {
     snapshot,
     setSnapshot,
@@ -59,6 +60,8 @@ function createEngineSignals() {
     setDragActive,
     drop,
     setDrop,
+    clipboardReportsVersion,
+    setClipboardReportsVersion,
   };
 }
 
@@ -131,7 +134,11 @@ function createEngineCommands(
   return {
     ...createChatCommands(stores.chatStore),
     ...createPairingCommands(stores.pairingStore),
-    ...createClipboardCommands({ store: stores.clipboardStore, refresh }),
+    ...createClipboardCommands({
+      store: stores.clipboardStore,
+      refresh,
+      onReportsChanged: () => signals.setClipboardReportsVersion((version) => version + 1),
+    }),
     ...createTransferCommands({
       store: stores.transferStore,
       setTransferBusy: signals.setTransferBusy,
@@ -181,6 +188,7 @@ export function useEngineState(refresh: () => Promise<void>) {
     transferBusy: signals.transferBusy,
     dragActive: signals.dragActive,
     drop: signals.drop,
+    clipboardReportsVersion: signals.clipboardReportsVersion,
   };
   return { ...signals, ...memos, ...stores, accessors, commands, desktop, mobile };
 }

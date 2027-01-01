@@ -116,6 +116,49 @@ impl AppState {
             .map_err(|_| IpcError::internal("engine state poisoned"))
     }
 
+    /// Whether the local sensitive-content detection master switch is on.
+    /// The report command checks this so a share retained from before the
+    /// switch was turned off cannot still produce new report entries.
+    pub fn clipboard_detection_enabled(&self) -> bool {
+        self.lock_engine()
+            .map(|engine| engine.config().clipboard_detect_sensitive)
+            .unwrap_or(true)
+    }
+
+    /// File one user-reported false positive for a retained share.
+    ///
+    /// The detection master switch gates this command: turning detection off
+    /// must stop new report entries even for a share from before the switch
+    /// changed. The gate runs before the share lookup, so a disabled switch is
+    /// reported as such and never creates the report file.
+    pub fn report_clipboard_false_positive(
+        &self,
+        offer_id: &str,
+    ) -> Result<ClipboardReportInfo, IpcError> {
+        if !self.clipboard_detection_enabled() {
+            return Err(IpcError {
+                code: "clipboard_report_disabled".into(),
+                code_number: 4306,
+                message: "sensitive-content detection is off; false positives are not recorded"
+                    .into(),
+                retryable: false,
+            });
+        }
+        let dir = self
+            .engine_data_dir()
+            .ok_or_else(|| IpcError::internal("the data directory is unavailable"))?;
+        let share = self
+            .chat
+            .clipboard_share(offer_id)
+            .ok_or_else(|| IpcError {
+                code: "clipboard_share_missing".into(),
+                code_number: 4306,
+                message: "the clipboard share is no longer available to report".into(),
+                retryable: false,
+            })?;
+        crate::clipboard_reports::append_report(&dir, &share)
+    }
+
     pub fn status(&self) -> Result<EngineStatusView, IpcError> {
         let engine = self.lock_engine()?;
         Ok(engine.status().into())
@@ -307,6 +350,34 @@ impl AppState {
         // The tray check item mirrors the same preference, so a change from the
         // settings page keeps the menu honest.
         self.notifier.set_auto_clipboard_checked(enabled);
+        self.hub.bump_snapshot();
+        Ok(self.settings_view(&config))
+    }
+
+    /// Persist the sensitive-content detection master switch. The send path
+    /// reads it per offer, so the next share uses the new value.
+    pub fn set_clipboard_detect_sensitive(
+        &self,
+        enabled: bool,
+    ) -> Result<SettingsSnapshot, IpcError> {
+        let config = {
+            let mut engine = self.lock_engine()?;
+            engine.set_clipboard_detect_sensitive(enabled)?
+        };
+        self.hub.bump_snapshot();
+        Ok(self.settings_view(&config))
+    }
+
+    /// Persist whether sensitive spans are redacted from the transmitted
+    /// payload. Off by default; ignored while detection is off.
+    pub fn set_clipboard_redact_sensitive(
+        &self,
+        enabled: bool,
+    ) -> Result<SettingsSnapshot, IpcError> {
+        let config = {
+            let mut engine = self.lock_engine()?;
+            engine.set_clipboard_redact_sensitive(enabled)?
+        };
         self.hub.bump_snapshot();
         Ok(self.settings_view(&config))
     }

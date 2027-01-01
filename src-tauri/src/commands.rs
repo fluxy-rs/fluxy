@@ -494,7 +494,7 @@ fn open_directory(path: &std::path::Path) -> std::io::Result<()> {
 /// A synchronous Tauri command runs on the main thread, so a folder scan of a
 /// photo library, a multi-gigabyte delete, or a whole-log read froze the window
 /// and queued every other command behind it.
-async fn off_thread<T, F>(work: F) -> Result<T, IpcError>
+pub(crate) async fn off_thread<T, F>(work: F) -> Result<T, IpcError>
 where
     F: FnOnce() -> Result<T, IpcError> + Send + 'static,
     T: Send + 'static,
@@ -1090,6 +1090,12 @@ pub fn specta_builder() -> Builder<Wry> {
             system_insets,
             set_chrome_color,
             set_auto_clipboard,
+            crate::clipboard_commands::set_clipboard_detect_sensitive,
+            crate::clipboard_commands::set_clipboard_redact_sensitive,
+            crate::clipboard_commands::clipboard_reports_info,
+            crate::clipboard_commands::clipboard_report_false_positive,
+            crate::clipboard_commands::clipboard_reports_clear,
+            crate::clipboard_commands::open_clipboard_reports,
             set_autostart,
             set_network_selection,
             set_ip_preference,

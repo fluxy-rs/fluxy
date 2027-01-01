@@ -249,6 +249,18 @@ impl Engine {
         self.update_config(|config| config.auto_clipboard = enabled)
     }
 
+    /// Persist the sensitive-content detection master switch. The clipboard
+    /// send path reads it per offer, so a change applies to the next share.
+    pub fn set_clipboard_detect_sensitive(&mut self, enabled: bool) -> Result<AppConfig, Error> {
+        self.update_config(|config| config.clipboard_detect_sensitive = enabled)
+    }
+
+    /// Persist whether sensitive spans are redacted from the transmitted
+    /// payload as well. Off by default; ignored while detection is off.
+    pub fn set_clipboard_redact_sensitive(&mut self, enabled: bool) -> Result<AppConfig, Error> {
+        self.update_config(|config| config.clipboard_redact_sensitive = enabled)
+    }
+
     /// Persist the autostart preference. The login item itself is written by
     /// the shell, which owns the platform backend.
     pub fn set_autostart(&mut self, enabled: bool) -> Result<AppConfig, Error> {
