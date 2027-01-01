@@ -153,14 +153,22 @@ impl ClipboardState {
 }
 
 fn mark_share_sensitive(share: &mut ClipboardShareView) {
-    // A redacted share has no original text to mask or reveal; it is already
-    // sensitive, so only the label and provenance need to settle.
-    if !share.content_redacted {
+    if share.content_redacted {
+        // No original text exists for a redacted share; hide its partial
+        // masked preview as a whole so marking it sensitive leaks nothing.
+        if !share.preview.is_empty() {
+            let preview = std::mem::take(&mut share.preview);
+            share.preview = apply_masks(&preview, &manual_sensitive_report(&preview));
+        }
+        share.raw_preview = None;
+    } else {
         let raw = share
             .raw_preview
             .clone()
             .unwrap_or_else(|| share.preview.clone());
-        if !raw.is_empty() {
+        if raw.is_empty() {
+            share.raw_preview = None;
+        } else {
             let masked = apply_masks(&raw, &manual_sensitive_report(&raw));
             if masked != raw {
                 share.preview = masked;

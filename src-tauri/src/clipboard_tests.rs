@@ -981,3 +981,24 @@ fn a_manual_sensitive_mark_with_redaction_masks_the_whole_payload() {
         Some("[••••••••]")
     );
 }
+
+#[test]
+fn marking_a_redacted_share_sensitive_hides_its_partial_preview() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let draft = state
+        .begin_outgoing_with_policy(device, KEY_TEXT.into(), 1024, true, true)
+        .unwrap();
+    assert_eq!(draft.preview, KEY_MASKED);
+    let marked = state
+        .mark_share(draft.offer_id, ClipboardManualMark::Sensitive)
+        .unwrap();
+    assert_eq!(marked.preview, "[••••••••]");
+    assert_eq!(marked.raw_preview, None);
+    assert!(marked.content_redacted);
+    assert_eq!(marked.sensitivity, ClipboardSensitivity::Secret);
+    assert_eq!(
+        marked.sensitivity_kinds,
+        vec![ClipboardSensitivityKind::Custom]
+    );
+}
