@@ -35,6 +35,13 @@ was chosen and why.
 notifications, light/dark themes, Chinese and English, keyboard-complete pairing,
 and a help page with copyable firewall rules for the ports actually in use.
 
+**Updates over either network.** Update checks read the mirrored version list,
+`releases.json`, from GitCode and still install only signed manifests (and, on
+Android, a signed APK). Downloads follow the clock: `Asia/Shanghai` machines use
+the GitCode mirror, everywhere else uses GitHub. If the index cannot be read, a
+stable desktop build falls back to the updater's configured GitHub manifest
+endpoint; prerelease and Android builds report the error.
+
 ## Install
 
 Windows: NSIS installer (per-user, no elevation) or MSI, in English or Simplified
@@ -87,7 +94,7 @@ stable across upgrades, so pairings survive a reinstall.
 | Identity | Ed25519 keys, self-signed certificate, per-device pin |
 | Discovery | mDNS with a UDP gateway/broadcast fallback |
 | Shell | Tauri 2.13 with a SolidJS frontend |
-| Tests | 728 Rust tests excluding udp-chaos (3 ignored), 246 frontend tests, a decoder fuzz harness, a soak harness, and a CLI acceptance scenario |
+| Tests | 732 Rust tests excluding udp-chaos (3 ignored), 246 frontend tests, a decoder fuzz harness, a soak harness, and a CLI acceptance scenario |
 
 ## Thanks
 

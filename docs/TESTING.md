@@ -1375,6 +1375,13 @@ refills the caches the next pull request restores. A `v*` tag runs
 `.github/workflows/release.yml`, which builds the desktop bundles and the signed
 APK and publishes them as a GitHub release.
 
+`mirror-gitcode.yml` then mirrors the release assets and republishes
+`releases.json` on the default branch of `fluxy-rs/fluxy-releases`. Update checks
+read that index (`src-tauri/src/update/mod.rs`) instead of GitHub's release API;
+the index lists only mirrored releases that carry a signed `latest.json`, newest
+first. The selection tests cover stable-only updates, prerelease moves within
+their base, build metadata and non-version tags.
+
 - `docs/RELEASE_MATRIX.md` is the authoritative matrix: one row per check,
   one column per platform, each marked local, CI, or manual, with the reproduce
   command and the known platform-specific areas (listener pinning, tray, login
@@ -1416,7 +1423,7 @@ The documents this milestone added, and what each is for:
 | `docs/RELEASE_CHECKLIST.md` | The release manager | Every row has a command and an expected artifact, so a tick is evidence |
 | `docs/RELEASE_NOTES_0.2.0.md` | Users and reviewers | Written from the implementation, with the known issues repeated rather than softened |
 
-The checklist deliberately repeats test counts (728 Rust, 246 frontend) that also
+The checklist deliberately repeats test counts (732 Rust, 246 frontend) that also
 live in IMPLEMENTATION_STATUS.md. That is duplication by design: a release
 checklist that points at another document for its numbers is the document people
 stop reading. Update both when the counts change, and `check-docs` makes sure

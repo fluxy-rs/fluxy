@@ -88,7 +88,7 @@ async fn platform_check(
     let builder = app.updater_builder();
     let updater = match release_source(&current, stable).await {
         Ok(Some(release)) => {
-            let endpoint = manifest_url(source, &release.tag, &release.github_manifest);
+            let endpoint = manifest_url(source, &release.tag);
             tracing::info!(tag = %release.tag, ?source, %endpoint, "update check");
             let url = endpoint
                 .parse()
@@ -104,7 +104,7 @@ async fn platform_check(
             return Ok(None);
         }
         Err(error) if stable => {
-            tracing::warn!(%error, "release list failed; falling back to the configured endpoint");
+            tracing::warn!(%error, "release index failed; falling back to the configured endpoint");
             builder
                 .build()
                 .map_err(|error| IpcError::internal(error.to_string()))?

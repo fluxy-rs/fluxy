@@ -47,9 +47,10 @@ export function currentTimeZone(): string | null {
 }
 
 /**
- * The backend picks the GitCode release feed exactly for Asia/Shanghai, so the
+ * The backend picks the GitCode download host exactly for Asia/Shanghai, so the
  * link has to use the same rule: pointing at GitHub while the app downloads
- * from GitCode would send the user to a build it will never install.
+ * from GitCode would send the user to a build it will never install. Update
+ * detection itself reads the GitCode release index for every region.
  */
 export function usesGitcodeSource(timeZone: string | null = currentTimeZone()): boolean {
   return timeZone === "Asia/Shanghai";
