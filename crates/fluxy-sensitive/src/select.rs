@@ -94,7 +94,7 @@ pub(crate) fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<Sensitiv
                 start,
                 end: candidate.end,
                 kind: candidate.kind,
-                mask: candidate.mask,
+                mask: fragment_mask(&candidate, start, candidate.end),
             });
             covered_until = candidate.end;
             continue;
@@ -103,11 +103,12 @@ pub(crate) fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<Sensitiv
         let mut cursor = start;
         for (overlap_start, overlap_end) in covered {
             if overlap_start > cursor {
+                let end = overlap_start.min(candidate.end);
                 additions.push(SensitiveSpan {
                     start: cursor,
-                    end: overlap_start.min(candidate.end),
+                    end,
                     kind: candidate.kind,
-                    mask: candidate.mask,
+                    mask: fragment_mask(&candidate, cursor, end),
                 });
             }
             cursor = cursor.max(overlap_end);
@@ -120,7 +121,7 @@ pub(crate) fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<Sensitiv
                 start: cursor,
                 end: candidate.end,
                 kind: candidate.kind,
-                mask: candidate.mask,
+                mask: fragment_mask(&candidate, cursor, candidate.end),
             });
         }
         covered_until = candidate.end;
@@ -145,6 +146,34 @@ pub(crate) fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<Sensitiv
     merged.extend_from_slice(&selected[left..]);
     merged.extend_from_slice(&additions[right..]);
     *selected = merged;
+}
+
+/// Pick the mask for one uncovered piece of a candidate.
+///
+/// A clipped `KeepEnds` candidate must not start revealing characters at a
+/// new fragment boundary: only the piece that still owns the original match's
+/// start may reveal its `head`, and only the piece that owns the original end
+/// may reveal its `tail`. Every other piece is hidden completely. This keeps
+/// keep-ends from exposing interior characters when a built-in or
+/// higher-priority span splits the match. Non-custom candidates (`mask: None`)
+/// keep their kind's normal per-fragment mask as before.
+fn fragment_mask(candidate: &Candidate, start: usize, end: usize) -> Option<MaskStyle> {
+    let mask = candidate.mask?;
+    if start == candidate.start && end == candidate.end {
+        return Some(mask);
+    }
+    match mask {
+        MaskStyle::Hidden => Some(MaskStyle::Hidden),
+        MaskStyle::KeepEnds { head, tail } => {
+            if start == candidate.start && head > 0 {
+                Some(MaskStyle::KeepEnds { head, tail: 0 })
+            } else if end == candidate.end && tail > 0 {
+                Some(MaskStyle::KeepEnds { head: 0, tail })
+            } else {
+                Some(MaskStyle::Hidden)
+            }
+        }
+    }
 }
 
 /// Collect the parts of [`start`, `end`) already covered by a sorted,

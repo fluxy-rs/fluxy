@@ -240,7 +240,8 @@ fn built_in_spans_win_over_custom_rule_candidates() {
     let text = "password=hunter2";
     // The rule matches the whole assignment; the built-in SecretAssignment
     // span (9..16) keeps its bytes and only the uncovered prefix keeps the
-    // custom kind and mask override.
+    // custom kind and mask override. The prefix no longer owns the original
+    // match's end, so its keep-ends tail is dropped instead of revealing '='.
     let mut broad = make_rule(
         "broad",
         "Whole assignment",
@@ -257,7 +258,7 @@ fn built_in_spans_win_over_custom_rule_candidates() {
                 start: 0,
                 end: 9,
                 kind: Other,
-                mask: Some(MaskStyle::KeepEnds { head: 1, tail: 1 }),
+                mask: Some(MaskStyle::KeepEnds { head: 1, tail: 0 }),
             },
             SensitiveSpan {
                 start: 9,
@@ -268,8 +269,9 @@ fn built_in_spans_win_over_custom_rule_candidates() {
         ]
     );
     assert_eq!(report.kinds, vec![Other, SecretAssignment]);
-    // "password=" keeps its first and last character; the value stays hidden.
-    assert_eq!(apply_masks(text, &report), "p••••••=[••••••••]");
+    // "password=" keeps only the original match's first character; its
+    // interior '=' and the built-in value stay hidden.
+    assert_eq!(apply_masks(text, &report), "p••••••[••••••••]");
 
     // A custom candidate fully inside a built-in span adds nothing.
     let inner = make_rule("inner", "Value only", "hunter2", RuleMatchMode::Keyword);
@@ -307,6 +309,32 @@ fn built_in_rules_beat_a_custom_rule_with_the_highest_priority() {
     assert_eq!(apply_masks(text, &report), "OTP [••••••]");
 }
 
+#[test]
+fn split_keep_ends_preserves_only_original_reveal_boundaries() {
+    let text = "ABCDEFGHIJ OTP 123456 KLMNOPQRST";
+    let mut broad = make_rule("broad", "Broad", ".+", RuleMatchMode::Regex);
+    broad.mask = MaskStyle::KeepEnds { head: 2, tail: 2 };
+    let report = classify_one(text, &broad);
+    let otp = report
+        .spans
+        .iter()
+        .find(|span| span.kind == Otp)
+        .expect("the built-in OTP span should split the custom match");
+    assert_eq!(&text[otp.start..otp.end], "123456");
+    assert_eq!(apply_masks(text, &report), "AB••••••[••••••]••••••ST");
+
+    // A fragment that is shorter than the original head or tail reveal is
+    // hidden completely, and interior fragments never reveal anything.
+    let text = "otp 123456 tail";
+    let mut wide = make_rule("wide", "Wide", ".+", RuleMatchMode::Regex);
+    wide.mask = MaskStyle::KeepEnds { head: 8, tail: 8 };
+    let report = classify_one(text, &wide);
+    assert_eq!(
+        apply_masks(text, &report),
+        format!("{HIDDEN}[••••••]{HIDDEN}")
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Priority and stable tie order
 // ---------------------------------------------------------------------------
@@ -322,8 +350,9 @@ fn higher_priority_rules_win_overlaps_and_lower_rules_fill_gaps() {
     low.priority = -5;
     low.mask = MaskStyle::KeepEnds { head: 2, tail: 2 };
     // The lower-priority rule is listed first; priority still decides the
-    // overlap ("bcd" stays Jwt) and the lower rule fills both uncovered ends
-    // with its own KeepEnds mask.
+    // overlap ("bcd" stays Jwt) and the lower rule fills both uncovered ends.
+    // Only the original start and end fragments keep the lower rule's head and
+    // tail reveals; interior characters introduced by the split stay hidden.
     let report = classify_with_rules(text, &[low, high], false);
     check(text, &report);
     assert_eq!(
@@ -333,7 +362,7 @@ fn higher_priority_rules_win_overlaps_and_lower_rules_fill_gaps() {
                 start: 0,
                 end: 3,
                 kind: Custom,
-                mask: Some(MaskStyle::KeepEnds { head: 2, tail: 2 }),
+                mask: Some(MaskStyle::KeepEnds { head: 2, tail: 0 }),
             },
             SensitiveSpan {
                 start: 3,
@@ -345,16 +374,14 @@ fn higher_priority_rules_win_overlaps_and_lower_rules_fill_gaps() {
                 start: 6,
                 end: 12,
                 kind: Custom,
-                mask: Some(MaskStyle::KeepEnds { head: 2, tail: 2 }),
+                mask: Some(MaskStyle::KeepEnds { head: 0, tail: 2 }),
             },
         ]
     );
     // The high rule keeps "bcd" (3..6); the low rule only fills the
-    // uncovered 0..3 and 6..12 byte ranges, each with its own KeepEnds mask.
-    assert_eq!(
-        apply_masks(text, &report),
-        format!("{HIDDEN}b••••••def••••••YY")
-    );
+    // uncovered 0..3 and 6..12 byte ranges. Its original head "XX" and tail
+    // "YY" survive, while the interior 'a' and "def" stay masked.
+    assert_eq!(apply_masks(text, &report), "XX••••••b••••••d••••••YY");
 }
 
 #[test]
@@ -572,9 +599,12 @@ fn pattern_lengths_and_empty_matches_are_rejected() {
         assert_eq!(error.index, 0, "{mode:?}");
         assert!(error.message.contains("empty"), "{mode:?}: {error}");
     }
-    // A pattern that matches the empty string would match everywhere at zero
-    // width, so it is rejected even though it compiles.
-    for pattern in ["a*", "(?:)", "x?", "|abc", "()"] {
+    // A pattern that can match at zero width would let iteration run without
+    // consuming input, so it is rejected even when it does not match the empty
+    // string at the very start.
+    for pattern in [
+        "a*", "(?:)", "x?", "|abc", "()", r"\b", r"a.*z|\b", "^", "$",
+    ] {
         let candidate = make_rule("zero", "Zero", pattern, RuleMatchMode::Regex);
         let result = validate_custom_rules(&[candidate]);
         assert!(result.is_err(), "pattern {pattern:?} should be invalid");
@@ -582,6 +612,21 @@ fn pattern_lengths_and_empty_matches_are_rejected() {
         assert_eq!(error.index, 0, "{pattern}");
         assert!(error.message.contains("empty"), "{pattern}: {error}");
     }
+    // A boundary assertion inside a pattern that still consumes text is
+    // allowed: every match advances the scan.
+    for pattern in ["^foo", "foo$", r"\bfoo\b"] {
+        assert!(
+            validate_custom_rules(&[make_rule(
+                "anchored",
+                "Anchored",
+                pattern,
+                RuleMatchMode::Regex
+            )])
+            .is_ok(),
+            "pattern {pattern:?} should be accepted"
+        );
+    }
+
     let max_pattern = "a".repeat(MAX_RULE_PATTERN_CHARS);
     assert!(
         validate_custom_rules(&[make_rule(
@@ -772,6 +817,9 @@ fn rule_lists_are_capped_at_max_custom_rules() {
 fn sanitize_trims_names_and_drops_invalid_rules() {
     let valid = make_rule("keep", "  Keep me  ", "alpha", RuleMatchMode::Keyword);
     let bad_regex = make_rule("regex", "Bad regex", "(", RuleMatchMode::Regex);
+    // An invalid rule must not reserve its id against a later valid rule.
+    let bad_same_id = make_rule("reused", "Bad same id", "(", RuleMatchMode::Regex);
+    let reused = make_rule("reused", "Reused", "eta", RuleMatchMode::Keyword);
     let empty_id = make_rule("", "No id", "beta", RuleMatchMode::Keyword);
     let duplicate = make_rule("keep", "Duplicate", "gamma", RuleMatchMode::Keyword);
     let mut bad_mask = make_rule("mask", "Bad mask", "delta", RuleMatchMode::Keyword);
@@ -788,6 +836,8 @@ fn sanitize_trims_names_and_drops_invalid_rules() {
     let sanitized = sanitize_custom_rules(vec![
         valid,
         bad_regex,
+        bad_same_id,
+        reused,
         empty_id,
         duplicate,
         bad_mask,
@@ -799,13 +849,31 @@ fn sanitize_trims_names_and_drops_invalid_rules() {
     ]);
     assert_eq!(
         sanitized.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
-        vec!["keep", "off", "after"]
+        vec!["keep", "reused", "off", "after"]
     );
     assert_eq!(sanitized[0].name, "Keep me");
-    assert!(!sanitized[1].enabled);
+    assert!(!sanitized[2].enabled);
     assert!(sanitized.iter().all(|r| r.name != "Duplicate"));
     // Sanitized output always satisfies strict validation.
     assert!(validate_custom_rules(&sanitized).is_ok());
+}
+
+#[test]
+fn direct_classification_ignores_rules_beyond_the_list_cap() {
+    let mut rules: Vec<CustomRule> = (0..MAX_CUSTOM_RULES)
+        .map(|index| {
+            make_rule(
+                &format!("rule-{index}"),
+                "Filler",
+                &format!("x{index}"),
+                RuleMatchMode::Keyword,
+            )
+        })
+        .collect();
+    rules.push(make_rule("late", "Late", "late", RuleMatchMode::Keyword));
+    let report = classify_with_rules("late", &rules, false);
+    check("late", &report);
+    assert!(report.spans.is_empty());
 }
 
 #[test]
@@ -836,18 +904,19 @@ fn sanitize_caps_at_max_custom_rules_and_preserves_order() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn zero_length_matches_are_skipped_defensively() {
-    // `\b` does not match the empty string, so it passes validation, but it
-    // yields zero-width matches at word edges. Those must never become spans.
+fn zero_width_patterns_are_rejected_and_skipped_defensively() {
+    // `\b` does not match the empty string, but it yields zero-width matches
+    // at word edges. It is rejected, and passing it straight to the classifier
+    // still produces no spans instead of many zero-width candidates.
     let boundary = make_rule("boundary", "Boundary", r"\b", RuleMatchMode::Regex);
-    assert!(validate_custom_rules(std::slice::from_ref(&boundary)).is_ok());
+    assert!(validate_custom_rules(std::slice::from_ref(&boundary)).is_err());
     let text = "alpha beta";
     let report = classify_with_rules(text, &[boundary], false);
     check(text, &report);
     assert!(report.spans.is_empty());
     assert_eq!(apply_masks(text, &report), text);
 
-    // The same rule pattern with actual non-empty matches still works.
+    // The same boundary assertions inside a consuming pattern still work.
     let words = make_rule("words", "Words", r"\b\w+\b", RuleMatchMode::Regex);
     let report = classify_with_rules(text, &[words], false);
     check(text, &report);

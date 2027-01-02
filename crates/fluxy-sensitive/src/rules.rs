@@ -165,10 +165,12 @@ pub fn sanitize_custom_rules(rules: Vec<CustomRule>) -> Vec<CustomRule> {
             break;
         }
         rule.name = rule.name.trim().to_string();
-        if rule.id.is_empty() || !seen.insert(rule.id.clone()) {
+        if rule.id.is_empty() || validate_single_rule(&rule, 0).is_err() {
             continue;
         }
-        if validate_single_rule(&rule, 0).is_err() {
+        // Only a valid rule may claim an id: a rejected rule earlier in the
+        // list must not make a later valid rule with the same id disappear.
+        if !seen.insert(rule.id.clone()) {
             continue;
         }
         sanitized.push(rule);
@@ -318,7 +320,11 @@ fn validate_rule_priority(rule: &CustomRule, index: usize) -> Result<(), RuleErr
 /// Keyword patterns are escaped, so every character is literal, and honour
 /// `case_sensitive`; regex patterns are used as written and keep their own
 /// inline flags (`case_sensitive` does not change them). Both forms reject a
-/// pattern that matches the empty string.
+/// pattern that can match empty or zero-width text anywhere: a zero-width
+/// pattern such as `\b` would otherwise let `find_iter` return unbounded
+/// matches without consuming input. Boundary assertions inside a non-empty
+/// pattern (for example `^foo`) are allowed because every match still consumes
+/// characters.
 fn build_rule_regex(rule: &CustomRule) -> Result<Regex, String> {
     let pattern = match rule.mode {
         RuleMatchMode::Regex => rule.pattern.clone(),
@@ -334,8 +340,11 @@ fn build_rule_regex(rule: &CustomRule) -> Result<Regex, String> {
     let regex = builder
         .build()
         .map_err(|error| format!("invalid regex: {error}"))?;
-    if regex.is_match("") {
-        return Err("pattern matches the empty string".to_string());
+    let hir = regex_syntax::Parser::new()
+        .parse(&pattern)
+        .map_err(|error| format!("invalid regex: {error}"))?;
+    if hir.properties().minimum_len() == Some(0) {
+        return Err("pattern must not be able to match empty or zero-width text".to_string());
     }
     Ok(regex)
 }
@@ -349,6 +358,9 @@ fn apply_custom_rules(text: &str, rules: &[CustomRule], spans: &mut Vec<Sensitiv
         .filter(|rule| rule.enabled && validate_rule_fields(rule, 0).is_ok())
         .collect();
     ordered.sort_by_key(|rule| Reverse(rule.priority));
+    // Direct API callers can bypass the command layer's list validation; only
+    // the first MAX_CUSTOM_RULES (in their input order) are evaluated.
+    ordered.truncate(MAX_CUSTOM_RULES);
     for rule in ordered {
         let Ok(regex) = build_rule_regex(rule) else {
             continue;
