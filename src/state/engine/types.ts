@@ -18,8 +18,7 @@ export type PairingChallenge = {
 };
 
 export type PairingNotice =
-  | { kind: "succeeded"; device_name: string }
-  | { kind: "failed"; code: string; message: string };
+  { kind: "succeeded"; device_name: string } | { kind: "failed"; code: string; message: string };
 
 /** A navigation request raised by native chrome such as the tray. */
 export type ShellRequest = Extract<AppEventEnvelope["event"], { category: "shell" }>["data"];

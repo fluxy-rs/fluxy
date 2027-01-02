@@ -10,13 +10,7 @@ import {
 } from "../api/update";
 
 export type UpdatePhase =
-  | "idle"
-  | "checking"
-  | "upToDate"
-  | "available"
-  | "downloading"
-  | "installed"
-  | "error";
+  "idle" | "checking" | "upToDate" | "available" | "downloading" | "installed" | "error";
 
 export type UpdateFailure = {
   code?: string;
