@@ -34,7 +34,9 @@ mod clipboard_offers;
 #[path = "clipboard_self_written.rs"]
 mod clipboard_self_written;
 
-use self::clipboard_self_written::settle_self_written_locked;
+use self::clipboard_self_written::{
+    SelfWritten, abandon_self_written_in, is_timeout_error, settle_self_written_in,
+};
 
 pub use clipboard_manual::ShareProvenance;
 pub(crate) use clipboard_manual::mark_unavailable;
@@ -47,22 +49,11 @@ const MAX_OFFER_TTL_MS: i64 = 600_000;
 const MAX_PREVIEW_CHARS: usize = 160;
 const RECENT_DIGEST_CAP: usize = 16;
 const RECENT_DIGEST_TTL_MS: i64 = 5 * 60 * 1000;
+const SELF_WRITTEN_PENDING_CAP: usize = 128;
 const CLIPBOARD_OPERATION_TIMEOUT: Duration = Duration::from_secs(3);
 /// Bound the queue so a stalled platform clipboard cannot grow with every
 /// received chat message. Saturation is reported, not waited for.
 const CLIPBOARD_QUEUE_CAPACITY: usize = 32;
-
-/// Clipboard digests owned by this app: the settled value currently believed
-/// to be on the clipboard and the writes still in flight or of unknown outcome.
-#[derive(Debug, Default)]
-struct SelfWritten {
-    /// Last write known to have landed (or observed on the clipboard).
-    current: Option<[u8; 32]>,
-    /// Writes started but not confirmed yet, in clipboard-worker order. These
-    /// survive mismatched observations so a pre-write watcher tick or a timed-out
-    /// write cannot drop the guard before the text lands.
-    pending: VecDeque<[u8; 32]>,
-}
 
 #[derive(Debug, Clone, Copy)]
 struct RecentDigest {
@@ -523,6 +514,9 @@ pub struct ClipboardState {
     /// remains, and does not block a deliberate manual share of the same text as
     /// a duplicate.
     self_written: Arc<Mutex<SelfWritten>>,
+    /// Serializes marking a self-written digest with enqueueing the platform
+    /// write, so sequence order matches the clipboard worker's order.
+    write_gate: Mutex<()>,
     /// Where each retained share's sensitivity came from: a platform source
     /// marker on the sending side and/or a local manual mark. Kept beside the
     /// share so the interface does not need new wire fields.
@@ -541,6 +535,7 @@ impl ClipboardState {
             outgoing: Mutex::new(HashMap::new()),
             recent_applied: Arc::new(Mutex::new(VecDeque::new())),
             self_written: Arc::new(Mutex::new(SelfWritten::default())),
+            write_gate: Mutex::new(()),
             provenance: Mutex::new(HashMap::new()),
             manual_marks: Mutex::new(HashMap::new()),
         }
@@ -554,15 +549,15 @@ impl ClipboardState {
         // a fresh local copy and offered the private message to every trusted
         // device. The claim is released if the write fails.
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
-        self.mark_self_written(digest);
+        let _gate = self.lock_write_gate();
+        let seq = self.begin_self_written(digest);
         self.claim_applied(digest);
         if let Err(error) = self.backend.write_text(text) {
-            // A failed write may still be a timeout whose queued write lands
-            // later, so keep the self-written guard instead of releasing it.
             self.complete_applied(digest, false);
+            self.handle_self_written_error(seq, &error);
             return Err(clipboard_error(error));
         }
-        self.settle_self_written(digest);
+        self.settle_self_written(seq, digest);
         self.complete_applied(digest, true);
         Ok(())
     }
@@ -576,13 +571,13 @@ impl ClipboardState {
     /// with the recent-digest cache.
     pub fn write_local_suppressed(&self, text: &str) -> Result<(), IpcError> {
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
-        // Keep the guard even if the write reports an error: a timed-out write
-        // can still complete on the clipboard worker after the error returns.
-        self.mark_self_written(digest);
+        let _gate = self.lock_write_gate();
+        let seq = self.begin_self_written(digest);
         if let Err(error) = self.backend.write_text(text) {
+            self.handle_self_written_error(seq, &error);
             return Err(clipboard_error(error));
         }
-        self.settle_self_written(digest);
+        self.settle_self_written(seq, digest);
         Ok(())
     }
 
@@ -590,7 +585,8 @@ impl ClipboardState {
     /// digest is claimed first so the auto-send watcher cannot echo it back.
     pub fn write_local_nowait(&self, text: &str) -> Result<(), IpcError> {
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
-        self.mark_self_written(digest);
+        let _gate = self.lock_write_gate();
+        let seq = self.begin_self_written(digest);
         self.claim_applied(digest);
         let recent = Arc::clone(&self.recent_applied);
         let self_written = Arc::clone(&self.self_written);
@@ -600,18 +596,32 @@ impl ClipboardState {
             if callback_settled.swap(true, Ordering::SeqCst) {
                 return;
             }
-            let success = outcome.is_ok();
-            if let Ok(mut recent) = recent.lock() {
-                settle_applied(&mut recent, digest, success);
-            }
-            if success && let Ok(mut written) = self_written.lock() {
-                settle_self_written_locked(&mut written, digest);
+            match outcome {
+                Ok(()) => {
+                    if let Ok(mut recent) = recent.lock() {
+                        settle_applied(&mut recent, digest, true);
+                    }
+                    if let Ok(mut written) = self_written.lock() {
+                        settle_self_written_in(&mut written, seq, digest);
+                    }
+                }
+                Err(error) => {
+                    if let Ok(mut recent) = recent.lock() {
+                        settle_applied(&mut recent, digest, false);
+                    }
+                    if !is_timeout_error(&error)
+                        && let Ok(mut written) = self_written.lock()
+                    {
+                        abandon_self_written_in(&mut written, seq);
+                    }
+                }
             }
         });
         if let Err(error) = self.backend.write_text_nowait_with_callback(text, complete) {
             if !settled.swap(true, Ordering::SeqCst) {
                 self.complete_applied(digest, false);
             }
+            self.handle_self_written_error(seq, &error);
             return Err(clipboard_error(error));
         }
         Ok(())
