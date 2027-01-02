@@ -1243,3 +1243,133 @@ fn failed_or_timed_out_writes_keep_self_written_suppression() {
     assert!(!state.is_self_written_current(&other));
     assert!(!state.is_self_written_current(&digest));
 }
+
+#[test]
+fn a_pre_write_tick_does_not_clear_a_pending_self_written_digest() {
+    let (backend, state) = fixture();
+    let json = r#"{"version":1,"rules":[]}"#;
+    let digest = *blake3::hash(json.as_bytes()).as_bytes();
+    // The write starts while the clipboard still holds old non-app content.
+    state.mark_self_written(digest);
+    let ignored = |digest: &[u8; 32]| {
+        let recent = state.is_recent_applied(digest);
+        let self_written = state.is_self_written_current(digest);
+        recent || self_written
+    };
+    let mut watcher = ClipboardWatcher::new();
+    let start = Instant::now();
+    assert!(
+        watcher
+            .poll("old clipboard contents", start, &ignored)
+            .is_none()
+    );
+    // That mismatched observation must not drop the pending write's guard.
+    assert!(state.self_written.lock().unwrap().pending.contains(&digest));
+
+    // The write now lands; the watcher still never offers it.
+    backend.write_text(json).unwrap();
+    assert!(state.is_self_written_current(&digest));
+    assert!(
+        watcher
+            .poll(json, start + Duration::from_secs(1), &ignored)
+            .is_none()
+    );
+    assert!(
+        watcher
+            .poll(json, start + Duration::from_secs(2), &ignored)
+            .is_none()
+    );
+}
+
+#[test]
+fn moving_to_empty_or_oversized_clipboard_clears_settled_self_written_guard() {
+    let (_backend, state) = fixture();
+    let json = r#"{"version":1,"rules":[]}"#;
+    let digest = *blake3::hash(json.as_bytes()).as_bytes();
+    let ignored = |digest: &[u8; 32]| {
+        let recent = state.is_recent_applied(digest);
+        let self_written = state.is_self_written_current(digest);
+        recent || self_written
+    };
+    let mut watcher = ClipboardWatcher::new();
+    let start = Instant::now();
+
+    state.write_local_suppressed(json).unwrap();
+    assert!(state.is_self_written_current(&digest));
+    assert!(watcher.poll("", start, &ignored).is_none());
+    assert!(!state.is_self_written_current(&digest));
+
+    state.write_local_suppressed(json).unwrap();
+    assert!(state.is_self_written_current(&digest));
+    let oversized = "x".repeat(fluxy_net::MAX_CLIPBOARD_BYTES + 1);
+    assert!(
+        watcher
+            .poll(&oversized, start + Duration::from_secs(1), &ignored)
+            .is_none()
+    );
+    assert!(!state.is_self_written_current(&digest));
+}
+
+#[test]
+fn moving_to_another_self_written_value_releases_the_older_digest() {
+    let (backend, state) = fixture();
+    let first = r#"{"version":1,"rules":[]}"#;
+    let second = "received chat text";
+    let ignored = |digest: &[u8; 32]| {
+        let recent = state.is_recent_applied(digest);
+        let self_written = state.is_self_written_current(digest);
+        recent || self_written
+    };
+    let mut watcher = ClipboardWatcher::new();
+    let start = Instant::now();
+
+    state.write_local_suppressed(first).unwrap();
+    state.write_local(second).unwrap();
+    assert!(watcher.poll(second, start, &ignored).is_none());
+
+    // Once the clipboard moves on to the other self-written value, manually
+    // copying the older rule JSON is ordinary input and can be offered.
+    backend.write_text(first).unwrap();
+    assert!(
+        watcher
+            .poll(first, start + Duration::from_secs(1), &ignored)
+            .is_none()
+    );
+    assert_eq!(
+        watcher.poll(first, start + Duration::from_secs(2), &ignored),
+        Some(first.to_string())
+    );
+}
+
+#[test]
+fn many_later_write_attempts_do_not_evict_current_or_pending_guards() {
+    let (_backend, state) = fixture();
+    let json = r#"{"version":1,"rules":[]}"#;
+    let digest = *blake3::hash(json.as_bytes()).as_bytes();
+    state.write_local_suppressed(json).unwrap();
+    let pending: Vec<[u8; 32]> = (0..80)
+        .map(|index| *blake3::hash(format!("pending-{index}").as_bytes()).as_bytes())
+        .collect();
+    for digest in &pending {
+        state.mark_self_written(*digest);
+    }
+    let written = state.self_written.lock().unwrap();
+    assert_eq!(written.current, Some(digest));
+    assert_eq!(written.pending.len(), pending.len());
+    assert!(written.pending.contains(&pending[0]));
+    assert!(written.pending.contains(&pending[79]));
+}
+
+#[test]
+fn a_late_completion_cannot_replace_a_newer_self_written_current_value() {
+    let (_backend, state) = fixture();
+    let older = *blake3::hash(b"older app write").as_bytes();
+    let newer = *blake3::hash(b"newer app write").as_bytes();
+    state.mark_self_written(older);
+    state.mark_self_written(newer);
+    state.settle_self_written(newer);
+    state.settle_self_written(older);
+    let written = state.self_written.lock().unwrap();
+    assert_eq!(written.current, Some(newer));
+    assert!(written.pending.is_empty());
+}

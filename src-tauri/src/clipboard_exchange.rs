@@ -118,6 +118,7 @@ impl ClipboardState {
         self.mark_self_written(digest);
         match self.backend.write_text(&text) {
             Ok(()) => {
+                self.settle_self_written(digest);
                 self.complete_applied(digest, true);
                 self.update_share(offer_id, |share| {
                     share.state = ClipboardShareState::Applied;

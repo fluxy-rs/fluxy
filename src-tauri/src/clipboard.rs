@@ -31,6 +31,10 @@ mod clipboard_exchange;
 mod clipboard_manual;
 #[path = "clipboard_offers.rs"]
 mod clipboard_offers;
+#[path = "clipboard_self_written.rs"]
+mod clipboard_self_written;
+
+use self::clipboard_self_written::settle_self_written_locked;
 
 pub use clipboard_manual::ShareProvenance;
 pub(crate) use clipboard_manual::mark_unavailable;
@@ -43,11 +47,22 @@ const MAX_OFFER_TTL_MS: i64 = 600_000;
 const MAX_PREVIEW_CHARS: usize = 160;
 const RECENT_DIGEST_CAP: usize = 16;
 const RECENT_DIGEST_TTL_MS: i64 = 5 * 60 * 1000;
-const SELF_WRITTEN_CAP: usize = 16;
 const CLIPBOARD_OPERATION_TIMEOUT: Duration = Duration::from_secs(3);
 /// Bound the queue so a stalled platform clipboard cannot grow with every
 /// received chat message. Saturation is reported, not waited for.
 const CLIPBOARD_QUEUE_CAPACITY: usize = 32;
+
+/// Clipboard digests owned by this app: the settled value currently believed
+/// to be on the clipboard and the writes still in flight or of unknown outcome.
+#[derive(Debug, Default)]
+struct SelfWritten {
+    /// Last write known to have landed (or observed on the clipboard).
+    current: Option<[u8; 32]>,
+    /// Writes started but not confirmed yet, in clipboard-worker order. These
+    /// survive mismatched observations so a pre-write watcher tick or a timed-out
+    /// write cannot drop the guard before the text lands.
+    pending: VecDeque<[u8; 32]>,
+}
 
 #[derive(Debug, Clone, Copy)]
 struct RecentDigest {
@@ -500,14 +515,14 @@ pub struct ClipboardState {
     incoming: Mutex<HashMap<Uuid, PendingIncoming>>,
     outgoing: Mutex<HashMap<Uuid, PendingOutgoing>>,
     recent_applied: Arc<Mutex<VecDeque<RecentDigest>>>,
-    /// Digests of text this app wrote (or attempted to write) to the
-    /// clipboard. The auto-send watcher ignores them while the clipboard still
-    /// holds one, and clears the set when the clipboard moves on. Several are
-    /// kept because a queued or timed-out write may complete after the caller
-    /// reported an error. Kept apart from `recent_applied` so suppression does
-    /// not expire or evict while the text remains, and does not block a
-    /// deliberate manual share of the same text as a duplicate.
-    self_written: Arc<Mutex<VecDeque<[u8; 32]>>>,
+    /// Digests of text this app wrote (or is attempting to write) to the
+    /// clipboard. The auto-send watcher ignores the current digest and any
+    /// pending write; the current digest clears when the clipboard moves on,
+    /// while pending writes survive mismatches until they settle or land. Kept
+    /// apart from `recent_applied` so suppression does not expire while the text
+    /// remains, and does not block a deliberate manual share of the same text as
+    /// a duplicate.
+    self_written: Arc<Mutex<SelfWritten>>,
     /// Where each retained share's sensitivity came from: a platform source
     /// marker on the sending side and/or a local manual mark. Kept beside the
     /// share so the interface does not need new wire fields.
@@ -525,7 +540,7 @@ impl ClipboardState {
             incoming: Mutex::new(HashMap::new()),
             outgoing: Mutex::new(HashMap::new()),
             recent_applied: Arc::new(Mutex::new(VecDeque::new())),
-            self_written: Arc::new(Mutex::new(VecDeque::new())),
+            self_written: Arc::new(Mutex::new(SelfWritten::default())),
             provenance: Mutex::new(HashMap::new()),
             manual_marks: Mutex::new(HashMap::new()),
         }
@@ -547,6 +562,7 @@ impl ClipboardState {
             self.complete_applied(digest, false);
             return Err(clipboard_error(error));
         }
+        self.settle_self_written(digest);
         self.complete_applied(digest, true);
         Ok(())
     }
@@ -566,6 +582,7 @@ impl ClipboardState {
         if let Err(error) = self.backend.write_text(text) {
             return Err(clipboard_error(error));
         }
+        self.settle_self_written(digest);
         Ok(())
     }
 
@@ -576,13 +593,19 @@ impl ClipboardState {
         self.mark_self_written(digest);
         self.claim_applied(digest);
         let recent = Arc::clone(&self.recent_applied);
+        let self_written = Arc::clone(&self.self_written);
         let settled = Arc::new(AtomicBool::new(false));
         let callback_settled = Arc::clone(&settled);
         let complete = Box::new(move |outcome: Result<(), String>| {
-            if !callback_settled.swap(true, Ordering::SeqCst)
-                && let Ok(mut recent) = recent.lock()
-            {
-                settle_applied(&mut recent, digest, outcome.is_ok());
+            if callback_settled.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let success = outcome.is_ok();
+            if let Ok(mut recent) = recent.lock() {
+                settle_applied(&mut recent, digest, success);
+            }
+            if success && let Ok(mut written) = self_written.lock() {
+                settle_self_written_locked(&mut written, digest);
             }
         });
         if let Err(error) = self.backend.write_text_nowait_with_callback(text, complete) {
@@ -614,39 +637,6 @@ impl ClipboardState {
         };
         prune_recent(&mut recent);
         recent.iter().any(|entry| entry.digest == *digest)
-    }
-
-    /// Whether `digest` is still text this app wrote to the clipboard.
-    ///
-    /// Any digest outside the remembered set means the clipboard has moved on,
-    /// so the set is cleared and a later manual copy of that same text counts as
-    /// ordinary clipboard input. This state is independent of `recent_applied`:
-    /// it does not expire, evict, or clear on a connection reset while the text
-    /// stays on the clipboard.
-    pub fn is_self_written_current(&self, digest: &[u8; 32]) -> bool {
-        let Ok(mut written) = self.self_written.lock() else {
-            return false;
-        };
-        if written.contains(digest) {
-            true
-        } else {
-            written.clear();
-            false
-        }
-    }
-
-    /// Remember a digest this app is about to write. Keeping a small bounded
-    /// set covers queued or timed-out writes that may complete after an error.
-    fn mark_self_written(&self, digest: [u8; 32]) {
-        let Ok(mut written) = self.self_written.lock() else {
-            return;
-        };
-        if !written.contains(&digest) {
-            written.push_back(digest);
-            while written.len() > SELF_WRITTEN_CAP {
-                written.pop_front();
-            }
-        }
     }
 
     /// Reserve a digest before writing. Identical concurrent writes share one
@@ -1076,10 +1066,6 @@ impl ClipboardWatcher {
         now: Instant,
         recent_applied: &dyn Fn(&[u8; 32]) -> bool,
     ) -> Option<String> {
-        if text.is_empty() || text.len() > fluxy_net::MAX_CLIPBOARD_BYTES {
-            self.candidate = None;
-            return None;
-        }
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
         self.poll_known(digest, text, now, recent_applied)
     }
@@ -1088,6 +1074,11 @@ impl ClipboardWatcher {
     ///
     /// The platform counter lets most ticks reuse the last read, and rehashing
     /// the same text every 300 ms was the cost the token exists to remove.
+    ///
+    /// The closure is evaluated for every observed digest, including empty and
+    /// oversized values, before the size guard returns: callers combine their
+    /// echo guard with self-written observation, which must clear settled state
+    /// when the clipboard moves to empty or oversized content.
     pub fn poll_known(
         &mut self,
         digest: [u8; 32],
@@ -1095,12 +1086,13 @@ impl ClipboardWatcher {
         now: Instant,
         recent_applied: &dyn Fn(&[u8; 32]) -> bool,
     ) -> Option<String> {
-        if text.is_empty() || text.len() > fluxy_net::MAX_CLIPBOARD_BYTES {
+        if recent_applied(&digest) {
+            // The user just received this text (or this app wrote it); sending
+            // it back would echo or expose an app-generated clipboard value.
             self.candidate = None;
             return None;
         }
-        if recent_applied(&digest) {
-            // The user just received this text; sending it back would echo.
+        if text.is_empty() || text.len() > fluxy_net::MAX_CLIPBOARD_BYTES {
             self.candidate = None;
             return None;
         }
