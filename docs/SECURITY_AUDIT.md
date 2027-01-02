@@ -82,6 +82,7 @@ Re-check triggers, so this analysis does not age silently:
 
 When the upgrade lands, delete the ignore entry and run the check again: an
 ignore that outlives its reason is how a real advisory gets missed.
+
 ## TLS crypto provider
 
 Fluxy's pinned QUIC configs and the custom updater HTTPS client build with

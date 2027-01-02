@@ -1667,8 +1667,8 @@ A-05 as unverified until a device run shows it.
 
 A hand-set `cargo check --target x86_64-linux-android` and `tauri android build`
 must not share a `target` directory. They pass different toolchain variables, so
-ring's build script caches one answer and the other links an incomplete library;
-the APK then dies at startup with
+the native crypto build scripts (ring and aws-lc-sys) can cache one answer and
+the other links an incomplete library; the APK then dies at startup with
 
 ~~~text
 UnsatisfiedLinkError: cannot locate symbol "ring_core_0_17_14__aes_gcm_dec_update_vaes_avx2"
