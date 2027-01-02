@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClipboardReportInfo } from "../../bindings";
 import { toast } from "../../ui";
 import {
+  makeClipboardRule,
   makeClipboardReportInfo,
   makeSettings,
   makeShare,
@@ -93,6 +94,27 @@ describe("ClipboardSensitivity", () => {
       "true",
     );
     expect(screen.getByText(/此项暂不生效/)).toBeInTheDocument();
+  });
+
+  it("keeps custom rule management usable while detection is off", async () => {
+    renderSensitivity({
+      snapshot: () =>
+        makeSnapshot({
+          settings: makeSettings({
+            clipboard_detect_sensitive: false,
+            clipboard_redact_sensitive: true,
+          }),
+        }),
+      clipboardRulesList: vi.fn(async () => [
+        makeClipboardRule({ id: "rule-stored", name: "Stored rule" }),
+      ]),
+    });
+    await settle();
+
+    expect(await screen.findByText("Stored rule")).toBeInTheDocument();
+    expect(screen.getByText(/自定义规则只在敏感内容识别开启时生效/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添加规则" })).toBeEnabled();
+    expect(screen.getByRole("switch", { name: "启用规则：Stored rule" })).toBeEnabled();
   });
 
   it("toasts an error when saving a setting fails", async () => {

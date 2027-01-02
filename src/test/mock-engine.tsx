@@ -4,6 +4,7 @@ import { summarizeTransfers } from "../lib/transfers";
 import type {
   AppSnapshot,
   ChatMessageView,
+  ClipboardCustomRule,
   ClipboardManualMark,
   ClipboardReportInfo,
   ClipboardShareView,
@@ -43,6 +44,19 @@ function createMockReports() {
       current = makeClipboardReportInfo();
       return current;
     },
+  };
+}
+
+/** Report and custom-rule command defaults, spread into the engine fixture. */
+function clipboardCommandMocks(reports: ReturnType<typeof createMockReports>) {
+  return {
+    clipboardReportsInfo: vi.fn(async (): Promise<ClipboardReportInfo> => reports.info()),
+    clipboardRulesList: vi.fn(async (): Promise<ClipboardCustomRule[]> => []),
+    clipboardRulesSave: vi.fn(async (): Promise<ClipboardCustomRule[]> => []),
+    clipboardRulesImport: vi.fn(async (): Promise<ClipboardCustomRule[]> => []),
+    clipboardRulesExport: vi.fn(async () => ""),
+    reportClipboardFalsePositive: vi.fn(reports.report),
+    clearClipboardReports: vi.fn(reports.clear),
   };
 }
 
@@ -112,9 +126,7 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
       async (enabled: boolean): Promise<SettingsSnapshot> =>
         makeSettings({ clipboard_redact_sensitive: enabled }),
     ),
-    clipboardReportsInfo: vi.fn(async (): Promise<ClipboardReportInfo> => reports.info()),
-    reportClipboardFalsePositive: vi.fn(reports.report),
-    clearClipboardReports: vi.fn(reports.clear),
+    ...clipboardCommandMocks(reports),
     openClipboardReports: vi.fn(async () => {}),
     pickFile: vi.fn(async (): Promise<RegisteredFileView | null> => makeRegisteredFile()),
     registerFile: vi.fn(async (): Promise<RegisteredFileView> => makeRegisteredFile()),

@@ -2,6 +2,7 @@ import { Switch } from "@neut/ui/components/switch";
 import { useI18n } from "../../i18n";
 import { Row, Section } from "../Section";
 import { ClipboardReports } from "./ClipboardReports";
+import { ClipboardRules } from "./ClipboardRules";
 import { useClipboardSensitivity } from "./useClipboardSensitivity";
 
 /**
@@ -37,6 +38,7 @@ export function ClipboardSensitivity() {
           onCheckedChange={() => void settings.toggleRedact()}
         />
       </Row>
+      <ClipboardRules />
       <ClipboardReports />
     </Section>
   );
