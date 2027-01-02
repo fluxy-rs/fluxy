@@ -31,6 +31,12 @@ pub(super) enum StopReason {
 }
 
 #[allow(clippy::too_many_arguments)]
+// Exception to the 100-line limit: this is the single-pass envelope dispatcher
+// for every message kind, and all arms share the same session/seen/event/stop
+// state and validation/return rules. Extracting an arm would thread a dozen
+// borrowed parameters and duplicate those rules, making ordering and stop
+// semantics harder to audit. This change only replaced the kind-decoding
+// expression inside the clipboard arm.
 pub(super) async fn handle_envelope(
     send: &mut SendStream,
     identity: &Identity,
