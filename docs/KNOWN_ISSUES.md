@@ -13,10 +13,11 @@ and macOS notarization paths.
 
 **Four dependencies are unmaintained.** `cargo deny check advisories` reports no
 vulnerabilities but flags `paste`, `zbus_names`, `zvariant` and `zvariant_derive`
-as no longer maintained upstream. `paste` is a build-time proc-macro reached only
-by the Android dependency graph (`default-net` → `netlink-packet-utils`); the
-other three ship only in the Linux build through the D-Bus stack used by the
-Tauri plugins. None has a safe upgrade in this graph. Each is an explicit,
+as no longer maintained upstream. `paste` (Android, `default-net` →
+`netlink-packet-utils`) and `zvariant_derive` (Linux) are build-time proc-macros
+that never reach a binary; only `zbus_names` and `zvariant` ship, and only in
+the Linux build through the D-Bus stack used by the Tauri plugins. None has a
+safe upgrade in this graph. Each is an explicit,
 reasoned ignore entry in `deny.toml` (whose target list includes Android so the
 `paste` advisory stays visible) with the re-check trigger recorded in
 [SECURITY_AUDIT.md](SECURITY_AUDIT.md).

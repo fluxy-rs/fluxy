@@ -32,7 +32,7 @@ ignore = [
     # proc-macro used on Android by netlink-packet-utils via default-net. It is
     # compiled and then discarded: nothing of it ships inside the binary.
     { id = "RUSTSEC-2024-0436", reason = "paste 1.0.15 is a build-time proc-macro reached only through default-net -> netlink-packet-utils on Android; it is not linked into any shipped binary. Re-check when default-net drops netlink-packet-utils." },
-    # D-Bus name types, merged into zbus 6; Linux notifications only.
+    # D-Bus name types, merged into zbus 6; Linux Tauri plugins only.
     { id = "RUSTSEC-2026-0371", reason = "zbus_names 4.3.5 reaches Linux builds through zbus 5.19.3 (used by tauri-plugin-notification 2.8.1 and tauri-plugin-single-instance 2.5.5) and its zbus_macros proc-macro, and was merged into zbus 6.0. It ships in the Linux binary only. Re-check when both Tauri plugins move to zbus 6." },
     { id = "RUSTSEC-2026-0370", reason = "zvariant 5.15.3 reaches Linux builds through zbus 5.19.3 and zbus_macros (tauri-plugin-notification 2.8.1 and tauri-plugin-single-instance 2.5.5), and was merged into zbus 6.0 as the wire module. Linux binary only. Re-check when both Tauri plugins move to zbus 6." },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5.15.1 is the derive half of zvariant 5.15.3, same Linux-only zbus 5 chain. Re-check with the rest of the zbus 6 migration." },

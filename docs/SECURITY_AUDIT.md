@@ -17,9 +17,10 @@ FLUXY_FUZZ_ITERATIONS=10000000 cargo test -p fluxy-core --release --test decoder
 `deny.toml` is checked in and pins three things:
 
 - **Licenses.** Everything linked into a shipped binary must be redistributable
-  under Fluxy's own terms. The allow list is MIT, MIT-0, Apache-2.0, Apache-2.0
-  WITH LLVM-exception, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0,
-  Unicode-DFS-2016, CC0-1.0, BSL-1.0, MPL-2.0, and Unlicense.
+  under Fluxy's own terms. The allow list is AGPL-3.0-only (for the workspace
+  members), MIT, MIT-0, Apache-2.0, Apache-2.0 WITH LLVM-exception,
+  BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016,
+  CC0-1.0, BSL-1.0, MPL-2.0, CDLA-Permissive-2.0, and Unlicense.
 - **Sources.** Only crates.io; an unknown registry or a git dependency fails the
   check.
 - **Bans.** Wildcard dependencies are denied, which is why the workspace crates
@@ -54,8 +55,9 @@ The run reports **no vulnerability advisories** and four **unmaintained**
 warnings. Unmaintained is not a vulnerability: it means the upstream crate has
 been archived or merged, so it will not receive fixes. All four are recorded in
 `deny.toml` with a reason, and the table below is the analysis behind those
-entries. `paste` never reaches a shipped binary because it is a build-time macro;
-the other three ship only in the Linux build through the D-Bus stack.
+entries. `paste` (Android) and `zvariant_derive` (Linux) are build-time
+proc-macros and never reach a shipped binary; only `zbus_names` and `zvariant`
+ship, and only in the Linux build through the D-Bus stack.
 
 | Crate | Advisory | Reached through | Targets | Ships in a binary? |
 | --- | --- | --- | --- | --- |
@@ -106,10 +108,11 @@ arithmetic is actually reached instead of stopping at the magic check.
 
 ## Known items
 
-1. **Four unmaintained crates, no vulnerabilities.** Analysed above; `paste` is
-   a build-time macro on Android only, and the other three ship only in the
-   Linux build. Each has a re-check trigger listed with it, and each is an
-   explicit `ignore` entry in deny.toml rather than a silently lowered severity.
+1. **Four unmaintained crates, no vulnerabilities.** Analysed above; `paste`
+   (Android) and `zvariant_derive` (Linux) are build-time macros that never
+   reach a binary, while `zbus_names` and `zvariant` ship only in the Linux
+   build. Each has a re-check trigger listed with it, and each is an explicit
+   `ignore` entry in deny.toml rather than a silently lowered severity.
 2. **Duplicate dependency versions** (38 crates). Accepted: they come from the
    Tauri toolchain, are warnings in `deny.toml`, and forcing one version would
    mean patching upstream manifests.
