@@ -15,8 +15,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 use fluxy_sensitive::{
-    SensitiveSpan, SensitivityKind, SensitivityLevel, SensitivityReport, apply_masks, classify,
-    classify_with_source_mark,
+    CustomRule, SensitiveSpan, SensitivityKind, SensitivityLevel, SensitivityReport, apply_masks,
+    classify_with_rules,
 };
 
 use crate::clipboard_source::ClipboardSourceMark;
@@ -31,6 +31,12 @@ mod clipboard_exchange;
 mod clipboard_manual;
 #[path = "clipboard_offers.rs"]
 mod clipboard_offers;
+#[path = "clipboard_self_written.rs"]
+mod clipboard_self_written;
+
+use self::clipboard_self_written::{
+    SelfWritten, abandon_self_written_in, is_timeout_error, settle_self_written_in,
+};
 
 pub use clipboard_manual::ShareProvenance;
 pub(crate) use clipboard_manual::mark_unavailable;
@@ -43,6 +49,7 @@ const MAX_OFFER_TTL_MS: i64 = 600_000;
 const MAX_PREVIEW_CHARS: usize = 160;
 const RECENT_DIGEST_CAP: usize = 16;
 const RECENT_DIGEST_TTL_MS: i64 = 5 * 60 * 1000;
+const SELF_WRITTEN_PENDING_CAP: usize = 128;
 const CLIPBOARD_OPERATION_TIMEOUT: Duration = Duration::from_secs(3);
 /// Bound the queue so a stalled platform clipboard cannot grow with every
 /// received chat message. Saturation is reported, not waited for.
@@ -64,6 +71,14 @@ struct RecentDigest {
 pub struct ClipboardContent {
     pub text: String,
     pub source_mark: ClipboardSourceMark,
+}
+
+/// Policy and custom-rule inputs for building an outgoing offer.
+pub struct OutgoingPolicy<'a> {
+    pub detect: bool,
+    pub redact: bool,
+    pub source_mark: ClipboardSourceMark,
+    pub rules: &'a [CustomRule],
 }
 
 /// Small abstraction so clipboard state can be unit-tested without an X11,
@@ -419,8 +434,8 @@ impl IncomingOfferMeta {
     /// Treat a preview from an older sender (which carries no sensitivity
     /// metadata) as raw input: classify it locally, mask the display preview,
     /// and keep the raw preview for explicit reveal when it differs.
-    pub fn classify_legacy_preview(preview: &str) -> (String, Self) {
-        let report = classify(preview);
+    pub fn classify_legacy_preview(preview: &str, rules: &[CustomRule]) -> (String, Self) {
+        let report = classify_with_rules(preview, rules, false);
         let masked = apply_masks(preview, &report);
         let sensitive = report.is_sensitive();
         let raw_preview = if sensitive && masked != preview {
@@ -491,6 +506,17 @@ pub struct ClipboardState {
     incoming: Mutex<HashMap<Uuid, PendingIncoming>>,
     outgoing: Mutex<HashMap<Uuid, PendingOutgoing>>,
     recent_applied: Arc<Mutex<VecDeque<RecentDigest>>>,
+    /// Digests of text this app wrote (or is attempting to write) to the
+    /// clipboard. The auto-send watcher ignores the current digest and any
+    /// pending write; the current digest clears when the clipboard moves on,
+    /// while pending writes survive mismatches until they settle or land. Kept
+    /// apart from `recent_applied` so suppression does not expire while the text
+    /// remains, and does not block a deliberate manual share of the same text as
+    /// a duplicate.
+    self_written: Arc<Mutex<SelfWritten>>,
+    /// Serializes marking a self-written digest with enqueueing the platform
+    /// write, so sequence order matches the clipboard worker's order.
+    write_gate: Mutex<()>,
     /// Where each retained share's sensitivity came from: a platform source
     /// marker on the sending side and/or a local manual mark. Kept beside the
     /// share so the interface does not need new wire fields.
@@ -508,6 +534,8 @@ impl ClipboardState {
             incoming: Mutex::new(HashMap::new()),
             outgoing: Mutex::new(HashMap::new()),
             recent_applied: Arc::new(Mutex::new(VecDeque::new())),
+            self_written: Arc::new(Mutex::new(SelfWritten::default())),
+            write_gate: Mutex::new(()),
             provenance: Mutex::new(HashMap::new()),
             manual_marks: Mutex::new(HashMap::new()),
         }
@@ -521,12 +549,35 @@ impl ClipboardState {
         // a fresh local copy and offered the private message to every trusted
         // device. The claim is released if the write fails.
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
+        let _gate = self.lock_write_gate();
+        let seq = self.begin_self_written(digest);
         self.claim_applied(digest);
         if let Err(error) = self.backend.write_text(text) {
             self.complete_applied(digest, false);
+            self.handle_self_written_error(seq, &error);
             return Err(clipboard_error(error));
         }
+        self.settle_self_written(seq, digest);
         self.complete_applied(digest, true);
+        Ok(())
+    }
+
+    /// Put app-generated text on the local clipboard without treating it as
+    /// received or recently applied content.
+    ///
+    /// The rule-export Copy action uses this: the auto-send watcher ignores the
+    /// text while it remains on the clipboard, but a deliberate manual share of
+    /// the same text is not rejected as a duplicate and the copy does not expire
+    /// with the recent-digest cache.
+    pub fn write_local_suppressed(&self, text: &str) -> Result<(), IpcError> {
+        let digest = *blake3::hash(text.as_bytes()).as_bytes();
+        let _gate = self.lock_write_gate();
+        let seq = self.begin_self_written(digest);
+        if let Err(error) = self.backend.write_text(text) {
+            self.handle_self_written_error(seq, &error);
+            return Err(clipboard_error(error));
+        }
+        self.settle_self_written(seq, digest);
         Ok(())
     }
 
@@ -534,21 +585,43 @@ impl ClipboardState {
     /// digest is claimed first so the auto-send watcher cannot echo it back.
     pub fn write_local_nowait(&self, text: &str) -> Result<(), IpcError> {
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
+        let _gate = self.lock_write_gate();
+        let seq = self.begin_self_written(digest);
         self.claim_applied(digest);
         let recent = Arc::clone(&self.recent_applied);
+        let self_written = Arc::clone(&self.self_written);
         let settled = Arc::new(AtomicBool::new(false));
         let callback_settled = Arc::clone(&settled);
         let complete = Box::new(move |outcome: Result<(), String>| {
-            if !callback_settled.swap(true, Ordering::SeqCst)
-                && let Ok(mut recent) = recent.lock()
-            {
-                settle_applied(&mut recent, digest, outcome.is_ok());
+            if callback_settled.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            match outcome {
+                Ok(()) => {
+                    if let Ok(mut recent) = recent.lock() {
+                        settle_applied(&mut recent, digest, true);
+                    }
+                    if let Ok(mut written) = self_written.lock() {
+                        settle_self_written_in(&mut written, seq, digest);
+                    }
+                }
+                Err(error) => {
+                    if let Ok(mut recent) = recent.lock() {
+                        settle_applied(&mut recent, digest, false);
+                    }
+                    if !is_timeout_error(&error)
+                        && let Ok(mut written) = self_written.lock()
+                    {
+                        abandon_self_written_in(&mut written, seq);
+                    }
+                }
             }
         });
         if let Err(error) = self.backend.write_text_nowait_with_callback(text, complete) {
             if !settled.swap(true, Ordering::SeqCst) {
                 self.complete_applied(digest, false);
             }
+            self.handle_self_written_error(seq, &error);
             return Err(clipboard_error(error));
         }
         Ok(())
@@ -704,6 +777,8 @@ impl ClipboardState {
         if let Ok(mut recent) = self.recent_applied.lock() {
             recent.clear();
         }
+        // self_written is deliberately not cleared: a listener rebind must not
+        // make auto-send offer app-written text that is still on the clipboard.
         if let Ok(mut provenance) = self.provenance.lock() {
             provenance.clear();
         }
@@ -1001,10 +1076,6 @@ impl ClipboardWatcher {
         now: Instant,
         recent_applied: &dyn Fn(&[u8; 32]) -> bool,
     ) -> Option<String> {
-        if text.is_empty() || text.len() > fluxy_net::MAX_CLIPBOARD_BYTES {
-            self.candidate = None;
-            return None;
-        }
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
         self.poll_known(digest, text, now, recent_applied)
     }
@@ -1013,6 +1084,11 @@ impl ClipboardWatcher {
     ///
     /// The platform counter lets most ticks reuse the last read, and rehashing
     /// the same text every 300 ms was the cost the token exists to remove.
+    ///
+    /// The closure is evaluated for every observed digest, including empty and
+    /// oversized values, before the size guard returns: callers combine their
+    /// echo guard with self-written observation, which must clear settled state
+    /// when the clipboard moves to empty or oversized content.
     pub fn poll_known(
         &mut self,
         digest: [u8; 32],
@@ -1020,12 +1096,13 @@ impl ClipboardWatcher {
         now: Instant,
         recent_applied: &dyn Fn(&[u8; 32]) -> bool,
     ) -> Option<String> {
-        if text.is_empty() || text.len() > fluxy_net::MAX_CLIPBOARD_BYTES {
+        if recent_applied(&digest) {
+            // The user just received this text (or this app wrote it); sending
+            // it back would echo or expose an app-generated clipboard value.
             self.candidate = None;
             return None;
         }
-        if recent_applied(&digest) {
-            // The user just received this text; sending it back would echo.
+        if text.is_empty() || text.len() > fluxy_net::MAX_CLIPBOARD_BYTES {
             self.candidate = None;
             return None;
         }

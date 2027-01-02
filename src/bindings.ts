@@ -204,6 +204,20 @@ export const commands = {
 	clipboardMarkCurrent: (mark: ClipboardManualMark) => typedError<null, IpcError>(__TAURI_INVOKE("clipboard_mark_current", { mark })),
 	/**  Override one retained share's sensitivity for local display and reports. */
 	clipboardMarkShare: (offerId: string, mark: ClipboardManualMark) => typedError<ClipboardShareView, IpcError>(__TAURI_INVOKE("clipboard_mark_share", { offerId, mark })),
+	/**  The saved user-defined clipboard rules. */
+	clipboardRulesList: () => typedError<ClipboardCustomRule[], IpcError>(__TAURI_INVOKE("clipboard_rules_list")),
+	/**  Validate and persist a complete list of user-defined clipboard rules. */
+	clipboardRulesSave: (rules: ClipboardCustomRule[]) => typedError<ClipboardCustomRule[], IpcError>(__TAURI_INVOKE("clipboard_rules_save", { rules })),
+	/**  Import a rule file (versioned envelope or bare array) and replace the list. */
+	clipboardRulesImport: (json: string) => typedError<ClipboardCustomRule[], IpcError>(__TAURI_INVOKE("clipboard_rules_import", { json })),
+	/**  Export the saved rules as a versioned JSON envelope for sharing/backup. */
+	clipboardRulesExport: () => typedError<string, IpcError>(__TAURI_INVOKE("clipboard_rules_export")),
+	/**
+	 *  Copy the exported rule JSON to the local clipboard through the app's
+	 *  clipboard state. The write claims the digest so Auto send clipboard skips
+	 *  this app-generated copy instead of offering the rule patterns to peers.
+	 */
+	clipboardRulesCopy: () => typedError<null, IpcError>(__TAURI_INVOKE("clipboard_rules_copy")),
 	/**  Remove the local false-positive report file. User-initiated from settings. */
 	clipboardReportsClear: () => typedError<ClipboardReportInfo, IpcError>(__TAURI_INVOKE("clipboard_reports_clear")),
 	/**
@@ -319,6 +333,28 @@ export type ChatSnapshot = {
 	messages: ChatMessageView[],
 };
 
+/**  One user-defined clipboard detection rule. */
+export type ClipboardCustomRule = {
+	/**
+	 *  Local identifier used by the editor; empty or duplicate ids are filled
+	 *  with fresh UUIDs when a rule set is saved or imported.
+	 */
+	id: string,
+	name: string,
+	pattern: string,
+	mode: ClipboardRuleMatch,
+	/**  Keyword rules only; regex rules express case sensitivity in the pattern. */
+	case_sensitive: boolean,
+	kind: ClipboardSensitivityKind,
+	mask: ClipboardRuleMask,
+	enabled: boolean,
+	/**
+	 *  Higher priority runs first among custom rules; built-in rules always run
+	 *  first and keep overlapping spans.
+	 */
+	priority: number,
+};
+
 export type ClipboardDirection = "sent" | "received";
 
 export type ClipboardEvent = { type: "offered"; offer_id: string; device_id: string; preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | { type: "offer_received"; offer_id: string; device_id: string; text_preview: string; raw_preview: string | null; sensitivity: ClipboardSensitivity; sensitivity_kinds: ClipboardSensitivityKind[]; content_redacted: boolean; size_bytes: number; expires_at_ms: number } | 
@@ -343,6 +379,18 @@ export type ClipboardReportInfo = {
 	path: string,
 	count: number,
 };
+
+/**
+ *  How a custom rule masks its match: completely hidden, or keeping a bounded
+ *  number of characters at each end.
+ */
+export type ClipboardRuleMask = { type: "hidden" } | { type: "keep_ends"; head: number; tail: number };
+
+/**
+ *  How a custom clipboard rule matches text. Regex uses Rust's linear-time
+ *  regex syntax; Keyword matches the pattern literally.
+ */
+export type ClipboardRuleMatch = "regex" | "keyword";
 
 /**
  *  Sensitivity level exposed to the interface. The wire's UNSPECIFIED level is

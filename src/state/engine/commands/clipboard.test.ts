@@ -1,13 +1,23 @@
 import { createSignal, flush, type Setter } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import type { AppSnapshot } from "../../../bindings";
-import { makeClipboardReportInfo, makeShare, makeSnapshot } from "../../../test/fixtures";
+import {
+  makeClipboardReportInfo,
+  makeClipboardRule,
+  makeShare,
+  makeSnapshot,
+} from "../../../test/fixtures";
 import type { ClipboardStore } from "../clipboard";
 
 vi.mock("../../../api/engine", () => ({
   acceptClipboard: vi.fn(),
   clearClipboardReports: vi.fn(),
   clipboardReportsInfo: vi.fn(),
+  clipboardRulesCopy: vi.fn(),
+  clipboardRulesExport: vi.fn(),
+  clipboardRulesImport: vi.fn(),
+  clipboardRulesList: vi.fn(),
+  clipboardRulesSave: vi.fn(),
   markClipboardCurrent: vi.fn(),
   markClipboardShare: vi.fn(),
   openClipboardReports: vi.fn(),
@@ -18,6 +28,11 @@ vi.mock("../../../api/engine", () => ({
 }));
 
 import {
+  clipboardRulesCopy,
+  clipboardRulesExport,
+  clipboardRulesImport,
+  clipboardRulesList,
+  clipboardRulesSave,
   markClipboardCurrent,
   markClipboardShare,
   reportClipboardFalsePositive,
@@ -107,5 +122,51 @@ describe("createClipboardCommands", () => {
       sensitivity: "secret",
       sensitivity_kinds: ["custom"],
     });
+  });
+
+  it("forwards the rule list command", async () => {
+    const rules = [makeClipboardRule()];
+    vi.mocked(clipboardRulesList).mockResolvedValueOnce(rules);
+    const commands = createCommands(vi.fn());
+
+    await expect(commands.clipboardRulesList()).resolves.toEqual(rules);
+    expect(clipboardRulesList).toHaveBeenCalledWith();
+  });
+
+  it("forwards a whole rule list to save and returns the normalized list", async () => {
+    const rule = makeClipboardRule({ id: "", name: "  Project code  " });
+    const saved = [makeClipboardRule({ id: "rule-generated", name: "Project code" })];
+    vi.mocked(clipboardRulesSave).mockResolvedValueOnce(saved);
+    const commands = createCommands(vi.fn());
+
+    await expect(commands.clipboardRulesSave([rule])).resolves.toEqual(saved);
+    expect(clipboardRulesSave).toHaveBeenCalledWith([rule]);
+  });
+
+  it("forwards imported JSON and returns the replaced list", async () => {
+    const json = '{"version":1,"rules":[]}';
+    const imported = [makeClipboardRule({ id: "rule-imported" })];
+    vi.mocked(clipboardRulesImport).mockResolvedValueOnce(imported);
+    const commands = createCommands(vi.fn());
+
+    await expect(commands.clipboardRulesImport(json)).resolves.toEqual(imported);
+    expect(clipboardRulesImport).toHaveBeenCalledWith(json);
+  });
+
+  it("forwards the rule copy command", async () => {
+    vi.mocked(clipboardRulesCopy).mockResolvedValueOnce(undefined);
+    const commands = createCommands(vi.fn());
+
+    await expect(commands.clipboardRulesCopy()).resolves.toBeUndefined();
+    expect(clipboardRulesCopy).toHaveBeenCalledWith();
+  });
+
+  it("forwards the export command and returns its JSON string", async () => {
+    const exported = '{"version": 1, "rules": []}';
+    vi.mocked(clipboardRulesExport).mockResolvedValueOnce(exported);
+    const commands = createCommands(vi.fn());
+
+    await expect(commands.clipboardRulesExport()).resolves.toBe(exported);
+    expect(clipboardRulesExport).toHaveBeenCalledWith();
   });
 });

@@ -224,6 +224,12 @@ because it arrived.
    `sensitivity_kinds` (password, API key, private key, JWT, OTP, bank card,
    national ID, credential URL, secret assignment, custom, other),
    `content_redacted`, and `raw_preview`. Older peers ignore these fields.
+   Custom rules are a local classification input only: they add no wire field,
+   and exported rule JSON is user-managed data rather than part of the clipboard
+   protocol. The export Copy action writes it as self-written text that the
+   automatic clipboard watcher ignores while it remains on the clipboard and does
+   not treat as recent/duplicate content; once the clipboard moves on, text
+   copied manually is ordinary clipboard content and follows the auto-send rules.
    - `preview` is the default display value. For a sensitive text a newer
      sender masks the identified spans, so the preview no longer contains the
      secret; for ordinary text it remains the first 160 characters. A value of

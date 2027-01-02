@@ -70,6 +70,53 @@ fn watching_runtime(text: &str) -> (tempfile::TempDir, Arc<ChatRuntime>, Arc<Fak
     (dir, runtime, backend)
 }
 
+/// A clipboard backend whose write blocks until the test releases it, so a
+/// watcher tick can run while the write is still pending.
+struct DelayedClipboard {
+    text: Mutex<String>,
+    started: (Mutex<bool>, std::sync::Condvar),
+    release: (Mutex<bool>, std::sync::Condvar),
+}
+
+impl DelayedClipboard {
+    fn new(text: &str) -> Arc<Self> {
+        Arc::new(Self {
+            text: Mutex::new(text.to_string()),
+            started: (Mutex::new(false), std::sync::Condvar::new()),
+            release: (Mutex::new(false), std::sync::Condvar::new()),
+        })
+    }
+
+    fn wait_started(&self) {
+        let mut started = self.started.0.lock().unwrap();
+        while !*started {
+            started = self.started.1.wait(started).unwrap();
+        }
+    }
+
+    fn allow_write(&self) {
+        *self.release.0.lock().unwrap() = true;
+        self.release.1.notify_all();
+    }
+}
+
+impl TextClipboard for DelayedClipboard {
+    fn read_text(&self) -> Result<String, String> {
+        Ok(self.text.lock().unwrap().clone())
+    }
+
+    fn write_text(&self, text: &str) -> Result<(), String> {
+        *self.started.0.lock().unwrap() = true;
+        self.started.1.notify_all();
+        let mut released = self.release.0.lock().unwrap();
+        while !*released {
+            released = self.release.1.wait(released).unwrap();
+        }
+        *self.text.lock().unwrap() = text.to_string();
+        Ok(())
+    }
+}
+
 /// T-10: the watcher must never offer back content that arrived from a
 /// peer, however long it stays on the clipboard.
 #[test]
@@ -133,6 +180,84 @@ fn the_watcher_never_sends_received_content_back() {
             )
             .map(|candidate| candidate.text),
         Some("typed on this device".to_string())
+    );
+}
+
+#[test]
+fn copied_rule_export_stays_suppressed_while_on_the_clipboard() {
+    let (_dir, runtime, backend) = watching_runtime("");
+    let json = r#"{"version":1,"rules":[{"name":"Project","pattern":"PRJ-[0-9]{4}"}]}"#;
+    runtime.copy_clipboard_text(json).unwrap();
+    assert_eq!(backend.read_text().unwrap(), json);
+    let digest = *blake3::hash(json.as_bytes()).as_bytes();
+    assert!(runtime.clipboard.is_self_written_current(&digest));
+    assert!(!runtime.clipboard.is_recent_applied(&digest));
+
+    let mut watcher = ClipboardWatcher::new();
+    let mut cache = ClipboardWatchCache::default();
+    let start = Instant::now();
+    // Suppression is not tied to the recent-applied TTL or its 16-entry cap.
+    assert!(
+        runtime
+            .clipboard_watch_tick(&mut watcher, &mut cache, None, start)
+            .is_none()
+    );
+    assert!(
+        runtime
+            .clipboard_watch_tick(
+                &mut watcher,
+                &mut cache,
+                None,
+                start + Duration::from_secs(3600)
+            )
+            .is_none()
+    );
+
+    // Once the clipboard moves on, the self-written slot clears and ordinary
+    // text is offered after the usual debounce.
+    backend.set("ordinary text");
+    let moved = start + Duration::from_secs(3601);
+    assert!(
+        runtime
+            .clipboard_watch_tick(&mut watcher, &mut cache, None, moved)
+            .is_none()
+    );
+    let candidate = runtime
+        .clipboard_watch_tick(
+            &mut watcher,
+            &mut cache,
+            None,
+            moved + Duration::from_secs(1),
+        )
+        .expect("ordinary clipboard text should be offered");
+    assert_eq!(candidate.text, "ordinary text");
+
+    // A manual copy of the JSON after moving away is ordinary input too.
+    backend.set(json);
+    let after = moved + Duration::from_secs(2);
+    assert!(
+        runtime
+            .clipboard_watch_tick(&mut watcher, &mut cache, None, after)
+            .is_none()
+    );
+    let candidate = runtime
+        .clipboard_watch_tick(
+            &mut watcher,
+            &mut cache,
+            None,
+            after + Duration::from_secs(1),
+        )
+        .expect("a manual re-copy should be offered");
+    assert_eq!(candidate.text, json);
+
+    // Export Copy is not treated as received content, so a deliberate manual
+    // share is not rejected as a duplicate.
+    let device = Uuid::now_v7();
+    assert!(
+        runtime
+            .clipboard
+            .begin_outgoing_with_policy(device, json.into(), 1024, true, false)
+            .is_ok()
     );
 }
 
@@ -827,4 +952,75 @@ fn marking_a_share_emits_an_updated_event() {
         }
         other => panic!("expected clipboard update event, got {other:?}"),
     }
+}
+
+#[test]
+fn cached_watcher_tick_during_a_delayed_rule_copy_keeps_the_export_suppressed() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::from_root(dir.path().to_path_buf());
+    paths.ensure().unwrap();
+    let engine = Engine::load(paths).unwrap();
+    let backend = DelayedClipboard::new("old clipboard contents");
+    let runtime = ChatRuntime::with_clipboard(
+        Arc::new(Mutex::new(engine)),
+        Arc::new(EventHub::new()),
+        Arc::new(Notifier::default()),
+        backend.clone(),
+    );
+    let json = r#"{"version":1,"rules":[{"name":"Project","pattern":"PRJ-[0-9]{4}"}]}"#;
+    let digest = *blake3::hash(json.as_bytes()).as_bytes();
+
+    let mut watcher = ClipboardWatcher::new();
+    let mut cache = ClipboardWatchCache::default();
+    watcher.prime("old clipboard contents");
+    let start = Instant::now();
+    // Cache the previous token/text; it is already "seen" so it is not offered.
+    assert!(
+        runtime
+            .clipboard_watch_tick(&mut watcher, &mut cache, Some(7), start)
+            .is_none()
+    );
+
+    let copy_runtime = runtime.clone();
+    let copy = std::thread::spawn(move || copy_runtime.copy_clipboard_text(json));
+    backend.wait_started();
+    // The export Copy has recorded its pending digest and is blocked in the
+    // backend write. A 300 ms tick reuses the cached old clipboard value and
+    // must not clear the pending export guard.
+    assert!(
+        runtime
+            .clipboard_watch_tick(
+                &mut watcher,
+                &mut cache,
+                Some(7),
+                start + Duration::from_millis(300)
+            )
+            .is_none()
+    );
+
+    backend.allow_write();
+    copy.join().unwrap().unwrap();
+    // The write has landed. Ticks over the next debounce window must still
+    // suppress the export.
+    assert!(
+        runtime
+            .clipboard_watch_tick(
+                &mut watcher,
+                &mut cache,
+                Some(8),
+                start + Duration::from_millis(600)
+            )
+            .is_none()
+    );
+    assert!(
+        runtime
+            .clipboard_watch_tick(
+                &mut watcher,
+                &mut cache,
+                Some(8),
+                start + Duration::from_secs(2)
+            )
+            .is_none()
+    );
+    assert!(runtime.clipboard.is_self_written_current(&digest));
 }

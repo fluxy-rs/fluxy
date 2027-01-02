@@ -39,8 +39,8 @@ use uuid::Uuid;
 
 use crate::clipboard::{
     ClipboardAckDraft, ClipboardCandidate, ClipboardContent, ClipboardFollowUp, ClipboardState,
-    ClipboardWatchCache, ClipboardWatcher, IncomingOffer, IncomingOfferMeta, ShareProvenance,
-    SystemClipboard, TextClipboard,
+    ClipboardWatchCache, ClipboardWatcher, IncomingOffer, IncomingOfferMeta, OutgoingPolicy,
+    ShareProvenance, SystemClipboard, TextClipboard,
 };
 use crate::contract::{
     AppEvent, ChatConversationView, ChatDirection, ChatEvent, ChatMessageState, ChatMessageView,

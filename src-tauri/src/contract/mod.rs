@@ -6,6 +6,7 @@
 
 mod contract_commands;
 mod contract_pairing;
+mod contract_rules;
 mod contract_settings;
 mod contract_state;
 mod types;

@@ -3,7 +3,8 @@
 use fluxy_app::{AppConfig, EngineStatus, Error};
 use fluxy_core::{ClipboardPolicy, TrustEntry};
 use fluxy_sensitive::{
-    SensitivityKind as WireSensitivityKind, SensitivityLevel as WireSensitivityLevel,
+    CustomRule, MaskStyle, RuleMatchMode, SensitivityKind as WireSensitivityKind,
+    SensitivityLevel as WireSensitivityLevel,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -731,6 +732,116 @@ impl From<ClipboardSensitivityKind> for WireSensitivityKind {
             ClipboardSensitivityKind::SecretAssignment => Self::SecretAssignment,
             ClipboardSensitivityKind::Custom => Self::Custom,
             ClipboardSensitivityKind::Other => Self::Other,
+        }
+    }
+}
+
+/// How a custom clipboard rule matches text. Regex uses Rust's linear-time
+/// regex syntax; Keyword matches the pattern literally.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipboardRuleMatch {
+    #[default]
+    Regex,
+    Keyword,
+}
+
+impl From<RuleMatchMode> for ClipboardRuleMatch {
+    fn from(value: RuleMatchMode) -> Self {
+        match value {
+            RuleMatchMode::Regex => Self::Regex,
+            RuleMatchMode::Keyword => Self::Keyword,
+        }
+    }
+}
+
+impl From<ClipboardRuleMatch> for RuleMatchMode {
+    fn from(value: ClipboardRuleMatch) -> Self {
+        match value {
+            ClipboardRuleMatch::Regex => Self::Regex,
+            ClipboardRuleMatch::Keyword => Self::Keyword,
+        }
+    }
+}
+
+/// How a custom rule masks its match: completely hidden, or keeping a bounded
+/// number of characters at each end.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ClipboardRuleMask {
+    #[default]
+    Hidden,
+    KeepEnds {
+        head: u8,
+        tail: u8,
+    },
+}
+
+impl From<MaskStyle> for ClipboardRuleMask {
+    fn from(value: MaskStyle) -> Self {
+        match value {
+            MaskStyle::Hidden => Self::Hidden,
+            MaskStyle::KeepEnds { head, tail } => Self::KeepEnds { head, tail },
+        }
+    }
+}
+
+impl From<ClipboardRuleMask> for MaskStyle {
+    fn from(value: ClipboardRuleMask) -> Self {
+        match value {
+            ClipboardRuleMask::Hidden => Self::Hidden,
+            ClipboardRuleMask::KeepEnds { head, tail } => Self::KeepEnds { head, tail },
+        }
+    }
+}
+
+/// One user-defined clipboard detection rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ClipboardCustomRule {
+    /// Local identifier used by the editor; empty or duplicate ids are filled
+    /// with fresh UUIDs when a rule set is saved or imported.
+    pub id: String,
+    pub name: String,
+    pub pattern: String,
+    pub mode: ClipboardRuleMatch,
+    /// Keyword rules only; regex rules express case sensitivity in the pattern.
+    pub case_sensitive: bool,
+    pub kind: ClipboardSensitivityKind,
+    pub mask: ClipboardRuleMask,
+    pub enabled: bool,
+    /// Higher priority runs first among custom rules; built-in rules always run
+    /// first and keep overlapping spans.
+    pub priority: i32,
+}
+
+impl From<CustomRule> for ClipboardCustomRule {
+    fn from(rule: CustomRule) -> Self {
+        Self {
+            id: rule.id,
+            name: rule.name,
+            pattern: rule.pattern,
+            mode: rule.mode.into(),
+            case_sensitive: rule.case_sensitive,
+            kind: ClipboardSensitivityKind::from(rule.kind),
+            mask: rule.mask.into(),
+            enabled: rule.enabled,
+            priority: rule.priority,
+        }
+    }
+}
+
+impl From<ClipboardCustomRule> for CustomRule {
+    fn from(rule: ClipboardCustomRule) -> Self {
+        Self {
+            id: rule.id,
+            name: rule.name,
+            pattern: rule.pattern,
+            mode: rule.mode.into(),
+            case_sensitive: rule.case_sensitive,
+            kind: WireSensitivityKind::from(rule.kind),
+            mask: rule.mask.into(),
+            enabled: rule.enabled,
+            priority: rule.priority,
         }
     }
 }

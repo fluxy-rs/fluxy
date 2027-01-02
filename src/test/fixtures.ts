@@ -2,6 +2,7 @@ import type {
   AppSnapshot,
   ChatConversationView,
   ChatMessageView,
+  ClipboardCustomRule,
   ClipboardReportInfo,
   ClipboardShareView,
   EngineStatusView,
@@ -187,6 +188,23 @@ export function makeClipboardReportInfo(
   return {
     path: "C:\\Users\\test\\AppData\\Roaming\\fluxy\\clipboard-sensitivity-reports.jsonl",
     count: 0,
+    ...overrides,
+  };
+}
+
+export function makeClipboardRule(
+  overrides: Partial<ClipboardCustomRule> = {},
+): ClipboardCustomRule {
+  return {
+    id: "rule-1",
+    name: "Project code",
+    pattern: "PRJ-\\d{6}",
+    mode: "regex",
+    case_sensitive: false,
+    kind: "custom",
+    mask: { type: "hidden" },
+    enabled: true,
+    priority: 0,
     ...overrides,
   };
 }

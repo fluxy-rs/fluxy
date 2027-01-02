@@ -533,3 +533,83 @@ fn manual_marking_is_refused_while_detection_is_off() {
         .unwrap_err();
     assert_eq!(error.code, "clipboard_share_missing");
 }
+
+#[test]
+fn custom_clipboard_rules_validate_persist_and_import() {
+    let (_dir, state) = state_with_trust();
+    let rule = ClipboardCustomRule {
+        id: "rule-project".into(),
+        name: "Project codes".into(),
+        pattern: "PROJ-[0-9]{4}".into(),
+        mode: ClipboardRuleMatch::Regex,
+        case_sensitive: false,
+        kind: ClipboardSensitivityKind::Custom,
+        mask: ClipboardRuleMask::KeepEnds { head: 2, tail: 2 },
+        enabled: true,
+        priority: 5,
+    };
+    assert_eq!(
+        state.save_clipboard_rules(vec![rule.clone()]).unwrap(),
+        vec![rule.clone()]
+    );
+    assert_eq!(state.clipboard_rules().unwrap(), vec![rule.clone()]);
+
+    // Export is a versioned envelope and imports back to the same list.
+    let exported = state.export_clipboard_rules().unwrap();
+    assert!(exported.contains("\"version\": 1"), "{exported}");
+    assert_eq!(state.import_clipboard_rules(&exported).unwrap(), vec![rule]);
+
+    // A bare array is accepted, and a missing id and surrounding name
+    // whitespace are normalized before persistence.
+    let bare = r#"[
+        {"id":"","name":"  Project codes  ","pattern":"PROJ-[0-9]{4}","mode":"regex","kind":"custom","mask":{"type":"keep_ends","head":2,"tail":2},"priority":7}
+    ]"#;
+    let imported = state.import_clipboard_rules(bare).unwrap();
+    assert_eq!(imported.len(), 1);
+    assert!(!imported[0].id.is_empty());
+    assert_eq!(imported[0].name, "Project codes");
+    assert_eq!(
+        imported[0].mask,
+        ClipboardRuleMask::KeepEnds { head: 2, tail: 2 }
+    );
+    assert_eq!(imported[0].priority, 7);
+
+    // An invalid regex or unsupported version is rejected and the previous
+    // list stays in force.
+    let bad = r#"{"version":1,"rules":[{"name":"bad","pattern":"(unclosed","mode":"regex","kind":"custom"}]}"#;
+    let error = state.import_clipboard_rules(bad).unwrap_err();
+    assert_eq!(error.code, "clipboard_rule_invalid");
+    assert!(!error.retryable);
+    assert_eq!(
+        state.import_clipboard_rules("not json").unwrap_err().code,
+        "clipboard_rule_invalid"
+    );
+    let error = state
+        .import_clipboard_rules(r#"{"version":99,"rules":[]}"#)
+        .unwrap_err();
+    assert_eq!(error.code, "clipboard_rule_invalid");
+    assert_eq!(state.clipboard_rules().unwrap().len(), 1);
+
+    // Validation messages count rules from one, and a rejected save or import
+    // never replaces the list that is already stored.
+    let mut invalid = imported[0].clone();
+    invalid.id = "bad-mask".into();
+    invalid.pattern = "x".into();
+    invalid.mask = ClipboardRuleMask::KeepEnds { head: 9, tail: 0 };
+    let error = state.save_clipboard_rules(vec![invalid]).unwrap_err();
+    assert_eq!(error.code, "clipboard_rule_invalid");
+    assert_eq!(error.message, "Rule 1: mask head 9 exceeds maximum 8");
+    let two = r#"[
+        {"name":"ok","pattern":"x","kind":"custom"},
+        {"name":"bad","pattern":"y","kind":"custom","mask":{"type":"keep_ends","head":0,"tail":9}}
+    ]"#;
+    let error = state.import_clipboard_rules(two).unwrap_err();
+    assert_eq!(error.message, "Rule 2: mask tail 9 exceeds maximum 8");
+    let kept = state.clipboard_rules().unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].name, "Project codes");
+    assert_eq!(
+        kept[0].mask,
+        ClipboardRuleMask::KeepEnds { head: 2, tail: 2 }
+    );
+}

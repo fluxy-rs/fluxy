@@ -1,5 +1,6 @@
 import {
   commands,
+  type ClipboardCustomRule,
   type ClipboardManualMark,
   type ClipboardReportInfo,
   type ClipboardShareView,
@@ -21,6 +22,44 @@ export async function setClipboardDetectSensitive(enabled: boolean): Promise<Set
  */
 export async function setClipboardRedactSensitive(enabled: boolean): Promise<SettingsSnapshot> {
   return unwrap(await commands.setClipboardRedactSensitive(enabled));
+}
+
+/** The saved user-defined clipboard detection rules, in stored order. */
+export async function clipboardRulesList(): Promise<ClipboardCustomRule[]> {
+  return unwrap(await commands.clipboardRulesList());
+}
+
+/**
+ * Validate and persist the complete rule list. Empty or duplicate ids are
+ * filled in and names trimmed by the backend; the normalized list comes back.
+ */
+export async function clipboardRulesSave(
+  rules: ClipboardCustomRule[],
+): Promise<ClipboardCustomRule[]> {
+  return unwrap(await commands.clipboardRulesSave(rules));
+}
+
+/**
+ * Parse a rule file (versioned envelope or bare array) and replace the saved
+ * list with it. Invalid input rejects with the backend's detailed message.
+ */
+export async function clipboardRulesImport(json: string): Promise<ClipboardCustomRule[]> {
+  return unwrap(await commands.clipboardRulesImport(json));
+}
+
+/** The saved rules as a pretty-printed versioned JSON envelope. */
+export async function clipboardRulesExport(): Promise<string> {
+  return unwrap(await commands.clipboardRulesExport());
+}
+
+/**
+ * Copy the exported rule JSON to the system clipboard through the backend.
+ * The backend claims the digest so Auto send clipboard does not offer this
+ * app-generated copy to peers; it also avoids WebView clipboard permission
+ * differences. Returns the same JSON the export dialog displayed.
+ */
+export async function clipboardRulesCopy(): Promise<void> {
+  unwrap(await commands.clipboardRulesCopy());
 }
 
 /** Where the local false-positive report file lives and how many entries it has. */

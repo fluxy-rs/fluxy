@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use fluxy_sensitive::classify;
+use fluxy_sensitive::{CustomRule, classify_with_rules};
 use serde_json::json;
 
 use crate::clipboard::ShareProvenance;
@@ -94,12 +94,16 @@ pub fn report_info(data_dir: &Path) -> ClipboardReportInfo {
 /// classifying that raw preview. Full clipboard text is not stored by the state
 /// layer, so the bounded preview is the sample. The caller appends it only for
 /// an explicit report action.
-fn record(share: &ClipboardShareView, provenance: ShareProvenance) -> serde_json::Value {
+fn record(
+    share: &ClipboardShareView,
+    provenance: ShareProvenance,
+    rules: &[CustomRule],
+) -> serde_json::Value {
     let (sample, text) = match share.raw_preview.as_deref() {
         Some(raw) => (raw, Some(raw)),
         None => (share.preview.as_str(), None),
     };
-    let report = classify(sample);
+    let report = classify_with_rules(sample, rules, false);
     let spans: Vec<serde_json::Value> = report
         .spans
         .iter()
@@ -137,12 +141,13 @@ pub fn append_report(
     data_dir: &Path,
     share: &ClipboardShareView,
     provenance: ShareProvenance,
+    rules: &[CustomRule],
 ) -> Result<ClipboardReportInfo, IpcError> {
     fs::create_dir_all(data_dir).map_err(|error| {
         report_unavailable(format!("cannot create the data directory: {error}"))
     })?;
     let path = report_path(data_dir);
-    let mut line = serde_json::to_string(&record(share, provenance)).map_err(|error| {
+    let mut line = serde_json::to_string(&record(share, provenance, rules)).map_err(|error| {
         report_unavailable(format!("cannot encode the false-positive report: {error}"))
     })?;
     line.push('\n');
@@ -231,12 +236,12 @@ mod tests {
             source_mark: crate::clipboard_source::ClipboardSourceMark::KdePasswordManagerHint,
             manual_mark: Some(crate::contract::ClipboardManualMark::Sensitive),
         };
-        let info = append_report(dir.path(), &first, provenance).unwrap();
+        let info = append_report(dir.path(), &first, provenance, &[]).unwrap();
         assert_eq!(info.count, 1);
         assert_eq!(info.path, path.display().to_string());
 
         let second = share(None, "[••••••••]");
-        let info = append_report(dir.path(), &second, ShareProvenance::default()).unwrap();
+        let info = append_report(dir.path(), &second, ShareProvenance::default(), &[]).unwrap();
         assert_eq!(info.count, 2);
 
         let contents = fs::read_to_string(&path).unwrap();
@@ -280,6 +285,7 @@ mod tests {
             dir.path(),
             &share(None, "preview"),
             ShareProvenance::default(),
+            &[],
         )
         .unwrap_err();
         assert_eq!(error.code, "clipboard_report_full");
@@ -294,6 +300,7 @@ mod tests {
             dir.path(),
             &share(None, "preview"),
             ShareProvenance::default(),
+            &[],
         )
         .unwrap();
         let info = clear_reports(dir.path()).unwrap();
@@ -330,6 +337,7 @@ mod tests {
             dir.path(),
             &share(None, "preview"),
             ShareProvenance::default(),
+            &[],
         )
         .unwrap_err();
         assert_eq!(error.code, "clipboard_report_full");
@@ -355,11 +363,52 @@ mod tests {
             dir.path(),
             &share(None, "preview"),
             ShareProvenance::default(),
+            &[],
         )
         .unwrap();
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
+        );
+    }
+
+    #[test]
+    fn report_spans_use_enabled_custom_rules() {
+        use fluxy_sensitive::{CustomRule, MaskStyle, RuleMatchMode, SensitivityKind};
+
+        let dir = tempfile::tempdir().unwrap();
+        let raw = "tag PRJ-1234 end";
+        let rule = CustomRule {
+            id: "project".into(),
+            name: "Project code".into(),
+            pattern: "PRJ-[0-9]{4}".into(),
+            mode: RuleMatchMode::Regex,
+            case_sensitive: false,
+            kind: SensitivityKind::Custom,
+            mask: MaskStyle::KeepEnds { head: 2, tail: 2 },
+            enabled: true,
+            priority: 10,
+        };
+        append_report(
+            dir.path(),
+            &share(Some(raw), "tag PR••••••34 end"),
+            ShareProvenance::default(),
+            std::slice::from_ref(&rule),
+        )
+        .unwrap();
+
+        let contents = fs::read_to_string(report_path(dir.path())).unwrap();
+        let line: serde_json::Value =
+            serde_json::from_str(contents.lines().next().unwrap()).unwrap();
+        let start = raw.find("PRJ-1234").unwrap();
+        let spans = line["spans"].as_array().unwrap();
+        assert!(
+            spans.iter().any(|span| {
+                span["start"] == start
+                    && span["end"] == start + "PRJ-1234".len()
+                    && span["kind"] == "custom"
+            }),
+            "{spans:?}"
         );
     }
 }

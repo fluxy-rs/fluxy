@@ -37,13 +37,14 @@ fn validate_outgoing_text(text: &str, max_bytes: usize) -> Result<(), IpcError> 
     Ok(())
 }
 
-/// Classifier choice for an outgoing value: manual override first, then a
-/// platform source marker, otherwise the content rules.
+/// Classifier choice for an outgoing value: manual override first, then the
+/// content/custom rules, with a platform source marker filling remaining gaps.
 fn outgoing_report(
     text: &str,
     detect: bool,
     source_mark: ClipboardSourceMark,
     manual_mark: Option<ClipboardManualMark>,
+    rules: &[CustomRule],
 ) -> SensitivityReport {
     if !detect {
         return SensitivityReport::default();
@@ -51,8 +52,8 @@ fn outgoing_report(
     match manual_mark {
         Some(ClipboardManualMark::NotSensitive) => SensitivityReport::default(),
         Some(ClipboardManualMark::Sensitive) => manual_sensitive_report(text),
-        None if source_mark.is_marked() => classify_with_source_mark(text, true),
-        None => classify(text),
+        None if source_mark.is_marked() => classify_with_rules(text, rules, true),
+        None => classify_with_rules(text, rules, false),
     }
 }
 
@@ -70,6 +71,9 @@ fn outgoing_raw_preview(
 }
 
 impl ClipboardState {
+    /// Legacy test helper with the default policy and no custom rules.
+    /// Production shares use [`Self::begin_outgoing_with_context`] so the
+    /// user's rules reach classification.
     pub fn begin_outgoing(
         &self,
         device_id: Uuid,
@@ -86,8 +90,8 @@ impl ClipboardState {
 
     /// Like `begin_outgoing`, but with the payload budget the peer negotiated.
     /// Uses the default policy: detect sensitive content, do not redact the
-    /// payload. The chat path calls `begin_outgoing_with_policy` with the
-    /// user's current settings instead.
+    /// payload, and no custom rules. The chat path calls
+    /// [`Self::begin_outgoing_with_context`] with the user's current settings.
     pub fn begin_outgoing_with_limit(
         &self,
         device_id: Uuid,
@@ -106,6 +110,9 @@ impl ClipboardState {
     /// is the masked text: the raw text never enters pending state or the wire.
     /// With detection off, both flags are ignored and the offer is the plain
     /// pre-feature shape.
+    ///
+    /// Legacy/test helper: custom rules are empty here. Production callers
+    /// must use [`Self::begin_outgoing_with_context`].
     pub fn begin_outgoing_with_policy(
         &self,
         device_id: Uuid,
@@ -114,19 +121,25 @@ impl ClipboardState {
         detect: bool,
         redact: bool,
     ) -> Result<ClipboardOfferDraft, IpcError> {
-        self.begin_outgoing_with_source_mark(
+        self.begin_outgoing_with_context(
             device_id,
             text,
             max_bytes,
-            detect,
-            redact,
-            ClipboardSourceMark::None,
+            OutgoingPolicy {
+                detect,
+                redact,
+                source_mark: ClipboardSourceMark::None,
+                rules: &[],
+            },
         )
     }
 
     /// Like `begin_outgoing_with_policy`, but with the platform source marker
     /// captured when the clipboard was read. A manual mark saved for this exact
     /// text overrides both the marker and the content rules.
+    ///
+    /// Legacy/test helper: custom rules are empty here. Production callers
+    /// must use [`Self::begin_outgoing_with_context`].
     pub fn begin_outgoing_with_source_mark(
         &self,
         device_id: Uuid,
@@ -136,6 +149,34 @@ impl ClipboardState {
         redact: bool,
         source_mark: ClipboardSourceMark,
     ) -> Result<ClipboardOfferDraft, IpcError> {
+        self.begin_outgoing_with_context(
+            device_id,
+            text,
+            max_bytes,
+            OutgoingPolicy {
+                detect,
+                redact,
+                source_mark,
+                rules: &[],
+            },
+        )
+    }
+
+    /// Like `begin_outgoing_with_source_mark`, with the user's custom rules
+    /// applied after the built-in rules (and before source-marker gaps).
+    pub fn begin_outgoing_with_context(
+        &self,
+        device_id: Uuid,
+        text: String,
+        max_bytes: usize,
+        policy: OutgoingPolicy<'_>,
+    ) -> Result<ClipboardOfferDraft, IpcError> {
+        let OutgoingPolicy {
+            detect,
+            redact,
+            source_mark,
+            rules,
+        } = policy;
         let max_bytes = max_bytes.clamp(1, fluxy_net::MAX_CLIPBOARD_BYTES);
         validate_outgoing_text(&text, max_bytes)?;
         let manual_mark = if detect {
@@ -143,7 +184,7 @@ impl ClipboardState {
         } else {
             None
         };
-        let report = outgoing_report(&text, detect, source_mark, manual_mark);
+        let report = outgoing_report(&text, detect, source_mark, manual_mark, rules);
         let sensitive = detect && report.is_sensitive();
         let masked = if sensitive {
             apply_masks(&text, &report)
@@ -231,7 +272,10 @@ impl ClipboardState {
     ///
     /// This legacy-shaped entry point takes a raw or already-masked preview
     /// without metadata: it classifies the preview locally (the old-sender
-    /// fallback) and then delegates to [`Self::receive_offer_with_meta`].
+    /// fallback) and then delegates to [`Self::receive_offer_with_meta`]. It is
+    /// kept for tests and carries no custom rules; production receive paths
+    /// classify with the current rules before calling
+    /// [`Self::receive_offer_with_meta`].
     pub fn receive_offer(
         &self,
         device_id: Uuid,
@@ -241,7 +285,7 @@ impl ClipboardState {
         preview: String,
         ttl_ms: u64,
     ) -> Vec<ClipboardEvent> {
-        let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(&preview);
+        let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(&preview, &[]);
         self.receive_offer_with_meta(
             device_id,
             IncomingOffer {

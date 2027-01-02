@@ -115,8 +115,11 @@ impl ClipboardState {
                 ),
             );
         }
+        let _gate = self.lock_write_gate();
+        let seq = self.begin_self_written(digest);
         match self.backend.write_text(&text) {
             Ok(()) => {
+                self.settle_self_written(seq, digest);
                 self.complete_applied(digest, true);
                 self.update_share(offer_id, |share| {
                     share.state = ClipboardShareState::Applied;
@@ -139,6 +142,7 @@ impl ClipboardState {
             }
             Err(error) => {
                 self.complete_applied(digest, false);
+                self.handle_self_written_error(seq, &error);
                 self.mark_share_failed(offer_id, "clipboard_write_failed", &error);
                 (
                     vec![ClipboardEvent::ApplyFailed {

@@ -5,6 +5,7 @@ import type {
   AppSnapshot,
   ChatConversationView,
   ChatMessageView,
+  ClipboardCustomRule,
   ClipboardManualMark,
   ClipboardReceivePolicy,
   ClipboardReportInfo,
@@ -83,6 +84,11 @@ export type EngineContextValue = {
   setClipboardDetectSensitive: (enabled: boolean) => Promise<SettingsSnapshot>;
   setClipboardRedactSensitive: (enabled: boolean) => Promise<SettingsSnapshot>;
   clipboardReportsInfo: () => Promise<ClipboardReportInfo>;
+  clipboardRulesList: () => Promise<ClipboardCustomRule[]>;
+  clipboardRulesSave: (rules: ClipboardCustomRule[]) => Promise<ClipboardCustomRule[]>;
+  clipboardRulesImport: (json: string) => Promise<ClipboardCustomRule[]>;
+  clipboardRulesExport: () => Promise<string>;
+  clipboardRulesCopy: () => Promise<void>;
   reportClipboardFalsePositive: (offerId: string) => Promise<ClipboardReportInfo>;
   clearClipboardReports: () => Promise<ClipboardReportInfo>;
   openClipboardReports: () => Promise<void>;

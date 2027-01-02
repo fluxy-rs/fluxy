@@ -124,7 +124,12 @@ pub fn assert_one(
     let report = classify_checked(text);
     assert_eq!(
         report.spans,
-        vec![SensitiveSpan { start, end, kind }],
+        vec![SensitiveSpan {
+            start,
+            end,
+            kind,
+            mask: None
+        }],
         "spans for {text:?}"
     );
     assert_eq!(report.kinds, vec![kind], "kinds for {text:?}");
@@ -156,7 +161,12 @@ pub fn assert_spans(
     let report = classify_checked(text);
     let spans: Vec<SensitiveSpan> = expected
         .iter()
-        .map(|&(start, end, kind)| SensitiveSpan { start, end, kind })
+        .map(|&(start, end, kind)| SensitiveSpan {
+            start,
+            end,
+            kind,
+            mask: None,
+        })
         .collect();
     assert_eq!(report.spans, spans, "spans for {text:?}");
     let mut kinds = Vec::new();

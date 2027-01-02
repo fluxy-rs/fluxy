@@ -104,6 +104,50 @@ share cannot be marked not sensitive, but marking it sensitive hides any
 remaining partial mask (for example a card's last four digits). Both kinds of
 manual mark require sensitive-content detection to be on.
 
+**Custom rules** are managed under **Clipboard → Sensitive content → Custom
+rules**. Each rule has a name, a pattern, a match mode, a sensitivity kind, a
+mask, an enabled switch, and a priority. **Keyword** matches the pattern as
+literal text and has a case-sensitivity switch; **Regex** uses Rust regular
+expression syntax (lookaround and backreferences are unsupported) with no
+separate case switch. A pattern that can match empty or zero-width text (for
+example `a*` or `\b` alone) is rejected; boundary assertions inside a consuming
+pattern such as `^foo` are allowed. **Hide completely** masks the whole match;
+**Keep ends** keeps 0–8 characters at the start and end (not both zero) and
+fully hides text no longer than those two lengths combined, even if a
+higher-priority span splits the match; for a longer split match, only the
+original start and end fragments keep their reveal and the rest stays hidden. Higher priority (from
+-100 to 100) runs first, ties keep their saved order, and built-in rules always
+win overlapping text; platform source markers still mask every byte no rule
+claimed. Rules take effect only while sensitive-content detection is on, apply
+to new sends and to local classification of received previews, and feed
+send-time redaction, false-positive report spans, and `fluxy clipboard`, which
+also reads the same saved rules. They do not rewrite existing history or offers
+already exchanged. Local rules run on this device; a preview a peer marked
+sensitive (or already redacted) is trusted as sent and is not re-classified with
+yours, while an older sender or a peer reporting Normal is classified locally
+with your rules. A rule can overmatch, and a keep-ends mask deliberately reveals
+the characters you selected for that match.
+
+The list is stored only in your local `config.json` and is never synced or
+uploaded. **Import** accepts pasted exported JSON (the versioned
+`{"version":1,"rules":[...]}` envelope or a bare array) and replaces the whole
+list; invalid JSON or an unsupported version is rejected without changing the
+rules already saved. Missing or duplicate ids are filled with local ids and
+names are trimmed. **Export** opens the versioned JSON in a dialog; select
+**Copy** to put it on the clipboard. Because the JSON contains the patterns,
+review it before sharing. **Copy** writes through Fluxy, which tells Auto send
+clipboard to ignore that copy for as long as it stays on the clipboard; the copy
+is not treated as received content, so you can still share it manually. Once
+the clipboard moves to other content and you copy the JSON yourself, it counts
+as ordinary clipboard text and Auto send clipboard can share it. A failed or
+timed-out Copy can leave that JSON conservatively ignored for the session,
+because its queued write might still land. Limits are 64 rules, 48 characters for a name, 256
+characters for a pattern, and 1 MiB of compiled regex memory per rule. A rule
+that matches more than 4096 times hides the remaining bytes not already covered
+by built-in or earlier custom-rule spans, even when the rule uses keep ends;
+those spans keep their own masks. A malformed or invalid rule in `config.json`
+is dropped when the app starts, while other settings and valid rules are kept.
+
 When a masked item is actually not sensitive, use **Report false positive** on
 the item. This appends one entry to
 `clipboard-sensitivity-reports.jsonl` in the application data directory. Open
@@ -112,9 +156,9 @@ open the file (a desktop action), or clear it; the section explains that the
 file may contain clipboard content. The app never uploads it: review the file,
 remove anything sensitive, and attach it to an issue manually. Each JSON line
 uses report schema 2 and records the share's sensitivity kinds, the spans found
-by re-classifying the stored preview (so marker-only or manually marked spans
-can be absent), the platform, and `source_mark` / `manual_mark` when
-classification used one.
+by re-classifying the stored preview with the built-in and currently enabled
+custom rules (so marker-only or manually marked spans can be absent), the
+platform, and `source_mark` / `manual_mark` when classification used one.
 
 | Per-device policy | Behaviour |
 | --- | --- |

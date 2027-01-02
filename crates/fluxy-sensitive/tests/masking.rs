@@ -5,7 +5,7 @@ mod common;
 
 use common::check;
 use fluxy_sensitive::{
-    SensitiveSpan, SensitivityKind,
+    MaskStyle, SensitiveSpan, SensitivityKind,
     SensitivityKind::*,
     SensitivityLevel,
     SensitivityLevel::{Normal, Secret},
@@ -168,7 +168,30 @@ fn report(level: SensitivityLevel, spans: &[(usize, usize, SensitivityKind)]) ->
         kinds: Vec::new(),
         spans: spans
             .iter()
-            .map(|&(start, end, kind)| SensitiveSpan { start, end, kind })
+            .map(|&(start, end, kind)| SensitiveSpan {
+                start,
+                end,
+                kind,
+                mask: None,
+            })
+            .collect(),
+    }
+}
+
+fn report_with_mask(
+    spans: &[(usize, usize, SensitivityKind, Option<MaskStyle>)],
+) -> SensitivityReport {
+    SensitivityReport {
+        level: Secret,
+        kinds: Vec::new(),
+        spans: spans
+            .iter()
+            .map(|&(start, end, kind, mask)| SensitiveSpan {
+                start,
+                end,
+                kind,
+                mask,
+            })
             .collect(),
     }
 }
@@ -355,6 +378,125 @@ fn apply_masks_never_panics_for_pairs_of_arbitrary_ranges() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Per-span mask overrides
+// ---------------------------------------------------------------------------
+
+fn keep_ends_mask(value: &str, head: u8, tail: u8) -> String {
+    apply_masks(
+        value,
+        &report_with_mask(&[(
+            0,
+            value.len(),
+            Custom,
+            Some(MaskStyle::KeepEnds { head, tail }),
+        )]),
+    )
+}
+
+#[test]
+fn hidden_override_hides_kinds_that_normally_reveal_characters() {
+    for (value, kind) in [
+        ("4111 1111 1111 1111", BankCard),
+        ("123456", Otp),
+        ("sk-abcdefghij", ApiKey),
+    ] {
+        let hidden = report_with_mask(&[(0, value.len(), kind, Some(MaskStyle::Hidden))]);
+        assert_eq!(apply_masks(value, &hidden), HIDDEN, "{kind:?}");
+        // Without an override the kind keeps its normal mask.
+        let normal = report_with_mask(&[(0, value.len(), kind, None)]);
+        assert_eq!(
+            apply_masks(value, &normal),
+            mask_kind(value, kind),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn keep_ends_mask_reveals_only_the_requested_ends() {
+    assert_eq!(keep_ends_mask("hunter2", 2, 2), "hu••••••r2");
+    assert_eq!(keep_ends_mask("hunter2", 0, 4), "••••••ter2");
+    assert_eq!(keep_ends_mask("hunter2", 4, 0), "hunt••••••");
+    assert_eq!(keep_ends_mask("hunter2", 0, 0), HIDDEN);
+    assert_eq!(keep_ends_mask("hunter2", 1, 1), "h••••••2");
+    // The ends count Unicode characters, not bytes.
+    assert_eq!(keep_ends_mask("密码abc", 1, 1), "密••••••c");
+    assert_eq!(keep_ends_mask("a验证码b", 1, 1), "a••••••b");
+    assert_eq!(keep_ends_mask("🔐🔑abc🔒", 2, 1), "🔐🔑••••••🔒");
+    // The maximum keep on each end still hides the middle of a longer value.
+    assert_eq!(
+        keep_ends_mask("abcdefghijklmnopq", 8, 8),
+        "abcdefgh••••••jklmnopq"
+    );
+    assert_eq!(keep_ends_mask("abcdefghijklmnop", 8, 8), HIDDEN);
+}
+
+#[test]
+fn keep_ends_mask_never_reveals_the_whole_value() {
+    for (value, head, tail) in [
+        ("abc", 2, 2),
+        ("abcd", 2, 2),
+        ("abcd", 4, 0),
+        ("abcd", 0, 4),
+        ("a", 1, 0),
+        ("a", 0, 1),
+        ("a", 1, 1),
+        ("密", 1, 0),
+        ("密码", 2, 0),
+        ("密码", 0, 2),
+        ("🔐", 1, 0),
+        ("abcdefgh", 8, 0),
+        ("abcdefgh", 0, 8),
+    ] {
+        assert_eq!(
+            keep_ends_mask(value, head, tail),
+            HIDDEN,
+            "{value:?} {head}/{tail}"
+        );
+    }
+    // One character beyond the kept ends starts revealing again.
+    assert_eq!(keep_ends_mask("abcde", 2, 2), "ab••••••de");
+    assert_eq!(keep_ends_mask("ab", 1, 0), "a••••••");
+    assert_eq!(keep_ends_mask("密码", 1, 0), "密••••••");
+    assert_eq!(keep_ends_mask("密码", 0, 1), "••••••码");
+    assert_eq!(keep_ends_mask("abcdefghi", 8, 0), "abcdefgh••••••");
+}
+
+#[test]
+fn mask_overrides_survive_span_ordering_and_duplicate_resolution() {
+    let text = "0123456789";
+    let masked = apply_masks(
+        text,
+        &report_with_mask(&[
+            (
+                7,
+                9,
+                BankCard,
+                Some(MaskStyle::KeepEnds { head: 1, tail: 0 }),
+            ),
+            (1, 3, SecretAssignment, Some(MaskStyle::Hidden)),
+            (2, 5, Otp, Some(MaskStyle::Hidden)),
+        ]),
+    );
+    assert_eq!(masked, "0[••••••••]34567••••••9");
+
+    // The wider span at the same start wins and keeps its override.
+    let masked = apply_masks(
+        text,
+        &report_with_mask(&[
+            (2, 5, Otp, Some(MaskStyle::Hidden)),
+            (
+                2,
+                8,
+                SecretAssignment,
+                Some(MaskStyle::KeepEnds { head: 2, tail: 2 }),
+            ),
+        ]),
+    );
+    assert_eq!(masked, "0123••••••6789");
 }
 
 // ---------------------------------------------------------------------------
