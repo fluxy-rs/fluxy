@@ -353,14 +353,15 @@ fn build_rule_regex(rule: &CustomRule) -> Result<Regex, String> {
 ///
 /// `sort_by` is stable, so rules with the same priority keep their input order.
 fn apply_custom_rules(text: &str, rules: &[CustomRule], spans: &mut Vec<SensitiveSpan>) {
+    // Direct API callers can bypass the command layer's list validation; only
+    // the first MAX_CUSTOM_RULES valid, enabled rules in input order are
+    // evaluated before priority sorting.
     let mut ordered: Vec<&CustomRule> = rules
         .iter()
         .filter(|rule| rule.enabled && validate_rule_fields(rule, 0).is_ok())
+        .take(MAX_CUSTOM_RULES)
         .collect();
     ordered.sort_by_key(|rule| Reverse(rule.priority));
-    // Direct API callers can bypass the command layer's list validation; only
-    // the first MAX_CUSTOM_RULES (in their input order) are evaluated.
-    ordered.truncate(MAX_CUSTOM_RULES);
     for rule in ordered {
         let Ok(regex) = build_rule_regex(rule) else {
             continue;
