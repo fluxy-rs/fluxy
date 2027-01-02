@@ -9,7 +9,7 @@ them in order; a failure stops the release rather than being noted and skipped.
 | --- | --- | --- | --- |
 | 1 | Formatting | `cargo fmt --all --check` | exit 0 |
 | 2 | Lints | `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
-| 3 | Rust tests | `cargo test --workspace --exclude udp-chaos` | 728 passed, 3 ignored |
+| 3 | Rust tests | `cargo test --workspace --exclude udp-chaos` | 732 passed, 3 ignored |
 | 4 | Fuzz campaign | `FLUXY_FUZZ_ITERATIONS=35000000 cargo test -p fluxy-core --release --test decoder_fuzz` | no panic, ~10 minutes |
 | 5 | Frontend | `bun run check && bun run test:frontend && bun run check:security && bun run build` | 43 files / 246 tests pass |
 | 6 | CLI acceptance | `bun run test:e2e` | 5 steps pass |
@@ -39,7 +39,7 @@ them in order; a failure stops the release rather than being noted and skipped.
 | 18 | Nested 10 GiB folder and a 10k-file folder (T-13) | a second host |
 | 19 | Tray restore, close-to-tray, login start, notification delivery | each target OS |
 | 20 | Network interface switch: sessions drop, transfers resume | one host with two adapters |
-| 20a | Update check and download on a release build: desktop reaches the release list, downloads and installs; Android lists, fetches and verifies the APK | each desktop target + an Android device |
+| 20a | Update check and download on a release build: GitCode `releases.json` lists the mirrored version, desktop reaches the signed manifest and installs; Android fetches and verifies the APK | each desktop target + an Android device |
 
 ## 4. Documentation
 
