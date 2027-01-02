@@ -222,8 +222,15 @@ because it arrived.
    clipboard source marker, or a session manual mark) and attach `sensitivity`
    (UNSPECIFIED / NORMAL / PERSONAL / SECRET / EPHEMERAL),
    `sensitivity_kinds` (password, API key, private key, JWT, OTP, bank card,
-   national ID, credential URL, secret assignment, custom, other),
-   `content_redacted`, and `raw_preview`. Older peers ignore these fields.
+   national ID, credential URL, secret assignment, custom, other, IBAN,
+   high-entropy token), `content_redacted`, and `raw_preview`. Older peers ignore
+   these fields. The two newest kind values (IBAN = 12, high-entropy token = 13)
+   were appended after `other = 11`; a receiver that does not know a kind value
+   ignores just that value and still keeps the sensitivity level and any known
+   kinds, so adding them did not change the wire layout. National ID covers the
+   existing Chinese resident ID plus Aadhaar and CPF detection; IBAN adds its
+   own kind. The high-entropy heuristic is an opt-in local classification input
+   on the sender; its kind is only metadata on the wire.
    Custom rules are a local classification input only: they add no wire field,
    and exported rule JSON is user-managed data rather than part of the clipboard
    protocol. The export Copy action writes it as self-written text that the

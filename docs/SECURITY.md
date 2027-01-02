@@ -210,9 +210,12 @@ is not a claim that any risk is eliminated.
 - Chat and clipboard text are memory-only; logs do not record message or
   clipboard bodies. Clipboard offers carry a bounded preview. Newer senders
   classify sensitive spans locally (private keys, JWTs, API keys, credential
-  URLs, secret assignments, bank card numbers, Chinese resident ID numbers, and
-  verification codes with context), mask them in the default preview, and label
-  the offer. Classification can also come from a platform source marker (Linux
+  URLs, secret assignments, bank card numbers including issuer-prefixed 12-digit
+  Maestro forms, IBANs checked against an ISO 13616 country-length table and
+  mod-97, Chinese resident ID numbers, Indian Aadhaar numbers with a Verhoeff
+  check digit, Brazilian CPF numbers with both mod-11 check digits and required
+  context for the bare form, and verification codes with context), mask them in
+  the default preview, and label the offer. Classification can also come from a platform source marker (Linux
   X11 KDE password-manager hint, macOS concealed pasteboard types, Windows
   clipboard exclusion formats, Android `EXTRA_IS_SENSITIVE`) or a session-local
   manual mark; both are best effort, and manual marks are keyed by content
@@ -234,7 +237,19 @@ is not a claim that any risk is eliminated.
   redaction masks only spans the detector recognised: an undetected secret (for
   example a standalone six-digit code without OTP context) can still be sent,
   and while detection is off both senders transmit the original text even if the
-  redaction preference remains on. Users can turn detection and masking off, and
+  redaction preference remains on. An opt-in high-entropy heuristic is off by
+  default (`clipboard_high_entropy_detection`, UI switch, ignored while detection
+  is off). When enabled it flags prefixless 24–128-character base64/URL-safe
+  tokens containing letters and digits with Shannon entropy of at least 4.0
+  bits/character, excluding pure hex hashes, canonical UUIDs, URL/path/e-mail
+  context, and ordinary words. It runs only after built-in and custom-rule
+  matches so stronger spans keep precedence, and hides matches completely. It is
+  a low-confidence heuristic that may overmatch; false-positive reporting is the
+  correction path. The new IBAN (12) and high-entropy (13) kind values are
+  appended to the proto enum; older receivers drop an unknown kind value
+  individually while keeping the separately carried sensitivity level. The
+  switch has a serde default of false so older configs load unchanged. Users can
+  turn detection and masking off, and
   a user-reported false
   positive is written only to a local report file the user reviews and uploads
   manually (the app never uploads it); the file uses schema 2 and stores the
@@ -328,6 +343,7 @@ is not a claim that any risk is eliminated.
 | Dialog focus boundary | Live rotation dialog: initial focus, Tab wrap, Escape close, and focus restore to trigger |
 | Pairing UI gate | Live app/CLI pairing in both directions: matching SAS, confirmation disabled until acknowledgement, trust only after confirm; settings removal and discovery diagnostics exercised |
 | Clipboard consent and integrity | `crates/fluxy-net/src/session.rs` test `clipboard_offer_text_and_ack_round_trip`; fourteen `src-tauri/src/clipboard.rs` tests cover the accept-before-text gate, digest mismatch, rejection, oversized offer, revoke, apply-once, digest deduplication, and the watcher debounce/echo/duplicate rules; `contract` test `clipboard_policy_is_per_device_and_persisted` verifies persistence and the trust event; `chat` test `the_watcher_never_sends_received_content_back` drives the T-10 loop case over a fake clipboard; live CLI-to-app tests exercised auto-apply, manual acceptance, reject, and duplicate rejection, with the system clipboard checked before and after |
+| Expanded clipboard detection | `crates/fluxy-sensitive/tests/{banking,regional_ids,high_entropy}.rs` cover IBAN validation/mask/country lengths and embedded rejection, 12-digit Maestro prefix plus Luhn, Aadhaar Verhoeff/grouping, CPF formatted/context forms, high-entropy length/entropy thresholds, hash/UUID/URL exclusions, ordering, and default-off behavior; `crates/fluxy-proto` and `crates/fluxy-net` tests pin the appended enum values and unknown-kind filtering; `src-tauri/src/contract` tests cover the persisted high-entropy switch and kind mapping; frontend tests cover the toggle/disabled/failure states and new kind badges |
 | Custom clipboard rules | `crates/fluxy-sensitive/tests/custom_rules.rs` covers regex/keyword matching, case handling, kind and mask output, priority ordering and overlap filling, validation limits, sanitization, source-marker and manual-mark interaction, and serialization; `crates/fluxy-app/src/config.rs` covers defaults, persistence, id/name normalization, and dropping malformed or invalid rules individually on load; `src-tauri/src/contract` tests cover strict save, export/import envelope and bare-array forms, invalid-import rejection without replacing saved rules, and 1-based validation errors; `src-tauri/src/clipboard_tests.rs` covers outgoing and legacy-preview masking with custom rules; `src-tauri/src/chat_tests.rs` verifies the exported rules copy stays suppressed while on the clipboard, clears when the clipboard moves on, and remains manually shareable, and `src-tauri/src/clipboard_tests.rs` covers suppression across recent-cache eviction, TTL-scale time, connection reset, pre-write watcher observations, stale reads after settle, empty/oversized clearing, moving to another self-written value, no-eviction guards, repeated texts, concurrent writers, definite failures, and late completions; `src-tauri/src/clipboard_reports.rs` verifies custom-rule spans in false-positive reports; frontend tests cover the rule list, editor validation, toggles, deletion, import/export dialogs, and loading/error/empty states |
 | Notification privacy and focus | `src-tauri/src/notify.rs` tests bound and control-strip labels, peer names, and file names, keep the placeholders, mute the whole path, and coalesce a same-device transfer burst to one dispatch per outcome; `src-tauri/tests/native_shell.rs` verifies the camel-case label contract; a transfer outcome notification carries the file name and the peer name and never file content, and a user cancel raises none; live minimized-window notification contained no message body and focused-window delivery was suppressed |
 | Cross-platform main path | `scripts/e2e/e2e.mjs` local scenario pairs, chats, exercises the clipboard consent rejection, restarts the server to prove trust persistence without a second SAS, rejects an unknown device, and refuses a loopback listener without the dev flag; the CI `e2e` matrix runs it on Ubuntu, macOS, and Windows |
