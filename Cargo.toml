@@ -63,17 +63,20 @@ bytes = "1"
 clap = { version = "4", features = ["derive"] }
 default-net = "0.22"
 dirs = "7"
-if-addrs = "0.15"
+if-addrs = "0.16"
 libc = "0.2"
-mdns-sd = "0.21"
+mdns-sd = "0.23"
 quinn = { version = "0.11", default-features = false, features = ["log", "runtime-tokio", "rustls-ring"] }
 rcgen = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-pki-types = "1"
 socket2 = "0.6"
-specta = "=2.0.0-rc.25"
-specta-typescript = "=0.0.12"
-tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
+# tauri-specta 2.0.0 and specta-typescript 0.1.0 both pin specta =2.0.0; the
+# newer specta 2.0.1 / specta-typescript 0.1.1 pair needs a matching tauri-specta
+# release, which does not exist yet. Move all three together when it lands.
+specta = "=2.0.0"
+specta-typescript = "=0.1.0"
+tauri-specta = { version = "2.0.0", features = ["derive", "typescript"] }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1"

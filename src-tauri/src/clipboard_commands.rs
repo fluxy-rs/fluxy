@@ -10,7 +10,6 @@ use crate::contract::{
 /// Turn the sensitive-content detection and preview-masking master switch on
 /// or off. Off restores the pre-feature behaviour for the next offer.
 #[tauri::command]
-#[specta::specta]
 pub fn set_clipboard_detect_sensitive(
     state: State<'_, AppState>,
     enabled: bool,
@@ -21,7 +20,6 @@ pub fn set_clipboard_detect_sensitive(
 /// Redact sensitive spans from the transmitted payload as well. Off by
 /// default; ignored while detection is off.
 #[tauri::command]
-#[specta::specta]
 pub fn set_clipboard_redact_sensitive(
     state: State<'_, AppState>,
     enabled: bool,
@@ -32,7 +30,6 @@ pub fn set_clipboard_redact_sensitive(
 /// Enable the opt-in low-confidence high-entropy heuristic. Off by default
 /// and ignored while sensitive-content detection is off.
 #[tauri::command]
-#[specta::specta]
 pub fn set_clipboard_high_entropy_detection(
     state: State<'_, AppState>,
     enabled: bool,
@@ -43,7 +40,6 @@ pub fn set_clipboard_high_entropy_detection(
 /// Where the local false-positive report file lives and how many entries it
 /// has. Nothing is uploaded from here.
 #[tauri::command]
-#[specta::specta]
 pub fn clipboard_reports_info(state: State<'_, AppState>) -> Result<ClipboardReportInfo, IpcError> {
     let dir = state
         .engine_data_dir()
@@ -55,7 +51,6 @@ pub fn clipboard_reports_info(state: State<'_, AppState>) -> Result<ClipboardRep
 /// the file, checks it contains nothing sensitive, then attaches it to an
 /// issue manually; the app never uploads it.
 #[tauri::command]
-#[specta::specta]
 pub fn clipboard_report_false_positive(
     state: State<'_, AppState>,
     offer_id: String,
@@ -66,7 +61,6 @@ pub fn clipboard_report_false_positive(
 /// Mark the value currently on the clipboard as sensitive or not sensitive for
 /// this session. The next sends of that exact text follow the mark.
 #[tauri::command]
-#[specta::specta]
 pub async fn clipboard_mark_current(
     state: State<'_, AppState>,
     mark: ClipboardManualMark,
@@ -80,7 +74,6 @@ pub async fn clipboard_mark_current(
 
 /// Override one retained share's sensitivity for local display and reports.
 #[tauri::command]
-#[specta::specta]
 pub fn clipboard_mark_share(
     state: State<'_, AppState>,
     offer_id: String,
@@ -91,7 +84,6 @@ pub fn clipboard_mark_share(
 
 /// Remove the local false-positive report file. User-initiated from settings.
 #[tauri::command]
-#[specta::specta]
 pub fn clipboard_reports_clear(
     state: State<'_, AppState>,
 ) -> Result<ClipboardReportInfo, IpcError> {
@@ -103,7 +95,6 @@ pub fn clipboard_reports_clear(
 
 /// The saved user-defined clipboard rules.
 #[tauri::command]
-#[specta::specta]
 pub fn clipboard_rules_list(
     state: State<'_, AppState>,
 ) -> Result<Vec<ClipboardCustomRule>, IpcError> {
@@ -112,7 +103,6 @@ pub fn clipboard_rules_list(
 
 /// Validate and persist a complete list of user-defined clipboard rules.
 #[tauri::command]
-#[specta::specta]
 pub fn clipboard_rules_save(
     state: State<'_, AppState>,
     rules: Vec<ClipboardCustomRule>,
@@ -122,7 +112,6 @@ pub fn clipboard_rules_save(
 
 /// Import a rule file (versioned envelope or bare array) and replace the list.
 #[tauri::command]
-#[specta::specta]
 pub fn clipboard_rules_import(
     state: State<'_, AppState>,
     json: String,
@@ -132,7 +121,6 @@ pub fn clipboard_rules_import(
 
 /// Export the saved rules as a versioned JSON envelope for sharing/backup.
 #[tauri::command]
-#[specta::specta]
 pub fn clipboard_rules_export(state: State<'_, AppState>) -> Result<String, IpcError> {
     state.export_clipboard_rules()
 }
@@ -141,7 +129,6 @@ pub fn clipboard_rules_export(state: State<'_, AppState>) -> Result<String, IpcE
 /// clipboard state. The write claims the digest so Auto send clipboard skips
 /// this app-generated copy instead of offering the rule patterns to peers.
 #[tauri::command]
-#[specta::specta]
 pub async fn clipboard_rules_copy(state: State<'_, AppState>) -> Result<(), IpcError> {
     let json = state.export_clipboard_rules()?;
     let chat = state.chat.clone();
@@ -152,7 +139,6 @@ pub async fn clipboard_rules_copy(state: State<'_, AppState>) -> Result<(), IpcE
 /// review it before attaching it to an issue. Android cannot open arbitrary
 /// files; the path is still shown in settings.
 #[tauri::command]
-#[specta::specta]
 pub async fn open_clipboard_reports(state: State<'_, AppState>) -> Result<(), IpcError> {
     #[cfg(target_os = "android")]
     {

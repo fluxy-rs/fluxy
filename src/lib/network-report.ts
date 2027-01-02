@@ -62,6 +62,6 @@ export function rebindReport(view: NetworkStatusView, t: Translator, locale: Loc
   if (view.rebind_count === 0) return t("network.rebindNever");
   const base = t("network.rebindCount", { count: view.rebind_count });
   const last = view.last_rebind_ms;
-  if (last === null) return base;
+  if (last == null) return base;
   return `${base} · ${t("network.rebindLast", { time: formatTime(last, locale) })}`;
 }

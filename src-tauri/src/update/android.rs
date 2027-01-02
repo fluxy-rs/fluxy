@@ -69,6 +69,7 @@ pub fn apk_path(app: &AppHandle, version: &str) -> Result<PathBuf, String> {
 }
 
 async fn fetch_manifest(url: &str) -> Result<Manifest, String> {
+    fluxy_net::install_crypto_provider();
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
@@ -127,6 +128,7 @@ pub async fn install(
     pending: &PendingApk,
     pubkey: &str,
 ) -> Result<PathBuf, String> {
+    fluxy_net::install_crypto_provider();
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(300))
         .build()

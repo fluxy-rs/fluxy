@@ -7,12 +7,12 @@ links = "tauri-plugin-fluxy-mobile"
 license = "MIT"
 
 [build-dependencies]
-tauri-plugin = { version = "2", features = ["build"] }
+tauri-plugin = { version = "2.8", features = ["build"] }
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = "2.12"
+tauri = "2.13"
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 

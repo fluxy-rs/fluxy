@@ -24,7 +24,7 @@ export function buildPreviews(
   const byDevice = new Map<string, DevicePreview>();
   for (const conversation of conversations) {
     byDevice.set(conversation.device_id, {
-      label: conversation.last_message,
+      label: conversation.last_message ?? null,
       at: conversation.last_at_ms,
       file: false,
       textAt: conversation.last_at_ms,

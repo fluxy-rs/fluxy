@@ -181,6 +181,9 @@ pub fn manifest_url(source: UpdateSource, tag: &str, github_manifest: &str) -> S
 }
 
 async fn fetch_release_list() -> Result<Vec<Release>> {
+    // reqwest is built with `rustls-no-provider`; install ring before the first
+    // client is built, as the updater plugin does for its own client.
+    fluxy_net::install_crypto_provider();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()?;

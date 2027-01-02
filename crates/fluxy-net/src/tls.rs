@@ -16,6 +16,29 @@ use fluxy_core::{Error, ErrorCode};
 pub const ALPN: &[u8] = b"fluxy/1";
 pub const SERVER_NAME: &str = "fluxy.local";
 
+/// The ring-backed provider shared by the pinned QUIC transport and the
+/// updater's HTTPS client.
+///
+/// rustls deprecated `ring::default_provider` in 0.23.48 because ring has no
+/// post-quantum key exchange, but the workspace stays on ring: quinn is built
+/// with `rustls-ring` and the updater plugin already installs ring as the
+/// process provider. Both configs below pass the provider explicitly, so this
+/// only decides which algorithms they use.
+#[allow(deprecated)]
+fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
+/// Install the ring provider as the process default when nothing has yet.
+///
+/// reqwest is built with `rustls-no-provider` (matching the updater plugin) and
+/// panics if it has to build a TLS client without a process provider.
+pub fn install_crypto_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = crypto_provider().install_default();
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum TlsError {
     #[error("certificate generation failed: {0}")]
@@ -231,13 +254,15 @@ impl TlsIdentity {
 }
 
 pub fn server_config(identity: &TlsIdentity) -> Result<ServerConfig, TlsError> {
-    let provider = rustls::crypto::ring::default_provider();
+    let provider = crypto_provider();
     let algs = provider.signature_verification_algorithms;
     let client_verifier = Arc::new(AnyClientCertVerifier {
         algs,
         schemes: algs.supported_schemes(),
     });
-    let mut crypto = rustls::ServerConfig::builder()
+    let mut crypto = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| TlsError::Config(e.to_string()))?
         .with_client_cert_verifier(client_verifier)
         .with_single_cert(vec![identity.cert()], identity.private_key())
         .map_err(|e| TlsError::Config(e.to_string()))?;
@@ -252,14 +277,16 @@ pub fn client_config(
     identity: &TlsIdentity,
     expected_fingerprint: [u8; 32],
 ) -> Result<ClientConfig, TlsError> {
-    let provider = rustls::crypto::ring::default_provider();
+    let provider = crypto_provider();
     let algs = provider.signature_verification_algorithms;
     let verifier = Arc::new(PinnedVerifier {
         expected: expected_fingerprint,
         algs,
         schemes: algs.supported_schemes(),
     });
-    let mut crypto = rustls::ClientConfig::builder()
+    let mut crypto = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| TlsError::Config(e.to_string()))?
         .dangerous()
         .with_custom_certificate_verifier(verifier)
         .with_client_auth_cert(vec![identity.cert()], identity.private_key())
@@ -431,7 +458,7 @@ mod tests {
     #[test]
     fn pinned_verifier_accepts_only_matching_certificate() {
         let identity = TlsIdentity::generate("test").unwrap();
-        let provider = rustls::crypto::ring::default_provider();
+        let provider = crypto_provider();
         let algs = provider.signature_verification_algorithms;
         let verifier = PinnedVerifier {
             expected: identity.fingerprint,
