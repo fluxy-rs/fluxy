@@ -126,6 +126,14 @@ fn bare_cpf_is_detected_only_with_nearby_ascii_word_cpf() {
     ] {
         assert_no_spans(text);
     }
+    // Truncating the 32-character context window must not turn "mycpf" or
+    // "cpfs" into a standalone "cpf" word.
+    for text in [
+        format!("mycpf{}52998224725", " ".repeat(29)),
+        format!("cpfs{}52998224725", " ".repeat(29)),
+    ] {
+        assert_no_spans(&text);
+    }
 }
 
 #[test]

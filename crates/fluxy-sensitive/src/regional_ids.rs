@@ -277,31 +277,49 @@ fn cpf_check_digit(sum: u32) -> u32 {
 }
 
 fn has_cpf_context(text: &str, start: usize, end: usize) -> bool {
-    let before: String = text[..start]
+    let bytes = text.as_bytes();
+    // Byte range covering the last CPF_CONTEXT_CHARS Unicode characters before
+    // the candidate, and the first CPF_CONTEXT_CHARS after it.
+    let mut prefix_window_start = start;
+    for (count, (index, _)) in text[..start].char_indices().rev().enumerate() {
+        if count == CPF_CONTEXT_CHARS {
+            break;
+        }
+        prefix_window_start = index;
+    }
+    let mut suffix_window_end = end;
+    for (count, (index, character)) in text[end..].char_indices().enumerate() {
+        if count == CPF_CONTEXT_CHARS {
+            break;
+        }
+        suffix_window_end = end + index + character.len_utf8();
+    }
+    // Include one guard character on each side so a word that touches the
+    // window edge still has its real boundary checked against the original
+    // text (for example "mycpf" truncated to "cpf" must not count as context).
+    let search_start = text[..prefix_window_start]
+        .char_indices()
+        .next_back()
+        .map_or(prefix_window_start, |(index, _)| index);
+    let search_end = text[suffix_window_end..]
         .chars()
-        .rev()
-        .take(CPF_CONTEXT_CHARS)
-        .collect::<Vec<char>>()
-        .into_iter()
-        .rev()
-        .collect::<String>()
-        .to_ascii_lowercase();
-    let after: String = text[end..]
-        .chars()
-        .take(CPF_CONTEXT_CHARS)
-        .collect::<String>()
-        .to_ascii_lowercase();
-    window_has_cpf(&before) || window_has_cpf(&after)
-}
-
-/// Search a lowercased window for the ASCII word `cpf`, so `mycpf` and
-/// `cpfs` do not count as context.
-fn window_has_cpf(window: &str) -> bool {
-    window.match_indices("cpf").any(|(index, _)| {
-        let before = window[..index].chars().next_back();
-        let after = window[index + 3..].chars().next();
-        !before.is_some_and(|ch| ch.is_ascii_alphanumeric())
-            && !after.is_some_and(|ch| ch.is_ascii_alphanumeric())
+        .next()
+        .map_or(suffix_window_end, |character| {
+            suffix_window_end + character.len_utf8()
+        });
+    let lowered = text[search_start..search_end].to_ascii_lowercase();
+    lowered.match_indices("cpf").any(|(offset, _)| {
+        let match_start = search_start + offset;
+        let match_end = match_start + "cpf".len();
+        let in_prefix = match_start >= prefix_window_start && match_end <= start;
+        let in_suffix = match_start >= end && match_end <= suffix_window_end;
+        (in_prefix || in_suffix)
+            && bytes
+                .get(match_start.wrapping_sub(1))
+                .is_none_or(|byte| !byte.is_ascii_alphanumeric())
+            && bytes
+                .get(match_end)
+                .is_none_or(|byte| !byte.is_ascii_alphanumeric())
     })
 }
 
@@ -361,10 +379,22 @@ mod tests {
 
     #[test]
     fn cpf_context_is_the_ascii_word_cpf() {
-        assert!(window_has_cpf("cpf: "));
-        assert!(window_has_cpf("my cpf is "));
-        assert!(!window_has_cpf("mycpf: "));
-        assert!(!window_has_cpf("cpfs: "));
-        assert!(!window_has_cpf("order "));
+        let number = "52998224725";
+        for prefix in ["cpf: ", "my cpf is "] {
+            let text = format!("{prefix}{number}");
+            assert!(has_cpf_context(
+                &text,
+                prefix.len(),
+                prefix.len() + number.len()
+            ));
+        }
+        for prefix in ["mycpf: ", "cpfs: ", "order "] {
+            let text = format!("{prefix}{number}");
+            assert!(!has_cpf_context(
+                &text,
+                prefix.len(),
+                prefix.len() + number.len()
+            ));
+        }
     }
 }

@@ -186,6 +186,10 @@ fn high_entropy_does_not_flag_urls_and_filesystem_paths() {
         format!("src/components/{LONG_TOKEN}.ts"),
         format!("C:\\Users\\alice\\AppData\\Local\\{LONG_TOKEN}"),
         format!("https://example.com/{}/{}?x=1", "path".repeat(20), TOKEN),
+        format!("{TOKEN}.name@example.com"),
+        format!("{TOKEN}@example.com"),
+        format!("{LONG_TOKEN}@mail.example.co.uk"),
+        format!("https://example.com?q={}&v={TOKEN}", "a".repeat(70)),
     ];
     for sample in samples {
         assert_high_no_spans(&sample);

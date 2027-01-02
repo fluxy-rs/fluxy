@@ -195,3 +195,24 @@ fn thirteen_to_nineteen_digit_cards_keep_their_old_behavior() {
         );
     }
 }
+
+#[test]
+fn clipped_iban_fragments_are_hidden_instead_of_revealing_new_ends() {
+    use fluxy_sensitive::{MaskStyle, SensitivityKind};
+
+    // LC68 1234 5678 AKIA IOSF ODN N7EXAM PLE is a valid 32-character IBAN whose
+    // final 20 characters form a bounded AWS-style API key (valid mod-97).
+    let text = "LC68 1234 5678 AKIAIOSFODNN7EXAMPLE";
+    let report = classify(text);
+    check(text, &report);
+    let iban = report
+        .spans
+        .iter()
+        .find(|span| span.kind == SensitivityKind::Iban)
+        .expect("the IBAN prefix should still be masked");
+    assert_eq!((iban.start, iban.end), (0, 15));
+    assert_eq!(iban.mask, Some(MaskStyle::Hidden));
+    let masked = apply_masks(text, &report);
+    assert!(masked.starts_with(HIDDEN), "{masked}");
+    assert!(!masked.contains("5678"), "{masked}");
+}

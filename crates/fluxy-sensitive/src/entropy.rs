@@ -32,9 +32,6 @@ pub(crate) const MIN_TOKEN_LEN: usize = 24;
 pub(crate) const MAX_TOKEN_LEN: usize = 128;
 /// Minimum Shannon entropy, in bits per character.
 pub(crate) const MIN_ENTROPY_BITS: f64 = 4.0;
-/// How far around a token URL, path, or e-mail context is inspected.
-const CONTEXT_BYTES: usize = 64;
-
 fn is_token_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'_' | b'-')
 }
@@ -44,6 +41,7 @@ pub(crate) fn high_entropy_candidates(text: &str) -> Vec<Candidate> {
     let bytes = text.as_bytes();
     let mut candidates = Vec::new();
     let mut index = 0;
+    let mut context_cache: Option<(usize, usize, bool)> = None;
     while index < bytes.len() {
         if !is_token_byte(bytes[index]) {
             index += 1;
@@ -60,13 +58,27 @@ pub(crate) fn high_entropy_candidates(text: &str) -> Vec<Candidate> {
         if (MIN_TOKEN_LEN..=MAX_TOKEN_LEN).contains(&length)
             && bytes.get(token_end) != Some(&b'=')
             && is_high_entropy_token(token)
-            && !in_url_path_or_email_context(text, core_start, token_end)
         {
-            candidates.push(Candidate::new(
-                core_start,
-                token_end,
-                SensitivityKind::HighEntropy,
-            ));
+            let contextual = match context_cache {
+                Some((segment_start, segment_end, contextual))
+                    if core_start >= segment_start && token_end <= segment_end =>
+                {
+                    contextual
+                }
+                _ => {
+                    let (segment_start, segment_end) = segment_bounds(text, core_start, token_end);
+                    let contextual = segment_is_contextual(&text[segment_start..segment_end]);
+                    context_cache = Some((segment_start, segment_end, contextual));
+                    contextual
+                }
+            };
+            if !contextual {
+                candidates.push(Candidate::new(
+                    core_start,
+                    token_end,
+                    SensitivityKind::HighEntropy,
+                ));
+            }
         }
         if token_end > index {
             index = token_end;
@@ -156,46 +168,38 @@ fn is_context_delimiter(ch: char) -> bool {
         )
 }
 
+/// Bounds of the delimiter-separated segment containing `start..end`.
+fn segment_bounds(text: &str, start: usize, end: usize) -> (usize, usize) {
+    let prefix = &text[..start];
+    let segment_start = prefix.rfind(is_context_delimiter).map_or(0, |index| {
+        index + prefix[index..].chars().next().map_or(0, char::len_utf8)
+    });
+    let suffix = &text[end..];
+    let segment_end = end + suffix.find(is_context_delimiter).unwrap_or(suffix.len());
+    (segment_start, segment_end)
+}
+
+/// Whether a whole delimiter-bounded segment looks like a URL, filesystem path
+/// or e-mail address. Looking at the segment once (and caching it per segment in
+/// the scanner) keeps long query strings excluded without a bounded lookback
+/// that a long query value can push out of view.
+fn segment_is_contextual(segment: &str) -> bool {
+    segment.contains('@')
+        || segment.contains("://")
+        || segment.starts_with("www.")
+        || segment.contains('/')
+        || segment.contains('\\')
+        || ((segment.contains('?') || segment.contains('#')) && segment.contains('='))
+        || is_windows_path_prefix(segment)
+}
+
 /// Whether a token sits inside a URL, filesystem path, or e-mail address,
 /// where high-entropy-looking text is usually an identifier rather than a
-/// secret. Context checks are bounded so scanning stays linear.
+/// secret. The whole delimiter-bounded segment is inspected.
+#[cfg(test)]
 fn in_url_path_or_email_context(text: &str, start: usize, end: usize) -> bool {
-    let bytes = text.as_bytes();
-    if matches!(bytes.get(start.wrapping_sub(1)), Some(b'/' | b'\\' | b'@'))
-        || matches!(bytes.get(end), Some(b'/' | b'\\' | b'@'))
-    {
-        return true;
-    }
-    let mut window_start = start.saturating_sub(CONTEXT_BYTES);
-    while window_start < start && !text.is_char_boundary(window_start) {
-        window_start += 1;
-    }
-    let prefix = text[window_start..start]
-        .rsplit(is_context_delimiter)
-        .next()
-        .unwrap_or("");
-    if prefix.contains("://")
-        || prefix.starts_with("www.")
-        || prefix.starts_with('/')
-        || prefix.starts_with("./")
-        || prefix.starts_with("../")
-        || prefix.starts_with("~/")
-        || prefix.contains('/')
-        || prefix.contains('\\')
-        || ((prefix.contains('?') || prefix.contains('#')) && prefix.contains('='))
-        || is_windows_path_prefix(prefix)
-    {
-        return true;
-    }
-    let mut suffix_end = (end + CONTEXT_BYTES).min(text.len());
-    while suffix_end > end && !text.is_char_boundary(suffix_end) {
-        suffix_end -= 1;
-    }
-    let suffix = text[end..suffix_end]
-        .split(is_context_delimiter)
-        .next()
-        .unwrap_or("");
-    suffix.starts_with('/') || suffix.starts_with('\\')
+    let (segment_start, segment_end) = segment_bounds(text, start, end);
+    segment_is_contextual(&text[segment_start..segment_end])
 }
 
 fn is_windows_path_prefix(prefix: &str) -> bool {
