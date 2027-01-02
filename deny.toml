@@ -14,6 +14,8 @@ targets = [
     { triple = "x86_64-pc-windows-msvc" },
     { triple = "aarch64-apple-darwin" },
     { triple = "x86_64-unknown-linux-gnu" },
+    # Android ships too; covering it keeps the Android-only paste chain visible.
+    { triple = "aarch64-linux-android" },
 ]
 all-features = true
 
@@ -21,21 +23,19 @@ all-features = true
 # A run fails on any advisory at this level or above.
 version = 2
 yanked = "deny"
-# Five crates are flagged "unmaintained" upstream. None of them has a
+# Four crates are flagged "unmaintained" upstream. None of them has a
 # vulnerability advisory, and none has a usable upgrade in the dependency graph
 # this release pins. Each entry names its source chain, its target, and what
 # would have to move for it to disappear. The analysis lives in
 # docs/SECURITY_AUDIT.md so a release reviewer can re-check it against the graph.
 ignore = [
-    # proc-macro used by specta to generate the Tauri command bindings. It is
+    # proc-macro used on Android by netlink-packet-utils via default-net. It is
     # compiled and then discarded: nothing of it ships inside the binary.
-    { id = "RUSTSEC-2024-0436", reason = "paste 1.0.15 is a build-time proc-macro reached only through specta 2.0.0-rc.25; it is not linked into any shipped binary. Re-check when tauri-specta leaves the 2.0.0-rc line." },
-    # gtk3 / glib macro stack, Linux desktop builds only.
-    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error 1.0.4 is a build-time proc-macro pulled in by glib-macros 0.18 through the Linux gtk3 stack; it is absent from the Windows and macOS dependency graphs and never linked. Re-check when Tauri moves to gtk4/glib 0.19+." },
+    { id = "RUSTSEC-2024-0436", reason = "paste 1.0.15 is a build-time proc-macro reached only through default-net -> netlink-packet-utils on Android; it is not linked into any shipped binary. Re-check when default-net drops netlink-packet-utils." },
     # D-Bus name types, merged into zbus 6; Linux notifications only.
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names 4.3.5 reaches Linux builds through notify-rust 4.18.2 (tauri-plugin-notification) and was merged into zbus 6.0. It ships in the Linux binary only. Re-check on the next tauri-plugin-notification release." },
-    { id = "RUSTSEC-2026-0370", reason = "zvariant 5.15.2 reaches Linux builds through notify-rust 4.18.2 and was merged into zbus 6.0 as the wire module. Linux binary only. Re-check on the next tauri-plugin-notification release." },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5.15.1 is the derive half of zvariant, same Linux-only notify-rust chain. Re-check with the rest of the zbus 6 migration." },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names 4.3.5 reaches Linux builds through zbus 5.19.3 (used by tauri-plugin-notification 2.8.1 and tauri-plugin-single-instance 2.5.5) and its zbus_macros proc-macro, and was merged into zbus 6.0. It ships in the Linux binary only. Re-check when both Tauri plugins move to zbus 6." },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant 5.15.3 reaches Linux builds through zbus 5.19.3 and zbus_macros (tauri-plugin-notification 2.8.1 and tauri-plugin-single-instance 2.5.5), and was merged into zbus 6.0 as the wire module. Linux binary only. Re-check when both Tauri plugins move to zbus 6." },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5.15.1 is the derive half of zvariant 5.15.3, same Linux-only zbus 5 chain. Re-check with the rest of the zbus 6 migration." },
 ]
 
 [licenses]
