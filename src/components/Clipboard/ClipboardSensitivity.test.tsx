@@ -70,21 +70,13 @@ describe("ClipboardSensitivity", () => {
     await waitFor(() => expect(detect).not.toBeChecked());
     await waitFor(() => expect(redact).toHaveAttribute("aria-disabled", "true"));
     await waitFor(() => expect(entropy).toHaveAttribute("aria-disabled", "true"));
-    await waitFor(() =>
-      expect(detect).not.toHaveAttribute("aria-disabled", "true"),
-    );
+    await waitFor(() => expect(detect).not.toHaveAttribute("aria-disabled", "true"));
 
     fireEvent.click(detect);
     await waitFor(() => expect(engine.setClipboardDetectSensitive).toHaveBeenCalledWith(true));
-    await waitFor(() =>
-      expect(redact).not.toHaveAttribute("aria-disabled", "true"),
-    );
-    await waitFor(() =>
-      expect(entropy).not.toHaveAttribute("aria-disabled", "true"),
-    );
-    await waitFor(() =>
-      expect(detect).not.toHaveAttribute("aria-disabled", "true"),
-    );
+    await waitFor(() => expect(redact).not.toHaveAttribute("aria-disabled", "true"));
+    await waitFor(() => expect(entropy).not.toHaveAttribute("aria-disabled", "true"));
+    await waitFor(() => expect(detect).not.toHaveAttribute("aria-disabled", "true"));
 
     fireEvent.click(redact);
     await waitFor(() => expect(engine.setClipboardRedactSensitive).toHaveBeenCalledWith(true));
@@ -203,9 +195,7 @@ describe("ClipboardSensitivity", () => {
     expect(engine.setClipboardRedactSensitive).not.toHaveBeenCalled();
 
     resolveSave(makeSettings({ clipboard_high_entropy_detection: true }));
-    await waitFor(() =>
-      expect(detect).not.toHaveAttribute("aria-disabled", "true"),
-    );
+    await waitFor(() => expect(detect).not.toHaveAttribute("aria-disabled", "true"));
     expect(redact).not.toHaveAttribute("aria-disabled", "true");
     expect(entropy).not.toHaveAttribute("aria-disabled", "true");
   });
