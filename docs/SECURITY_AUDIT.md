@@ -29,12 +29,13 @@ FLUXY_FUZZ_ITERATIONS=10000000 cargo test -p fluxy-core --release --test decoder
 
 Result on this tree: **licenses ok, sources ok, bans ok** with duplicate-version
 warnings only. The inventory is 617 packages and no package lacks a license
-field. Two license families needed a decision:
+field. Three license families needed a decision:
 
 | License | Packages | Decision |
 | --- | --- | --- |
 | MPL-2.0 | cssparser, cssparser-macros, dtoa-short, option-ext, selectors | Accepted. File-level copyleft; the files are used unmodified through the CSS stack, so there is no obligation to publish our sources. |
 | LGPL-2.1-or-later | r-efi 5.3.0 and 7.2.0 | Not applicable. Both offer MIT OR Apache-2.0 OR LGPL-2.1-or-later; we rely on the permissive arms, so no LGPL obligation attaches. |
+| CDLA-Permissive-2.0 | webpki-roots 1.0.12 | Accepted. Mozilla's root-store data licence is permissive; the updater bundles these roots so Android does not need the platform-verifier JNI bridge. |
 
 38 crates appear in two or more versions (for example `syn` 2 and 3, three
 `getrandom` majors, four `windows-sys`, `base64` 0.21/0.23, `x11rb` 0.13/0.14 and

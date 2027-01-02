@@ -39,6 +39,7 @@ them in order; a failure stops the release rather than being noted and skipped.
 | 18 | Nested 10 GiB folder and a 10k-file folder (T-13) | a second host |
 | 19 | Tray restore, close-to-tray, login start, notification delivery | each target OS |
 | 20 | Network interface switch: sessions drop, transfers resume | one host with two adapters |
+| 20a | Update check and download on a release build: desktop reaches the release list, downloads and installs; Android lists, fetches and verifies the APK | each desktop target + an Android device |
 
 ## 4. Documentation
 
