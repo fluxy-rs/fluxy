@@ -45,9 +45,10 @@ see the known issues below.
 
 - Installers are unsigned, so SmartScreen warns and Gatekeeper refuses a
   quarantined macOS bundle.
-- Five dependencies are unmaintained upstream (no known vulnerabilities). Two are
-  build-time macros, three ship only in the Linux notification stack; each has a
-  documented re-check trigger in docs/SECURITY_AUDIT.md.
+- Four dependencies are unmaintained upstream (no known vulnerabilities). Two
+  are build-time macros (`paste` on Android, `zvariant_derive` on Linux); two
+  ship only in the Linux notification stack; each has a documented re-check
+  trigger in docs/SECURITY_AUDIT.md.
 - A folder that contains no files cannot be sent on its own (empty directories
   inside a batch are fine).
 - The receive directory is configurable; transfers already writing stay where they
@@ -85,8 +86,8 @@ stable across upgrades, so pairings survive a reinstall.
 | Integrity | BLAKE3 per chunk, per block, and over the whole file |
 | Identity | Ed25519 keys, self-signed certificate, per-device pin |
 | Discovery | mDNS with a UDP gateway/broadcast fallback |
-| Shell | Tauri 2.12 with a SolidJS frontend |
-| Tests | 304 Rust tests, 91 frontend tests, a decoder fuzz harness, a soak harness, and a CLI acceptance scenario |
+| Shell | Tauri 2.13 with a SolidJS frontend |
+| Tests | 728 Rust tests (3 ignored), 246 frontend tests, a decoder fuzz harness, a soak harness, and a CLI acceptance scenario |
 
 ## Thanks
 

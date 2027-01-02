@@ -46,7 +46,7 @@ export function choiceForAddress(option: InterfaceOptionView, address: string): 
 export function currentChoice(network: NetworkStatusView): NetworkChoice | null {
   if (network.selection_mode !== "manual") return { mode: "auto" };
   const address = network.local_address;
-  if (address === null) return null;
+  if (address == null) return null;
   const option = network.interface_options.find(
     (candidate) => candidate.index === network.interface_index,
   );

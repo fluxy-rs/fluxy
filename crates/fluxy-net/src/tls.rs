@@ -16,6 +16,19 @@ use fluxy_core::{Error, ErrorCode};
 pub const ALPN: &[u8] = b"fluxy/1";
 pub const SERVER_NAME: &str = "fluxy.local";
 
+/// The ring-backed provider shared by the pinned QUIC transport and the
+/// updater's HTTPS client.
+///
+/// rustls deprecated `ring::default_provider` in 0.23.48 because ring has no
+/// post-quantum key exchange, but the workspace stays on ring: quinn is built
+/// with `rustls-ring` and the updater plugin already installs ring as the
+/// process provider. Every config below passes the provider explicitly, so this
+/// only decides which algorithms they use.
+#[allow(deprecated)]
+fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 #[derive(Debug, Error)]
 pub enum TlsError {
     #[error("certificate generation failed: {0}")]
@@ -230,14 +243,36 @@ impl TlsIdentity {
     }
 }
 
+/// A rustls client config for public HTTPS using the bundled Mozilla roots.
+///
+/// The updater uses this instead of the platform verifier: on Android the
+/// platform verifier needs a JNI/Kotlin certificate bridge initialized before
+/// first use, while the bundled roots keep the trust model the updater had
+/// before reqwest 0.13 on every target.
+pub fn webpki_client_config() -> Result<rustls::ClientConfig, TlsError> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(crypto_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|error| TlsError::Config(error.to_string()))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    // reqwest is built without its `http2` feature. Offering h2 here makes
+    // hyper-util panic after a server selects it, so advertise only HTTP/1.1.
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(config)
+}
+
 pub fn server_config(identity: &TlsIdentity) -> Result<ServerConfig, TlsError> {
-    let provider = rustls::crypto::ring::default_provider();
+    let provider = crypto_provider();
     let algs = provider.signature_verification_algorithms;
     let client_verifier = Arc::new(AnyClientCertVerifier {
         algs,
         schemes: algs.supported_schemes(),
     });
-    let mut crypto = rustls::ServerConfig::builder()
+    let mut crypto = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| TlsError::Config(e.to_string()))?
         .with_client_cert_verifier(client_verifier)
         .with_single_cert(vec![identity.cert()], identity.private_key())
         .map_err(|e| TlsError::Config(e.to_string()))?;
@@ -252,14 +287,16 @@ pub fn client_config(
     identity: &TlsIdentity,
     expected_fingerprint: [u8; 32],
 ) -> Result<ClientConfig, TlsError> {
-    let provider = rustls::crypto::ring::default_provider();
+    let provider = crypto_provider();
     let algs = provider.signature_verification_algorithms;
     let verifier = Arc::new(PinnedVerifier {
         expected: expected_fingerprint,
         algs,
         schemes: algs.supported_schemes(),
     });
-    let mut crypto = rustls::ClientConfig::builder()
+    let mut crypto = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| TlsError::Config(e.to_string()))?
         .dangerous()
         .with_custom_certificate_verifier(verifier)
         .with_client_auth_cert(vec![identity.cert()], identity.private_key())
@@ -431,7 +468,7 @@ mod tests {
     #[test]
     fn pinned_verifier_accepts_only_matching_certificate() {
         let identity = TlsIdentity::generate("test").unwrap();
-        let provider = rustls::crypto::ring::default_provider();
+        let provider = crypto_provider();
         let algs = provider.signature_verification_algorithms;
         let verifier = PinnedVerifier {
             expected: identity.fingerprint,
@@ -456,5 +493,11 @@ mod tests {
                 .verify_server_cert(&identity.cert(), &[], &name, &[], now)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn webpki_client_config_advertises_only_http1() {
+        let config = webpki_client_config().expect("updater client config builds");
+        assert_eq!(config.alpn_protocols, vec![b"http/1.1".to_vec()]);
     }
 }

@@ -69,10 +69,9 @@ pub fn apk_path(app: &AppHandle, version: &str) -> Result<PathBuf, String> {
 }
 
 async fn fetch_manifest(url: &str) -> Result<Manifest, String> {
-    let response = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|error| error.to_string())?
+    let client =
+        super::update_http_client(Duration::from_secs(30)).map_err(|error| error.to_string())?;
+    let response = client
         .get(url)
         .header(
             reqwest::header::USER_AGENT,
@@ -127,10 +126,9 @@ pub async fn install(
     pending: &PendingApk,
     pubkey: &str,
 ) -> Result<PathBuf, String> {
-    let response = reqwest::Client::builder()
-        .timeout(Duration::from_secs(300))
-        .build()
-        .map_err(|error| error.to_string())?
+    let client =
+        super::update_http_client(Duration::from_secs(300)).map_err(|error| error.to_string())?;
+    let response = client
         .get(&pending.url)
         .header(
             reqwest::header::USER_AGENT,

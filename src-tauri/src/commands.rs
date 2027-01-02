@@ -2,7 +2,7 @@
 
 use tauri::ipc::Channel;
 use tauri::{State, Wry};
-use tauri_specta::{Builder, collect_commands};
+use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::contract::{
@@ -14,13 +14,11 @@ use crate::contract::{
 use crate::notify::ShellLabels;
 
 #[tauri::command]
-#[specta::specta]
 pub fn engine_status(state: State<'_, AppState>) -> Result<EngineStatusView, IpcError> {
     state.status()
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn state_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, IpcError> {
     state.snapshot()
 }
@@ -31,7 +29,6 @@ pub fn state_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, IpcErro
 /// is the page, and a navigation would replace it. Only the schemes a message
 /// can legitimately carry are accepted.
 #[tauri::command]
-#[specta::specta]
 pub fn open_external(url: String) -> Result<(), IpcError> {
     let url = url.trim().to_string();
     let allowed = ["http://", "https://", "mailto:"]
@@ -54,7 +51,6 @@ pub fn open_external(url: String) -> Result<(), IpcError> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn events_subscribe(
     state: State<'_, AppState>,
     channel: Channel<crate::contract::AppEventEnvelope>,
@@ -96,7 +92,6 @@ pub fn events_subscribe(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn identity_rotate(state: State<'_, AppState>) -> Result<EngineStatusView, IpcError> {
     state.rotate_identity()
 }
@@ -104,13 +99,11 @@ pub fn identity_rotate(state: State<'_, AppState>) -> Result<EngineStatusView, I
 /// Devices discovery has seen, so the UI can offer to pair instead of asking for
 /// an address.
 #[tauri::command]
-#[specta::specta]
 pub fn nearby_peers(state: State<'_, AppState>) -> Vec<NearbyPeerView> {
     state.nearby_peers()
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn pair_start(
     state: State<'_, AppState>,
     device_id: String,
@@ -121,7 +114,6 @@ pub fn pair_start(
 /// Pair with an address and fingerprint typed by the user, for networks where
 /// discovery cannot see the peer (a NATed emulator, multicast filtering).
 #[tauri::command]
-#[specta::specta]
 pub fn pair_manual(
     state: State<'_, AppState>,
     address: String,
@@ -131,7 +123,6 @@ pub fn pair_manual(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn pair_confirm(
     state: State<'_, AppState>,
     challenge_id: String,
@@ -141,19 +132,16 @@ pub fn pair_confirm(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn pair_cancel(state: State<'_, AppState>, challenge_id: String) -> Result<(), IpcError> {
     state.pair_cancel(&challenge_id)
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn trust_remove(state: State<'_, AppState>, device_id: String) -> Result<bool, IpcError> {
     state.trust_remove(&device_id)
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn clipboard_set_policy(
     state: State<'_, AppState>,
     device_id: String,
@@ -163,13 +151,11 @@ pub fn clipboard_set_policy(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn chat_open(state: State<'_, AppState>, device_id: String) -> Result<(), IpcError> {
     state.chat_open(&device_id)
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn chat_send(
     state: State<'_, AppState>,
     device_id: String,
@@ -179,7 +165,6 @@ pub async fn chat_send(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn chat_retry(
     state: State<'_, AppState>,
     device_id: String,
@@ -189,13 +174,11 @@ pub async fn chat_retry(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn chat_delete(state: State<'_, AppState>, message_id: String) -> Result<bool, IpcError> {
     Ok(state.chat.delete_message(&message_id))
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn clipboard_share(
     state: State<'_, AppState>,
     device_id: String,
@@ -204,7 +187,6 @@ pub async fn clipboard_share(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn clipboard_accept(
     state: State<'_, AppState>,
     device_id: String,
@@ -214,7 +196,6 @@ pub async fn clipboard_accept(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn clipboard_reject(
     state: State<'_, AppState>,
     device_id: String,
@@ -226,14 +207,12 @@ pub async fn clipboard_reject(
 /// Native tray and notification strings are localized by the WebView i18n
 /// catalog; the frontend pushes them again whenever the locale changes.
 #[tauri::command]
-#[specta::specta]
 pub fn shell_set_labels(state: State<'_, AppState>, labels: ShellLabels) -> Result<(), IpcError> {
     state.notifier.set_labels(labels);
     Ok(())
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn discovery_diagnostics(state: State<'_, AppState>) -> Result<NetworkStatusView, IpcError> {
     Ok(state.network.status())
 }
@@ -241,7 +220,6 @@ pub fn discovery_diagnostics(state: State<'_, AppState>) -> Result<NetworkStatus
 /// Open the native picker and register the chosen file. The path never
 /// crosses the IPC boundary; only the opaque handle and its metadata do.
 #[tauri::command]
-#[specta::specta]
 pub async fn pick_file(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -279,7 +257,6 @@ pub async fn pick_file(
 /// the opaque views are returned.
 /// Android opens the picker; desktop has no picker here and answers 4601.
 #[tauri::command]
-#[specta::specta]
 pub async fn pick_source_files(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -401,7 +378,6 @@ fn close_descriptors(sources: impl Iterator<Item = tauri_plugin_fluxy_mobile::Op
 /// A release build has nothing attached to its stderr, so this is the only way
 /// to see why something failed on a device that has already been installed.
 #[tauri::command]
-#[specta::specta]
 pub async fn app_log_tail(limit: usize) -> Result<Vec<String>, IpcError> {
     let capped = limit.clamp(1, 5_000);
     off_thread(move || {
@@ -421,7 +397,6 @@ pub async fn app_log_tail(limit: usize) -> Result<Vec<String>, IpcError> {
 /// phone cannot open the app's private log directory, so Android reads the
 /// tail through `app_log_tail` instead.
 #[tauri::command]
-#[specta::specta]
 pub async fn open_log_dir(state: State<'_, AppState>) -> Result<(), IpcError> {
     #[cfg(target_os = "android")]
     {
@@ -511,7 +486,6 @@ where
 /// picker path does this inline, which is why a shared file used to arrive with
 /// no `file_id` and a send that silently did nothing.
 #[tauri::command]
-#[specta::specta]
 pub async fn open_shared_source(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -570,7 +544,6 @@ pub async fn open_shared_source(
 /// Pick one folder for a batch send. Only the opaque id and a summary cross
 /// this boundary; the paths stay in the runtime.
 #[tauri::command]
-#[specta::specta]
 pub async fn pick_folder(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -620,7 +593,6 @@ pub async fn pick_folder(
 /// Pick several local files at once. Directories are refused by the picker;
 /// only opaque handles cross this boundary.
 #[tauri::command]
-#[specta::specta]
 pub async fn pick_files(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -654,7 +626,6 @@ pub async fn pick_files(
 
 /// Queue one transfer per registered file for a trusted device.
 #[tauri::command]
-#[specta::specta]
 pub async fn start_transfers(
     state: State<'_, AppState>,
     device_id: String,
@@ -680,7 +651,6 @@ pub async fn start_transfers(
 /// Register a folder for a batch send. The path stays in the runtime; the
 /// WebView only receives an id and a summary.
 #[tauri::command]
-#[specta::specta]
 pub async fn register_folder(
     state: State<'_, AppState>,
     path: String,
@@ -691,7 +661,6 @@ pub async fn register_folder(
 
 /// Queue one transfer per file of a registered folder.
 #[tauri::command]
-#[specta::specta]
 pub async fn start_folder(
     state: State<'_, AppState>,
     device_id: String,
@@ -703,7 +672,6 @@ pub async fn start_folder(
 
 /// Change the global active-transfer cap and persist it.
 #[tauri::command]
-#[specta::specta]
 pub fn set_transfer_concurrency(
     state: State<'_, AppState>,
     limit: u32,
@@ -714,7 +682,6 @@ pub fn set_transfer_concurrency(
 /// Rename this device and persist it. The LAN advertisement is restarted so
 /// other devices see the new name, which drops sessions in flight.
 #[tauri::command]
-#[specta::specta]
 pub fn set_device_name(
     state: State<'_, AppState>,
     name: String,
@@ -724,7 +691,6 @@ pub fn set_device_name(
 
 /// Choose where received files land. An empty value restores the default.
 #[tauri::command]
-#[specta::specta]
 pub fn set_receive_dir(
     state: State<'_, AppState>,
     directory: Option<String>,
@@ -736,7 +702,6 @@ pub fn set_receive_dir(
 /// dialog was dismissed. The path is only proposed; the caller decides whether
 /// to keep it.
 #[tauri::command]
-#[specta::specta]
 pub async fn pick_receive_dir(
     app: tauri::AppHandle,
     title: Option<String>,
@@ -805,7 +770,6 @@ pub async fn pick_receive_dir(
 
 /// Paint the window behind the status bar to match the page background.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_chrome_color(app: tauri::AppHandle, color: String) -> Result<(), IpcError> {
     #[cfg(target_os = "android")]
     {
@@ -826,7 +790,6 @@ pub async fn set_chrome_color(app: tauri::AppHandle, color: String) -> Result<()
 /// System bar insets in pixels, so a mobile page can pad itself. Desktop has no
 /// such bars and answers zero.
 #[tauri::command]
-#[specta::specta]
 pub async fn system_insets(app: tauri::AppHandle) -> Result<SystemInsets, IpcError> {
     #[cfg(target_os = "android")]
     {
@@ -850,7 +813,6 @@ pub async fn system_insets(app: tauri::AppHandle) -> Result<SystemInsets, IpcErr
 
 /// Turn desktop notifications on or off and persist the choice.
 #[tauri::command]
-#[specta::specta]
 pub fn set_notifications(
     state: State<'_, AppState>,
     enabled: bool,
@@ -860,7 +822,6 @@ pub fn set_notifications(
 
 /// Write debug-level logs: the per-transfer steps support asks for.
 #[tauri::command]
-#[specta::specta]
 pub fn set_debug_logging(
     state: State<'_, AppState>,
     enabled: bool,
@@ -871,7 +832,6 @@ pub fn set_debug_logging(
 /// Accept incoming transfers from trusted peers without asking. Off by
 /// default: receiving a file is a decision.
 #[tauri::command]
-#[specta::specta]
 pub fn set_auto_accept(
     state: State<'_, AppState>,
     enabled: bool,
@@ -883,7 +843,6 @@ pub fn set_auto_accept(
 /// off by default; when it is on the backend reads the clipboard every 300 ms
 /// and offers a stable, locally-authored value to online trusted devices.
 #[tauri::command]
-#[specta::specta]
 pub fn set_auto_clipboard(
     state: State<'_, AppState>,
     enabled: bool,
@@ -894,7 +853,6 @@ pub fn set_auto_clipboard(
 /// Register or remove the login item and persist the choice. Off by default; the
 /// login item starts the app with --hidden so it lands in the tray.
 #[tauri::command]
-#[specta::specta]
 pub fn set_autostart(
     state: State<'_, AppState>,
     enabled: bool,
@@ -908,7 +866,6 @@ pub fn set_autostart(
 /// until it disappears, then falls back to the automatic pick (2003 is reported
 /// only when no automatic candidate exists).
 #[tauri::command]
-#[specta::specta]
 pub fn set_network_selection(
     state: State<'_, AppState>,
     mode: String,
@@ -922,7 +879,6 @@ pub fn set_network_selection(
 /// Persisted; in auto mode the listener re-picks its address immediately, while
 /// a manual choice stays bound and the next automatic fallback reads this.
 #[tauri::command]
-#[specta::specta]
 pub fn set_ip_preference(
     state: State<'_, AppState>,
     preference: String,
@@ -932,7 +888,6 @@ pub fn set_ip_preference(
 
 /// Register a local file and return the opaque handle used to send it.
 #[tauri::command]
-#[specta::specta]
 pub async fn register_file(
     state: State<'_, AppState>,
     path: String,
@@ -943,7 +898,6 @@ pub async fn register_file(
 
 /// Offer one registered file to a trusted device.
 #[tauri::command]
-#[specta::specta]
 pub async fn start_transfer(
     state: State<'_, AppState>,
     device_id: String,
@@ -954,7 +908,6 @@ pub async fn start_transfer(
 
 /// Accept or reject an incoming transfer offer.
 #[tauri::command]
-#[specta::specta]
 pub fn transfer_respond(
     state: State<'_, AppState>,
     transfer_id: String,
@@ -968,7 +921,6 @@ pub fn transfer_respond(
 /// `Inherit` is a real value, not a reset: it means the global setting decides,
 /// which is how a user who never touched this device keeps behaving.
 #[tauri::command]
-#[specta::specta]
 pub fn device_set_auto_accept(
     state: State<'_, AppState>,
     device_id: String,
@@ -982,7 +934,6 @@ pub fn device_set_auto_accept(
 /// The path never crosses the IPC boundary: the frontend names a transfer, and
 /// the runtime decides whether it is openable and where it sits.
 #[tauri::command]
-#[specta::specta]
 pub async fn transfer_open(
     state: State<'_, AppState>,
     transfer_id: String,
@@ -992,7 +943,6 @@ pub async fn transfer_open(
 
 /// Pause, resume, cancel, or retry one transfer.
 #[tauri::command]
-#[specta::specta]
 pub fn transfer_control(
     state: State<'_, AppState>,
     transfer_id: String,
@@ -1003,14 +953,12 @@ pub fn transfer_control(
 
 /// Show a finished transfer's file in the platform's file manager.
 #[tauri::command]
-#[specta::specta]
 pub fn transfer_reveal(state: State<'_, AppState>, transfer_id: String) -> Result<(), IpcError> {
     state.transfer.reveal(&transfer_id)
 }
 
 /// Delete a finished transfer's file from this machine.
 #[tauri::command]
-#[specta::specta]
 pub async fn transfer_delete_file(
     state: State<'_, AppState>,
     transfer_id: String,
@@ -1021,7 +969,6 @@ pub async fn transfer_delete_file(
 
 /// Send an already-completed file to another trusted device.
 #[tauri::command]
-#[specta::specta]
 pub async fn transfer_forward(
     state: State<'_, AppState>,
     transfer_id: String,
@@ -1031,13 +978,16 @@ pub async fn transfer_forward(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn transfers_list(state: State<'_, AppState>) -> Result<Vec<TransferSummary>, IpcError> {
     Ok(state.transfer.snapshot())
 }
 
 pub fn specta_builder() -> Builder<Wry> {
     Builder::<Wry>::new()
+        // tauri-specta 2.0 defaults to throwing rejections; the frontend and
+        // every wrapper in src/api read the status-tagged result object, so keep
+        // the Result mode that 2.0.0-rc.25 used by default.
+        .error_handling(ErrorHandlingMode::Result)
         // All transmitted integers are process-local sequence numbers, byte
         // counts, or millisecond timestamps and stay far below JS's 2^53
         // exact-integer limit. Keep them as numbers instead of BigInt on the

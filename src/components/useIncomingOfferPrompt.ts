@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import type { TransferSummary } from "../bindings";
 import { useI18n } from "../i18n";
 import { useEngine } from "../state/engine";
@@ -39,7 +39,8 @@ export function useIncomingOfferPrompt() {
   const { t } = useI18n();
 
   const [pending, setPending] = createSignal(false);
-  const [incoming, setIncoming] = createSignal(engine.incomingOffers());
+  // Seed the visible list without tracking: the effect below is the subscription.
+  const [incoming, setIncoming] = createSignal(untrack(() => engine.incomingOffers()));
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Whether a prompt is already up is tracked outside the signal: reading it
   // inside the effect would make the effect depend on its own write and spin.
@@ -95,7 +96,8 @@ export function useIncomingOfferPrompt() {
       // Only a genuinely new offer restarts the window, so a removal-only
       // update preserves the deadline its waiting additions already have.
       const pendingIds = new Set(next.map((offer) => offer.transfer_id));
-      const current = incoming();
+      // Apply is untracked; read the current visible list deliberately.
+      const current = untrack(incoming);
       const remaining = current.filter((offer) => pendingIds.has(offer.transfer_id));
       if (remaining.length !== current.length) show(remaining);
       if (next.some((offer) => !previousIds.has(offer.transfer_id))) armWindow();

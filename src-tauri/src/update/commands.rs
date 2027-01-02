@@ -47,7 +47,6 @@ pub struct PendingUpdate(Mutex<Option<tauri_plugin_updater::Update>>);
 /// `legacy` is the Android stylesheet variant: an old WebView needs the APK
 /// whose CSS was lowered, and only the page knows how old its engine is.
 #[tauri::command]
-#[specta::specta]
 pub async fn check_update(
     app: AppHandle,
     timezone: Option<String>,
@@ -61,13 +60,11 @@ pub async fn check_update(
 /// On Android this returns the APK path: the caller opens it, which starts the
 /// system installer for a package the app may not replace itself.
 #[tauri::command]
-#[specta::specta]
 pub async fn install_update(app: AppHandle) -> Result<Option<String>, IpcError> {
     platform_install(app).await
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn restart_app(app: AppHandle) {
     app.restart();
 }

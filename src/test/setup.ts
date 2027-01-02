@@ -37,21 +37,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-if (!window.matchMedia) {
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  });
-}
+// jsdom 31 implements matchMedia against a fixed 1024x768 screen, so the pane
+// query matches and every test would see a desktop window. The suite is
+// written for the compact shape (jsdom 30 reported every query unmatched), so
+// keep a deterministic stub: no query matches unless a test overrides it.
+Object.defineProperty(window, "matchMedia", {
+  writable: true,
+  configurable: true,
+  value: vi.fn().mockImplementation((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })),
+});
 
 // jsdom has no layout, so it ships no scrollIntoView. The context menu
 // scrolls the highlighted item into view as the pointer or the keyboard
@@ -85,6 +88,14 @@ if (!HTMLDialogElement.prototype.close) {
 if (!Element.prototype.scrollTo) {
   Element.prototype.scrollTo = function scrollTo() {};
 }
+
+// jsdom 31 exposes window.scrollTo only as a "not implemented" reporter. Tests
+// never rely on window-level scrolling, so keep its stderr quiet.
+Object.defineProperty(window, "scrollTo", {
+  writable: true,
+  configurable: true,
+  value: () => {},
+});
 
 // jsdom has no layout engine, so every element reports a null offsetParent and
 // the dialog focus trap would see no tabbable children. Report the parent

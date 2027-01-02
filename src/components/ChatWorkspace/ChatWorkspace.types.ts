@@ -7,8 +7,7 @@ export type TimelineEntry =
 
 /** What a long press was aimed at. The two kinds share a menu, not its items. */
 export type MenuTarget =
-  | { kind: "file"; transfer: TransferSummary }
-  | { kind: "text"; message: ChatMessageView };
+  { kind: "file"; transfer: TransferSummary } | { kind: "text"; message: ChatMessageView };
 
 /** The box the menu hangs from: the whole message, so it can sit above or below. */
 export type MenuAnchor = { x: number; y: number; width: number; height: number };

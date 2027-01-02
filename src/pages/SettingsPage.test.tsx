@@ -37,8 +37,8 @@ describe("SettingsPage", () => {
   });
 
   it("returns from a compact detail to the settings list", async () => {
-    // jsdom reports every media query as unmatched, so this is the compact
-    // window shape. /settings is the list there; a section URL opens its pane.
+    // The test setup reports every media query as unmatched, so this is the
+    // compact window shape. /settings is the list there; a section URL opens its pane.
     renderSettings();
 
     await screen.findByRole("region", { name: "设置" });
