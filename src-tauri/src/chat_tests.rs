@@ -137,17 +137,19 @@ fn the_watcher_never_sends_received_content_back() {
 }
 
 #[test]
-fn copied_rule_export_is_claimed_so_auto_clipboard_does_not_send_it() {
+fn copied_rule_export_stays_suppressed_while_on_the_clipboard() {
     let (_dir, runtime, backend) = watching_runtime("");
     let json = r#"{"version":1,"rules":[{"name":"Project","pattern":"PRJ-[0-9]{4}"}]}"#;
     runtime.copy_clipboard_text(json).unwrap();
     assert_eq!(backend.read_text().unwrap(), json);
     let digest = *blake3::hash(json.as_bytes()).as_bytes();
-    assert!(runtime.clipboard.is_recent_applied(&digest));
+    assert!(runtime.clipboard.is_self_written_current(&digest));
+    assert!(!runtime.clipboard.is_recent_applied(&digest));
 
     let mut watcher = ClipboardWatcher::new();
     let mut cache = ClipboardWatchCache::default();
     let start = Instant::now();
+    // Suppression is not tied to the recent-applied TTL or its 16-entry cap.
     assert!(
         runtime
             .clipboard_watch_tick(&mut watcher, &mut cache, None, start)
@@ -159,9 +161,56 @@ fn copied_rule_export_is_claimed_so_auto_clipboard_does_not_send_it() {
                 &mut watcher,
                 &mut cache,
                 None,
-                start + Duration::from_secs(5)
+                start + Duration::from_secs(3600)
             )
             .is_none()
+    );
+
+    // Once the clipboard moves on, the self-written slot clears and ordinary
+    // text is offered after the usual debounce.
+    backend.set("ordinary text");
+    let moved = start + Duration::from_secs(3601);
+    assert!(
+        runtime
+            .clipboard_watch_tick(&mut watcher, &mut cache, None, moved)
+            .is_none()
+    );
+    let candidate = runtime
+        .clipboard_watch_tick(
+            &mut watcher,
+            &mut cache,
+            None,
+            moved + Duration::from_secs(1),
+        )
+        .expect("ordinary clipboard text should be offered");
+    assert_eq!(candidate.text, "ordinary text");
+
+    // A manual copy of the JSON after moving away is ordinary input too.
+    backend.set(json);
+    let after = moved + Duration::from_secs(2);
+    assert!(
+        runtime
+            .clipboard_watch_tick(&mut watcher, &mut cache, None, after)
+            .is_none()
+    );
+    let candidate = runtime
+        .clipboard_watch_tick(
+            &mut watcher,
+            &mut cache,
+            None,
+            after + Duration::from_secs(1),
+        )
+        .expect("a manual re-copy should be offered");
+    assert_eq!(candidate.text, json);
+
+    // Export Copy is not treated as received content, so a deliberate manual
+    // share is not rejected as a duplicate.
+    let device = Uuid::now_v7();
+    assert!(
+        runtime
+            .clipboard
+            .begin_outgoing_with_policy(device, json.into(), 1024, true, false)
+            .is_ok()
     );
 }
 

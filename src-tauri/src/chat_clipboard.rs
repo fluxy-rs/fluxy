@@ -232,10 +232,17 @@ impl ChatRuntime {
         token: Option<u64>,
         now: Instant,
     ) -> Option<ClipboardCandidate> {
-        let recent = |digest: &[u8; 32]| self.clipboard.is_recent_applied(digest);
+        // Evaluate both checks every tick so a self-written slot is cleared as
+        // soon as the clipboard content moves on, even while a recent digest
+        // would short-circuit a combined expression.
+        let ignored = |digest: &[u8; 32]| {
+            let recent = self.clipboard.is_recent_applied(digest);
+            let self_written = self.clipboard.is_self_written_current(digest);
+            recent || self_written
+        };
         if let Some((digest, text, source_mark)) = cache.reusable(token) {
             return watcher
-                .poll_known(digest, text, now, &recent)
+                .poll_known(digest, text, now, &ignored)
                 .map(|text| ClipboardCandidate { text, source_mark });
         }
         let content = self.clipboard.read_local_content().ok()?;
@@ -247,7 +254,7 @@ impl ChatRuntime {
             && let Some(digest) = cache.digest_if_unchanged(&text)
         {
             return watcher
-                .poll_known(digest, &text, now, &recent)
+                .poll_known(digest, &text, now, &ignored)
                 .map(|text| ClipboardCandidate { text, source_mark });
         }
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
@@ -260,7 +267,7 @@ impl ChatRuntime {
             cache.record(token, digest, "", source_mark);
         }
         watcher
-            .poll_known(digest, &text, now, &recent)
+            .poll_known(digest, &text, now, &ignored)
             .map(|text| ClipboardCandidate { text, source_mark })
     }
 

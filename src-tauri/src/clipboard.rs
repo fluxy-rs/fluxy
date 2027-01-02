@@ -499,6 +499,12 @@ pub struct ClipboardState {
     incoming: Mutex<HashMap<Uuid, PendingIncoming>>,
     outgoing: Mutex<HashMap<Uuid, PendingOutgoing>>,
     recent_applied: Arc<Mutex<VecDeque<RecentDigest>>>,
+    /// Digest of the text this app last wrote to the clipboard, if any. The
+    /// auto-send watcher ignores that digest while it is still the clipboard
+    /// content, and clears it when the clipboard moves on. Kept apart from
+    /// `recent_applied` so it neither expires/evicts while the text remains nor
+    /// blocks a deliberate manual share of the same text as a duplicate.
+    self_written: Arc<Mutex<Option<[u8; 32]>>>,
     /// Where each retained share's sensitivity came from: a platform source
     /// marker on the sending side and/or a local manual mark. Kept beside the
     /// share so the interface does not need new wire fields.
@@ -516,6 +522,7 @@ impl ClipboardState {
             incoming: Mutex::new(HashMap::new()),
             outgoing: Mutex::new(HashMap::new()),
             recent_applied: Arc::new(Mutex::new(VecDeque::new())),
+            self_written: Arc::new(Mutex::new(None)),
             provenance: Mutex::new(HashMap::new()),
             manual_marks: Mutex::new(HashMap::new()),
         }
@@ -529,12 +536,31 @@ impl ClipboardState {
         // a fresh local copy and offered the private message to every trusted
         // device. The claim is released if the write fails.
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
+        let previous = self.mark_self_written(digest);
         self.claim_applied(digest);
         if let Err(error) = self.backend.write_text(text) {
             self.complete_applied(digest, false);
+            self.restore_self_written(previous);
             return Err(clipboard_error(error));
         }
         self.complete_applied(digest, true);
+        Ok(())
+    }
+
+    /// Put app-generated text on the local clipboard without treating it as
+    /// received or recently applied content.
+    ///
+    /// The rule-export Copy action uses this: the auto-send watcher ignores the
+    /// text while it remains on the clipboard, but a deliberate manual share of
+    /// the same text is not rejected as a duplicate and the copy does not expire
+    /// with the recent-digest cache.
+    pub fn write_local_suppressed(&self, text: &str) -> Result<(), IpcError> {
+        let digest = *blake3::hash(text.as_bytes()).as_bytes();
+        let previous = self.mark_self_written(digest);
+        if let Err(error) = self.backend.write_text(text) {
+            self.restore_self_written(previous);
+            return Err(clipboard_error(error));
+        }
         Ok(())
     }
 
@@ -542,20 +568,31 @@ impl ClipboardState {
     /// digest is claimed first so the auto-send watcher cannot echo it back.
     pub fn write_local_nowait(&self, text: &str) -> Result<(), IpcError> {
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
+        let previous = self.mark_self_written(digest);
         self.claim_applied(digest);
         let recent = Arc::clone(&self.recent_applied);
+        let self_written = Arc::clone(&self.self_written);
         let settled = Arc::new(AtomicBool::new(false));
         let callback_settled = Arc::clone(&settled);
         let complete = Box::new(move |outcome: Result<(), String>| {
-            if !callback_settled.swap(true, Ordering::SeqCst)
-                && let Ok(mut recent) = recent.lock()
+            if callback_settled.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let success = outcome.is_ok();
+            if let Ok(mut recent) = recent.lock() {
+                settle_applied(&mut recent, digest, success);
+            }
+            if !success
+                && let Ok(mut current) = self_written.lock()
+                && current.as_ref() == Some(&digest)
             {
-                settle_applied(&mut recent, digest, outcome.is_ok());
+                *current = previous;
             }
         });
         if let Err(error) = self.backend.write_text_nowait_with_callback(text, complete) {
             if !settled.swap(true, Ordering::SeqCst) {
                 self.complete_applied(digest, false);
+                self.restore_self_written(previous);
             }
             return Err(clipboard_error(error));
         }
@@ -582,6 +619,40 @@ impl ClipboardState {
         };
         prune_recent(&mut recent);
         recent.iter().any(|entry| entry.digest == *digest)
+    }
+
+    /// Whether `digest` is still the text this app wrote to the clipboard.
+    ///
+    /// Any different digest means the clipboard has moved on, so the remembered
+    /// self-written value is cleared and a later manual copy of that same text
+    /// counts as ordinary clipboard input. This state is independent of
+    /// `recent_applied`: it does not expire, evict, or clear on a connection
+    /// reset while the text stays on the clipboard.
+    pub fn is_self_written_current(&self, digest: &[u8; 32]) -> bool {
+        let Ok(mut current) = self.self_written.lock() else {
+            return false;
+        };
+        if current.as_ref() == Some(digest) {
+            true
+        } else {
+            *current = None;
+            false
+        }
+    }
+
+    /// Remember a digest this app is about to write and return the previous
+    /// value so a failed platform write can restore it.
+    fn mark_self_written(&self, digest: [u8; 32]) -> Option<[u8; 32]> {
+        match self.self_written.lock() {
+            Ok(mut current) => current.replace(digest),
+            Err(_) => None,
+        }
+    }
+
+    fn restore_self_written(&self, previous: Option<[u8; 32]>) {
+        if let Ok(mut current) = self.self_written.lock() {
+            *current = previous;
+        }
     }
 
     /// Reserve a digest before writing. Identical concurrent writes share one
@@ -712,6 +783,8 @@ impl ClipboardState {
         if let Ok(mut recent) = self.recent_applied.lock() {
             recent.clear();
         }
+        // self_written is deliberately not cleared: a listener rebind must not
+        // make auto-send offer app-written text that is still on the clipboard.
         if let Ok(mut provenance) = self.provenance.lock() {
             provenance.clear();
         }

@@ -1142,3 +1142,53 @@ fn custom_rules_mask_outgoing_and_legacy_previews() {
     assert_eq!(masked, text);
     assert!(meta.raw_preview.is_none());
 }
+
+#[test]
+fn self_written_rule_copy_survives_expiry_eviction_and_rebind() {
+    let (backend, state) = fixture();
+    let json = r#"{"version":1,"rules":[{"name":"Project","pattern":"PRJ-[0-9]{4}"}]}"#;
+    state.write_local_suppressed(json).unwrap();
+    assert_eq!(backend.read_text().unwrap(), json);
+    let digest = *blake3::hash(json.as_bytes()).as_bytes();
+    assert!(!state.is_recent_applied(&digest));
+    assert!(state.is_self_written_current(&digest));
+
+    // A deliberate manual share of the copied export is not a duplicate.
+    let device = Uuid::now_v7();
+    assert!(
+        state
+            .begin_outgoing_with_policy(device, json.into(), 1024, true, false)
+            .is_ok()
+    );
+
+    // Emulate TTL expiry and 16-entry eviction in the recent cache, then a
+    // listener rebind that clears that cache. Self-written suppression must
+    // survive because the export is still on the clipboard.
+    for index in 0..20 {
+        let newer = *blake3::hash(format!("newer-{index}").as_bytes()).as_bytes();
+        state.claim_applied(newer);
+        state.complete_applied(newer, true);
+    }
+    state.reset_connections();
+    assert!(!state.is_recent_applied(&digest));
+    assert!(state.is_self_written_current(&digest));
+
+    let mut watcher = ClipboardWatcher::new();
+    let ignored = |digest: &[u8; 32]| {
+        let recent = state.is_recent_applied(digest);
+        let self_written = state.is_self_written_current(digest);
+        recent || self_written
+    };
+    let start = Instant::now();
+    assert!(watcher.poll(json, start, &ignored).is_none());
+    assert!(
+        watcher
+            .poll(json, start + Duration::from_secs(3600), &ignored)
+            .is_none()
+    );
+
+    // A different clipboard value clears the remembered self-written text.
+    let other = *blake3::hash(b"other clipboard text").as_bytes();
+    assert!(!state.is_self_written_current(&other));
+    assert!(!state.is_self_written_current(&digest));
+}

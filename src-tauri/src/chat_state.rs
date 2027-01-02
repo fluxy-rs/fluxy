@@ -256,11 +256,14 @@ impl ChatRuntime {
             .unwrap_or_default()
     }
 
-    /// Write app-generated text to the local clipboard while claiming its
-    /// digest as app-written, so the auto-clipboard watcher does not offer this
-    /// copy back to peers. Used by the rule-export Copy action.
+    /// Write app-generated text to the local clipboard while marking its
+    /// digest as self-written, so the auto-clipboard watcher does not offer this
+    /// copy back to peers while it remains on the clipboard. The rule-export
+    /// Copy action uses this; it is not treated as received content, so a manual
+    /// share of the same text is still allowed and it does not expire with the
+    /// recent-digest cache.
     pub fn copy_clipboard_text(&self, text: &str) -> Result<(), IpcError> {
-        self.clipboard.write_local(text)
+        self.clipboard.write_local_suppressed(text)
     }
 
     /// One share record, for the local false-positive report command.

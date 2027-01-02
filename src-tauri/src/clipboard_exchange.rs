@@ -115,6 +115,7 @@ impl ClipboardState {
                 ),
             );
         }
+        let previous = self.mark_self_written(digest);
         match self.backend.write_text(&text) {
             Ok(()) => {
                 self.complete_applied(digest, true);
@@ -139,6 +140,7 @@ impl ClipboardState {
             }
             Err(error) => {
                 self.complete_applied(digest, false);
+                self.restore_self_written(previous);
                 self.mark_share_failed(offer_id, "clipboard_write_failed", &error);
                 (
                     vec![ClipboardEvent::ApplyFailed {
