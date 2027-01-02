@@ -393,6 +393,7 @@ fn clipboard_sensitivity_switches_default_and_persist() {
     let snapshot = state.snapshot().unwrap();
     assert!(snapshot.settings.clipboard_detect_sensitive);
     assert!(!snapshot.settings.clipboard_redact_sensitive);
+    assert!(!snapshot.settings.clipboard_high_entropy_detection);
 
     let detect = state.set_clipboard_detect_sensitive(false).unwrap();
     assert!(!detect.clipboard_detect_sensitive);
@@ -400,13 +401,38 @@ fn clipboard_sensitivity_switches_default_and_persist() {
     let redact = state.set_clipboard_redact_sensitive(true).unwrap();
     assert!(redact.clipboard_redact_sensitive);
     assert!(!redact.clipboard_detect_sensitive);
+    let entropy = state.set_clipboard_high_entropy_detection(true).unwrap();
+    assert!(entropy.clipboard_high_entropy_detection);
 
     let config = AppConfig::load_or_default(&dir.path().join("config.json")).unwrap();
     assert!(!config.clipboard_detect_sensitive);
     assert!(config.clipboard_redact_sensitive);
+    assert!(config.clipboard_high_entropy_detection);
     let live = state.snapshot().unwrap().settings;
     assert!(!live.clipboard_detect_sensitive);
     assert!(live.clipboard_redact_sensitive);
+    assert!(live.clipboard_high_entropy_detection);
+}
+
+#[test]
+fn iban_and_high_entropy_kinds_round_trip() {
+    use fluxy_sensitive::SensitivityKind as WireKind;
+
+    for (wire, contract) in [
+        (WireKind::Iban, ClipboardSensitivityKind::Iban),
+        (WireKind::HighEntropy, ClipboardSensitivityKind::HighEntropy),
+    ] {
+        assert_eq!(ClipboardSensitivityKind::from(wire), contract);
+        assert_eq!(WireKind::from(contract), wire);
+    }
+    assert_eq!(
+        serde_json::to_value(ClipboardSensitivityKind::Iban).unwrap(),
+        "iban"
+    );
+    assert_eq!(
+        serde_json::to_value(ClipboardSensitivityKind::HighEntropy).unwrap(),
+        "high_entropy"
+    );
 }
 
 #[test]

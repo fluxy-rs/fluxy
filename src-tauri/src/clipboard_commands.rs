@@ -29,6 +29,17 @@ pub fn set_clipboard_redact_sensitive(
     state.set_clipboard_redact_sensitive(enabled)
 }
 
+/// Enable the opt-in low-confidence high-entropy heuristic. Off by default
+/// and ignored while sensitive-content detection is off.
+#[tauri::command]
+#[specta::specta]
+pub fn set_clipboard_high_entropy_detection(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<SettingsSnapshot, IpcError> {
+    state.set_clipboard_high_entropy_detection(enabled)
+}
+
 /// Where the local false-positive report file lives and how many entries it
 /// has. Nothing is uploaded from here.
 #[tauri::command]

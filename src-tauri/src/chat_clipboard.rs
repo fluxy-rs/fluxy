@@ -88,6 +88,7 @@ impl ChatRuntime {
             );
         }
         let rules = self.clipboard_custom_rules();
+        let high_entropy = self.clipboard_high_entropy_detection();
         if offer.sensitivity == SensitivityLevel::Unspecified {
             if offer.content_redacted {
                 // Unknown or absent sensitivity must not clear the sender's
@@ -113,7 +114,8 @@ impl ChatRuntime {
             // Older sender: no metadata. Classify its raw preview locally and
             // mask the display preview; keep the raw preview for explicit
             // reveal when it differs.
-            let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(&offer.preview, &rules);
+            let (masked, meta) =
+                IncomingOfferMeta::classify_legacy_preview(&offer.preview, &rules, high_entropy);
             return self.clipboard.receive_offer_with_meta(
                 device_id,
                 IncomingOffer {
@@ -129,7 +131,8 @@ impl ChatRuntime {
         if offer.sensitivity == SensitivityLevel::Normal && !offer.content_redacted {
             // A normal sender may still have detection off. Classify the
             // received preview locally so this device's masking still applies.
-            let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(&offer.preview, &rules);
+            let (masked, meta) =
+                IncomingOfferMeta::classify_legacy_preview(&offer.preview, &rules, high_entropy);
             return self.clipboard.receive_offer_with_meta(
                 device_id,
                 IncomingOffer {
@@ -313,6 +316,7 @@ impl ChatRuntime {
         let clipboard_limit = self.clipboard_limit_for(peer.device_id);
         let (detect, redact) = self.clipboard_sensitivity_policy();
         let rules = self.clipboard_custom_rules();
+        let high_entropy = self.clipboard_high_entropy_detection();
         let draft = self.clipboard.begin_outgoing_with_context(
             peer.device_id,
             text,
@@ -320,6 +324,7 @@ impl ChatRuntime {
             OutgoingPolicy {
                 detect,
                 redact,
+                high_entropy,
                 source_mark,
                 rules: &rules,
             },

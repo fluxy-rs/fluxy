@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use fluxy_sensitive::{
     CustomRule, SensitiveSpan, SensitivityKind, SensitivityLevel, SensitivityReport, apply_masks,
-    classify_with_rules,
+    classify_with_options,
 };
 
 use crate::clipboard_source::ClipboardSourceMark;
@@ -77,6 +77,7 @@ pub struct ClipboardContent {
 pub struct OutgoingPolicy<'a> {
     pub detect: bool,
     pub redact: bool,
+    pub high_entropy: bool,
     pub source_mark: ClipboardSourceMark,
     pub rules: &'a [CustomRule],
 }
@@ -434,8 +435,12 @@ impl IncomingOfferMeta {
     /// Treat a preview from an older sender (which carries no sensitivity
     /// metadata) as raw input: classify it locally, mask the display preview,
     /// and keep the raw preview for explicit reveal when it differs.
-    pub fn classify_legacy_preview(preview: &str, rules: &[CustomRule]) -> (String, Self) {
-        let report = classify_with_rules(preview, rules, false);
+    pub fn classify_legacy_preview(
+        preview: &str,
+        rules: &[CustomRule],
+        high_entropy: bool,
+    ) -> (String, Self) {
+        let report = classify_with_options(preview, rules, false, high_entropy);
         let masked = apply_masks(preview, &report);
         let sensitive = report.is_sensitive();
         let raw_preview = if sensitive && masked != preview {

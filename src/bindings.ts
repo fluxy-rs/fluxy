@@ -187,6 +187,11 @@ export const commands = {
 	 */
 	setClipboardRedactSensitive: (enabled: boolean) => typedError<SettingsSnapshot, IpcError>(__TAURI_INVOKE("set_clipboard_redact_sensitive", { enabled })),
 	/**
+	 *  Enable the opt-in low-confidence high-entropy heuristic. Off by default
+	 *  and ignored while sensitive-content detection is off.
+	 */
+	setClipboardHighEntropyDetection: (enabled: boolean) => typedError<SettingsSnapshot, IpcError>(__TAURI_INVOKE("set_clipboard_high_entropy_detection", { enabled })),
+	/**
 	 *  Where the local false-positive report file lives and how many entries it
 	 *  has. Nothing is uploaded from here.
 	 */
@@ -403,7 +408,7 @@ export type ClipboardSensitivity = "normal" | "personal" | "secret" | "ephemeral
  *  The kind of sensitive content shown as a badge. This mirrors the detector's
  *  SensitivityKind; Unspecified is not exposed.
  */
-export type ClipboardSensitivityKind = "password" | "api_key" | "private_key" | "jwt" | "otp" | "bank_card" | "national_id" | "credential_url" | "secret_assignment" | "custom" | "other";
+export type ClipboardSensitivityKind = "password" | "api_key" | "private_key" | "jwt" | "otp" | "bank_card" | "national_id" | "credential_url" | "secret_assignment" | "custom" | "other" | "iban" | "high_entropy";
 
 export type ClipboardShareState = "offered" | "accepted" | "sending" | "applied" | "failed" | "rejected" | "expired";
 
@@ -643,6 +648,11 @@ export type SettingsSnapshot = {
 	clipboard_detect_sensitive: boolean,
 	/**  Whether sensitive spans are also stripped from the transmitted payload. */
 	clipboard_redact_sensitive: boolean,
+	/**
+	 *  Whether the opt-in low-confidence high-entropy heuristic runs while
+	 *  detection is on. Off by default.
+	 */
+	clipboard_high_entropy_detection: boolean,
 	max_active_transfers: number,
 	notifications: boolean,
 	/**

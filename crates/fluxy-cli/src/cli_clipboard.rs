@@ -39,7 +39,12 @@ pub(super) async fn clipboard(
     // app. With detection off the CLI behaves like the pre-feature sender;
     // with redaction on it sends only the masked payload and no raw preview.
     let report = if detect {
-        fluxy_sensitive::classify_with_rules(&text, &config.clipboard_custom_rules, false)
+        fluxy_sensitive::classify_with_options(
+            &text,
+            &config.clipboard_custom_rules,
+            false,
+            config.clipboard_high_entropy_detection,
+        )
     } else {
         fluxy_sensitive::SensitivityReport::default()
     };

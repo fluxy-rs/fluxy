@@ -262,6 +262,15 @@ impl Engine {
         self.update_config(|config| config.clipboard_redact_sensitive = enabled)
     }
 
+    /// Persist the opt-in high-entropy heuristic switch. Ignored while
+    /// detection is off; applies to the next local classification.
+    pub fn set_clipboard_high_entropy_detection(
+        &mut self,
+        enabled: bool,
+    ) -> Result<AppConfig, Error> {
+        self.update_config(|config| config.clipboard_high_entropy_detection = enabled)
+    }
+
     /// Persist the user's custom clipboard rules. Callers validate and prepare
     /// ids before calling; the in-memory config and file move together.
     pub fn set_clipboard_custom_rules(

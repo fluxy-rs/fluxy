@@ -96,6 +96,9 @@ pub struct SettingsSnapshot {
     pub clipboard_detect_sensitive: bool,
     /// Whether sensitive spans are also stripped from the transmitted payload.
     pub clipboard_redact_sensitive: bool,
+    /// Whether the opt-in low-confidence high-entropy heuristic runs while
+    /// detection is on. Off by default.
+    pub clipboard_high_entropy_detection: bool,
     pub max_active_transfers: u32,
     pub notifications: bool,
     /// Whether per-transfer steps are written at debug level. Persisted, and
@@ -130,6 +133,7 @@ impl From<&AppConfig> for SettingsSnapshot {
             auto_clipboard: value.auto_clipboard,
             clipboard_detect_sensitive: value.clipboard_detect_sensitive,
             clipboard_redact_sensitive: value.clipboard_redact_sensitive,
+            clipboard_high_entropy_detection: value.clipboard_high_entropy_detection,
             max_active_transfers: value.max_active_transfers,
             notifications: value.notifications,
             debug_logging: value.debug_logging,
@@ -698,6 +702,8 @@ pub enum ClipboardSensitivityKind {
     SecretAssignment,
     Custom,
     Other,
+    Iban,
+    HighEntropy,
 }
 
 impl From<WireSensitivityKind> for ClipboardSensitivityKind {
@@ -713,6 +719,8 @@ impl From<WireSensitivityKind> for ClipboardSensitivityKind {
             WireSensitivityKind::CredentialUrl => Self::CredentialUrl,
             WireSensitivityKind::SecretAssignment => Self::SecretAssignment,
             WireSensitivityKind::Custom => Self::Custom,
+            WireSensitivityKind::Iban => Self::Iban,
+            WireSensitivityKind::HighEntropy => Self::HighEntropy,
             WireSensitivityKind::Unspecified | WireSensitivityKind::Other => Self::Other,
         }
     }
@@ -732,6 +740,8 @@ impl From<ClipboardSensitivityKind> for WireSensitivityKind {
             ClipboardSensitivityKind::SecretAssignment => Self::SecretAssignment,
             ClipboardSensitivityKind::Custom => Self::Custom,
             ClipboardSensitivityKind::Other => Self::Other,
+            ClipboardSensitivityKind::Iban => Self::Iban,
+            ClipboardSensitivityKind::HighEntropy => Self::HighEntropy,
         }
     }
 }

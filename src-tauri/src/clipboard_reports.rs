@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use fluxy_sensitive::{CustomRule, classify_with_rules};
+use fluxy_sensitive::{CustomRule, classify_with_options};
 use serde_json::json;
 
 use crate::clipboard::ShareProvenance;
@@ -98,12 +98,13 @@ fn record(
     share: &ClipboardShareView,
     provenance: ShareProvenance,
     rules: &[CustomRule],
+    high_entropy: bool,
 ) -> serde_json::Value {
     let (sample, text) = match share.raw_preview.as_deref() {
         Some(raw) => (raw, Some(raw)),
         None => (share.preview.as_str(), None),
     };
-    let report = classify_with_rules(sample, rules, false);
+    let report = classify_with_options(sample, rules, false, high_entropy);
     let spans: Vec<serde_json::Value> = report
         .spans
         .iter()
@@ -142,14 +143,15 @@ pub fn append_report(
     share: &ClipboardShareView,
     provenance: ShareProvenance,
     rules: &[CustomRule],
+    high_entropy: bool,
 ) -> Result<ClipboardReportInfo, IpcError> {
     fs::create_dir_all(data_dir).map_err(|error| {
         report_unavailable(format!("cannot create the data directory: {error}"))
     })?;
     let path = report_path(data_dir);
-    let mut line = serde_json::to_string(&record(share, provenance, rules)).map_err(|error| {
-        report_unavailable(format!("cannot encode the false-positive report: {error}"))
-    })?;
+    let mut line = serde_json::to_string(&record(share, provenance, rules, high_entropy)).map_err(
+        |error| report_unavailable(format!("cannot encode the false-positive report: {error}")),
+    )?;
     line.push('\n');
     let count = count_reports(&path);
     let size = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
@@ -236,12 +238,13 @@ mod tests {
             source_mark: crate::clipboard_source::ClipboardSourceMark::KdePasswordManagerHint,
             manual_mark: Some(crate::contract::ClipboardManualMark::Sensitive),
         };
-        let info = append_report(dir.path(), &first, provenance, &[]).unwrap();
+        let info = append_report(dir.path(), &first, provenance, &[], false).unwrap();
         assert_eq!(info.count, 1);
         assert_eq!(info.path, path.display().to_string());
 
         let second = share(None, "[••••••••]");
-        let info = append_report(dir.path(), &second, ShareProvenance::default(), &[]).unwrap();
+        let info =
+            append_report(dir.path(), &second, ShareProvenance::default(), &[], false).unwrap();
         assert_eq!(info.count, 2);
 
         let contents = fs::read_to_string(&path).unwrap();
@@ -286,6 +289,7 @@ mod tests {
             &share(None, "preview"),
             ShareProvenance::default(),
             &[],
+            false,
         )
         .unwrap_err();
         assert_eq!(error.code, "clipboard_report_full");
@@ -301,6 +305,7 @@ mod tests {
             &share(None, "preview"),
             ShareProvenance::default(),
             &[],
+            false,
         )
         .unwrap();
         let info = clear_reports(dir.path()).unwrap();
@@ -338,6 +343,7 @@ mod tests {
             &share(None, "preview"),
             ShareProvenance::default(),
             &[],
+            false,
         )
         .unwrap_err();
         assert_eq!(error.code, "clipboard_report_full");
@@ -364,6 +370,7 @@ mod tests {
             &share(None, "preview"),
             ShareProvenance::default(),
             &[],
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -394,6 +401,7 @@ mod tests {
             &share(Some(raw), "tag PR••••••34 end"),
             ShareProvenance::default(),
             std::slice::from_ref(&rule),
+            false,
         )
         .unwrap();
 

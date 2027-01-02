@@ -127,6 +127,11 @@ pub struct AppConfig {
     /// the default only masks the preview and labels the offer.
     #[serde(default)]
     pub clipboard_redact_sensitive: bool,
+    /// Enable the opt-in, low-confidence high-entropy heuristic (Phase 3b).
+    /// Off by default because random-looking identifiers are prone to false
+    /// positives; ignored while sensitive-content detection is off.
+    #[serde(default)]
+    pub clipboard_high_entropy_detection: bool,
     /// User-defined clipboard detection rules (Phase 3). Empty by default and
     /// defaulted so older configs load unchanged. The command layer validates
     /// strictly on save/import; loading drops malformed entries individually and
@@ -243,6 +248,7 @@ impl Default for AppConfig {
             auto_clipboard: false,
             clipboard_detect_sensitive: true,
             clipboard_redact_sensitive: false,
+            clipboard_high_entropy_detection: false,
             clipboard_custom_rules: Vec::new(),
             max_active_transfers: DEFAULT_ACTIVE_TRANSFERS,
             auto_accept_transfers: false,
@@ -486,6 +492,7 @@ mod tests {
         assert!(config.notifications);
         assert!(config.clipboard_detect_sensitive);
         assert!(!config.clipboard_redact_sensitive);
+        assert!(!config.clipboard_high_entropy_detection);
     }
 
     #[test]
@@ -495,12 +502,14 @@ mod tests {
         let config = AppConfig {
             clipboard_detect_sensitive: true,
             clipboard_redact_sensitive: true,
+            clipboard_high_entropy_detection: true,
             ..AppConfig::default()
         };
         config.save(&path).unwrap();
         let loaded = AppConfig::load_or_default(&path).unwrap();
         assert!(loaded.clipboard_detect_sensitive);
         assert!(loaded.clipboard_redact_sensitive);
+        assert!(loaded.clipboard_high_entropy_detection);
 
         let cleared = AppConfig {
             clipboard_detect_sensitive: false,
@@ -511,6 +520,7 @@ mod tests {
         let loaded = AppConfig::load_or_default(&path).unwrap();
         assert!(!loaded.clipboard_detect_sensitive);
         assert!(loaded.clipboard_redact_sensitive);
+        assert!(!loaded.clipboard_high_entropy_detection);
     }
 
     #[test]

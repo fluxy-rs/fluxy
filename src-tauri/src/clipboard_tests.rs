@@ -1135,6 +1135,7 @@ fn custom_rules_mask_outgoing_and_legacy_previews() {
             OutgoingPolicy {
                 detect: true,
                 redact: false,
+                high_entropy: false,
                 source_mark: ClipboardSourceMark::None,
                 rules: &rules,
             },
@@ -1147,7 +1148,7 @@ fn custom_rules_mask_outgoing_and_legacy_previews() {
 
     // The old-sender fallback classifies the received preview with the same
     // local rules, so a peer with detection off cannot bypass them.
-    let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(text, &rules);
+    let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(text, &rules, false);
     assert_eq!(masked, "tag PR••••••34 end");
     assert_eq!(meta.sensitivity_kinds, vec![SensitivityKind::Custom]);
     assert_eq!(meta.raw_preview.as_deref(), Some(text));
@@ -1155,7 +1156,7 @@ fn custom_rules_mask_outgoing_and_legacy_previews() {
     // Disabled rules are ignored.
     let mut disabled = rules[0].clone();
     disabled.enabled = false;
-    let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(text, &[disabled]);
+    let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(text, &[disabled], false);
     assert_eq!(masked, text);
     assert!(meta.raw_preview.is_none());
 }
@@ -1536,4 +1537,37 @@ fn a_late_completion_cannot_replace_a_newer_self_written_current_value() {
         Some(newer)
     );
     assert!(written.pending.is_empty());
+}
+
+#[test]
+fn outgoing_policy_high_entropy_is_opt_in() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let token = "Xk9mP2vQ7rT4wZ8nB3cF6hJ1";
+    let text = format!("token {token} end");
+    let policy = |high_entropy| OutgoingPolicy {
+        detect: true,
+        redact: false,
+        high_entropy,
+        source_mark: ClipboardSourceMark::None,
+        rules: &[],
+    };
+
+    let plain = state
+        .begin_outgoing_with_context(device, text.clone(), 1024, policy(false))
+        .unwrap();
+    assert_eq!(plain.preview, text);
+    assert_eq!(plain.sensitivity, SensitivityLevel::Normal);
+    assert!(plain.view.sensitivity_kinds.is_empty());
+
+    let detected = state
+        .begin_outgoing_with_context(device, text.clone(), 1024, policy(true))
+        .unwrap();
+    assert_eq!(detected.preview, "token [••••••••] end");
+    assert_eq!(detected.raw_preview.as_deref(), Some(text.as_str()));
+    assert_eq!(detected.sensitivity, SensitivityLevel::Secret);
+    assert_eq!(
+        detected.view.sensitivity_kinds,
+        vec![ClipboardSensitivityKind::HighEntropy]
+    );
 }
