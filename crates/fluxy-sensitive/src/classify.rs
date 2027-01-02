@@ -404,8 +404,9 @@ fn credential_url_candidates(text: &str) -> Vec<Candidate> {
 ///
 /// Cards of 13..=19 digits pass with Luhn (covering Visa, Mastercard, Amex,
 /// Discover, JCB, UnionPay, and similar issuers). A 12-digit value is accepted
-/// only with a known Maestro/issuer prefix (50 or 56..=69) and Luhn; a 12-digit
-/// Luhn-valid number outside those prefixes is left alone. Single spaces or
+/// only with a known Maestro/issuer prefix (50 or 56..=69) and Luhn, and — to
+/// avoid international phone numbers such as +57/+58/+60 — either printed in
+/// 4-4-4 groups or accompanied by nearby card/Maestro wording. Single spaces or
 /// hyphens between digits are allowed and included in the span.
 fn bank_card_candidates(text: &str) -> Vec<Candidate> {
     let bytes = text.as_bytes();
@@ -441,8 +442,11 @@ fn bank_card_candidates(text: &str) -> Vec<Candidate> {
         let end = cursor;
 
         let bounded = !preceded_by_alnum(text, start) && !followed_by_alnum(text, end);
-        let valid_length = (13..=19).contains(&digits.len())
-            || (digits.len() == 12 && banking::is_maestro_prefix(&digits));
+        let raw = &text[start..end];
+        let twelve_digit_card = digits.len() == 12
+            && banking::is_maestro_prefix(&digits)
+            && (banking::is_grouped_4_4_4(raw) || banking::has_card_context(text, start, end));
+        let valid_length = (13..=19).contains(&digits.len()) || twelve_digit_card;
         if bounded && valid_length && luhn_valid(&digits) {
             candidates.push(Candidate::new(start, end, SensitivityKind::BankCard));
         }

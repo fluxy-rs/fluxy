@@ -21,6 +21,19 @@ fn aadhaar_contiguous_and_grouped_forms_are_detected_and_hidden() {
         let text = format!("aadhaar {raw} ok");
         assert_one_raw(&text, raw, NationalId, masked);
     }
+    // The printed 4-4-4 grouping is unambiguous and needs no context.
+    for raw in ["2341 2341 2346", "2341-2341-2346", "8765 4321 0988"] {
+        assert_one_raw(raw, raw, NationalId, HIDDEN);
+    }
+    for (text, masked) in [
+        ("UID: 234123412346", "UID: [••••••••]"),
+        ("uidai 234123412346", "uidai [••••••••]"),
+        ("आधार 234123412346", "आधार [••••••••]"),
+        ("aadhaar 234123412346 2024", "aadhaar [••••••••] 2024"),
+        ("2024 234123412346 aadhaar", "2024 [••••••••] aadhaar"),
+    ] {
+        assert_one_raw(text, "234123412346", NationalId, masked);
+    }
     assert_eq!(mask_kind("234123412346", NationalId), HIDDEN);
     assert_eq!(mask_kind("2341 2341 2346", NationalId), HIDDEN);
     let text = "身份证号 2341 2341 2346。";
@@ -48,6 +61,19 @@ fn aadhaar_invalid_checksum_leading_digit_and_embedded_forms_are_rejected() {
     ];
     for sample in samples {
         assert_no_spans(&format!("id {sample} ok"));
+    }
+    // Contiguous values need Aadhaar/UID wording; without it these checksum-valid
+    // phone numbers and a timestamp must not be treated as national IDs.
+    for text in [
+        "234123412346",
+        "id 234123412346 ok",
+        "phone 919876543216",
+        "tel 447700900128",
+        "tel 393123456781",
+        "tel 819012345671",
+        "date 202701021231",
+    ] {
+        assert_no_spans(text);
     }
 }
 
@@ -149,10 +175,11 @@ fn cpf_context_window_is_32_unicode_characters_like_otp_context() {
 
 #[test]
 fn aadhaar_wins_over_a_maestro_shaped_luhn_card_on_the_same_digits() {
-    // 659217421802 is a 12-digit Luhn-valid number with Maestro prefix 65 and
-    // also a Verhoeff-valid Aadhaar starting with 6. Regional IDs run first.
-    let text = "card 659217421802 end";
-    assert_one_raw(text, "659217421802", NationalId, "card [••••••••] end");
+    // 6592 1742 1802 is a 12-digit Luhn-valid number with Maestro prefix 65 and
+    // also a Verhoeff-valid Aadhaar starting with 6. Grouped 4-4-4 is accepted
+    // without context, and regional IDs run first.
+    let text = "card 6592 1742 1802 end";
+    assert_one_raw(text, "6592 1742 1802", NationalId, "card [••••••••] end");
     assert_eq!(classify(text).level, Personal);
 }
 

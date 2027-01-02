@@ -18,6 +18,8 @@ fn iban_positive_forms_are_detected_and_masked_to_the_last_four() {
         ("IT60 X054 2811 1010 0000 0123 456", "[•••• 3456]"),
         ("BE68 5390 0754 7034", "[•••• 7034]"),
         ("CH93 0076 2011 6238 5295 7", "[•••• 2957]"),
+        ("HN88 CABF 0000 0000 0002 5000 5469", "[•••• 5469]"),
+        ("HN54 PISA 0000 0000 0000 0012 3124", "[•••• 3124]"),
         ("de89 3704 0044 0532 0130 00", "[•••• 3000]"),
         ("gb29 nwbk 6016 1331 9268 19", "[•••• 6819]"),
     ];
@@ -154,7 +156,8 @@ fn twelve_digit_maestro_cards_need_a_known_prefix_and_luhn() {
             &format!("card [•••• {last_four}] end"),
         );
     }
-    // Grouped 4-4-4 form of the prefix-50 Maestro number.
+    // Grouped 4-4-4 form of the prefix-50 Maestro number, with or without a
+    // nearby card word.
     let grouped = "5052 6018 1597";
     assert_one_raw(
         &format!("card {grouped} end"),
@@ -162,6 +165,34 @@ fn twelve_digit_maestro_cards_need_a_known_prefix_and_luhn() {
         BankCard,
         "card [•••• 1597] end",
     );
+    for text in ["5052 6018 1597", "5052-6018-1597"] {
+        assert_one_raw(text, text, BankCard, "[•••• 1597]");
+    }
+}
+
+#[test]
+fn contiguous_twelve_digit_maestro_cards_need_card_context() {
+    // These Luhn-valid numbers are international phone numbers, not cards.
+    for text in [
+        "tel 573101234561",
+        "tel 584121234564",
+        "tel 573001234562",
+        "tel 505260181597",
+    ] {
+        assert_no_spans(text);
+    }
+    for (text, mask) in [
+        ("maestro 505260181597", "maestro [•••• 1597]"),
+        ("信用卡 505260181597", "信用卡 [•••• 1597]"),
+        ("debit 560830166131", "debit [•••• 6131]"),
+    ] {
+        let raw = if text.contains("5052") {
+            "505260181597"
+        } else {
+            "560830166131"
+        };
+        assert_one_raw(text, raw, BankCard, mask);
+    }
 }
 
 #[test]

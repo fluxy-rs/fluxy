@@ -34,6 +34,7 @@
 mod api_key;
 mod banking;
 mod classify;
+mod context;
 mod entropy;
 mod mask;
 mod regional_ids;

@@ -2,28 +2,23 @@
 //! Aadhaar and Brazilian CPF.
 //!
 //! Both produce `NationalId` spans, which are fully hidden. Aadhaar is 12
-//! digits with a Verhoeff check digit; the first digit must be 2..=9. It is
-//! accepted contiguously or in the printed 4-4-4 grouping with single spaces
-//! or hyphens (`2341 2341 2346`, `2341-2341-2346`). CPF is 11 digits with two
-//! mod-11 check digits. A formatted `NNN.NNN.NNN-NN` value is accepted
-//! anywhere; a bare 11-digit value is accepted only when an ASCII word `cpf`
-//! appears within 32 characters on either side. Repeated-digit CPFs
+//! digits with a Verhoeff check digit; the first digit must be 2..=9. The
+//! printed 4-4-4 grouping with single spaces or hyphens (`2341 2341 2346`,
+//! `2341-2341-2346`) is accepted directly; a contiguous 12-digit value needs
+//! nearby `aadhaar`/`aadhar`/`uidai`/`uid` context (or the Hindi `आधार`), because
+//! roughly one in ten arbitrary 12-digit numbers passes Verhoeff. CPF is 11
+//! digits with two mod-11 check digits. A formatted `NNN.NNN.NNN-NN` value is
+//! accepted anywhere; a bare 11-digit value is accepted only when an ASCII word
+//! `cpf` appears within 32 characters on either side. Repeated-digit CPFs
 //! (111.111.111-11 and the like) are rejected.
-//!
-//! Both scanners consume maximal digit runs (with single spaces or hyphens
-//! between digits for Aadhaar), so a valid-looking value inside a longer
-//! number or token is never matched in the middle, and the bytes on either
-//! side must not be ASCII alphanumeric.
 
 use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::context::has_context;
 use crate::select::Candidate;
 use crate::types::SensitivityKind;
-
-/// How many Unicode characters on each side of a bare CPF count as context.
-const CPF_CONTEXT_CHARS: usize = 32;
 
 /// A formatted Brazilian CPF: `NNN.NNN.NNN-NN`.
 static CPF_FORMATTED_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -110,17 +105,80 @@ fn aadhaar_candidates(text: &str) -> Vec<Candidate> {
             index += 1;
             continue;
         }
-        let end = digit_run_end(bytes, index);
-        let raw = &bytes[index..end];
+        if let Some(end) = grouped_aadhaar_end(bytes, index) {
+            let bounded = !preceded_by_alnum(bytes, index)
+                && !followed_by_alnum(bytes, end)
+                && !adjacent_group_before(bytes, index)
+                && !adjacent_group_after(bytes, end);
+            if bounded
+                && is_aadhaar_value(&bytes[index..end])
+                && !inside_canonical_uuid(text, index, end)
+            {
+                candidates.push(Candidate::new(index, end, SensitivityKind::NationalId));
+            }
+            index = end.max(index + 1);
+            continue;
+        }
+        let end = bytes[index..]
+            .iter()
+            .position(|byte| !byte.is_ascii_digit())
+            .map_or(bytes.len(), |offset| index + offset);
         let bounded = !followed_by_alnum(bytes, end)
             && !joined_number_before(bytes, index)
             && !joined_number_after(bytes, end);
-        if bounded && is_aadhaar_value(raw) && !inside_canonical_uuid(text, index, end) {
+        if bounded
+            && end - index == 12
+            && is_aadhaar_value(&bytes[index..end])
+            && !inside_canonical_uuid(text, index, end)
+            && has_aadhaar_context(text, index, end)
+        {
             candidates.push(Candidate::new(index, end, SensitivityKind::NationalId));
         }
         index = end.max(index + 1);
     }
     candidates
+}
+
+/// End of a 4-4-4 grouped Aadhaar starting at \`start\`, or None.
+fn grouped_aadhaar_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let end = start.checked_add(14)?;
+    if end > bytes.len()
+        || !matches!(bytes[start + 4], b' ' | b'-')
+        || !matches!(bytes[start + 9], b' ' | b'-')
+    {
+        return None;
+    }
+    for offset in 0..14 {
+        if matches!(offset, 4 | 9) {
+            continue;
+        }
+        if !bytes[start + offset].is_ascii_digit() {
+            return None;
+        }
+    }
+    Some(end)
+}
+
+fn adjacent_group_before(bytes: &[u8], start: usize) -> bool {
+    start >= 2
+        && matches!(bytes[start - 1], b' ' | b'-' | b'.')
+        && bytes[start - 2].is_ascii_digit()
+}
+
+fn adjacent_group_after(bytes: &[u8], end: usize) -> bool {
+    end + 1 < bytes.len()
+        && matches!(bytes[end], b' ' | b'-' | b'.')
+        && bytes[end + 1].is_ascii_digit()
+}
+
+fn has_aadhaar_context(text: &str, start: usize, end: usize) -> bool {
+    has_context(
+        text,
+        start,
+        end,
+        &["aadhaar", "aadhar", "uidai", "uid"],
+        &["आधार"],
+    )
 }
 
 /// A canonical 8-4-4-4-12 UUID can end in twelve digits that happen to pass
@@ -141,25 +199,6 @@ fn inside_canonical_uuid(text: &str, start: usize, end: usize) -> bool {
                 byte.is_ascii_hexdigit()
             }
         })
-}
-
-/// End of a maximal digit run that may contain single spaces or hyphens
-/// between digits. Anything else stops the run, so a shorter value inside a
-/// longer delimited number is not carved out.
-fn digit_run_end(bytes: &[u8], start: usize) -> usize {
-    let mut cursor = start;
-    loop {
-        while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
-            cursor += 1;
-        }
-        let continues = cursor + 1 < bytes.len()
-            && matches!(bytes[cursor], b' ' | b'-')
-            && bytes[cursor + 1].is_ascii_digit();
-        if !continues {
-            return cursor;
-        }
-        cursor += 1;
-    }
 }
 
 /// Whether the raw run is a 12-digit Aadhaar in contiguous or 4-4-4 form.
@@ -277,50 +316,7 @@ fn cpf_check_digit(sum: u32) -> u32 {
 }
 
 fn has_cpf_context(text: &str, start: usize, end: usize) -> bool {
-    let bytes = text.as_bytes();
-    // Byte range covering the last CPF_CONTEXT_CHARS Unicode characters before
-    // the candidate, and the first CPF_CONTEXT_CHARS after it.
-    let mut prefix_window_start = start;
-    for (count, (index, _)) in text[..start].char_indices().rev().enumerate() {
-        if count == CPF_CONTEXT_CHARS {
-            break;
-        }
-        prefix_window_start = index;
-    }
-    let mut suffix_window_end = end;
-    for (count, (index, character)) in text[end..].char_indices().enumerate() {
-        if count == CPF_CONTEXT_CHARS {
-            break;
-        }
-        suffix_window_end = end + index + character.len_utf8();
-    }
-    // Include one guard character on each side so a word that touches the
-    // window edge still has its real boundary checked against the original
-    // text (for example "mycpf" truncated to "cpf" must not count as context).
-    let search_start = text[..prefix_window_start]
-        .char_indices()
-        .next_back()
-        .map_or(prefix_window_start, |(index, _)| index);
-    let search_end = text[suffix_window_end..]
-        .chars()
-        .next()
-        .map_or(suffix_window_end, |character| {
-            suffix_window_end + character.len_utf8()
-        });
-    let lowered = text[search_start..search_end].to_ascii_lowercase();
-    lowered.match_indices("cpf").any(|(offset, _)| {
-        let match_start = search_start + offset;
-        let match_end = match_start + "cpf".len();
-        let in_prefix = match_start >= prefix_window_start && match_end <= start;
-        let in_suffix = match_start >= end && match_end <= suffix_window_end;
-        (in_prefix || in_suffix)
-            && bytes
-                .get(match_start.wrapping_sub(1))
-                .is_none_or(|byte| !byte.is_ascii_alphanumeric())
-            && bytes
-                .get(match_end)
-                .is_none_or(|byte| !byte.is_ascii_alphanumeric())
-    })
+    has_context(text, start, end, &["cpf"], &[])
 }
 
 #[cfg(test)]

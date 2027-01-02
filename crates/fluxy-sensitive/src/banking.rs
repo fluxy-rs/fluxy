@@ -14,6 +14,7 @@
 //! byte, so an IBAN embedded in a longer token is never matched from the
 //! middle. Lowercase input is accepted and checksummed in uppercase.
 
+use crate::context::has_context;
 use crate::select::Candidate;
 use crate::types::SensitivityKind;
 
@@ -56,6 +57,7 @@ const IBAN_LENGTHS: &[(&str, usize)] = &[
     ("GL", 18),
     ("GR", 27),
     ("GT", 28),
+    ("HN", 28),
     ("HR", 21),
     ("HU", 28),
     ("IE", 22),
@@ -235,6 +237,32 @@ pub(crate) fn is_maestro_prefix(digits: &[u8]) -> bool {
     prefix == 50 || (56..=69).contains(&prefix)
 }
 
+/// Whether a 12-digit card is printed in the 4-4-4 grouping.
+///
+/// Contiguous 12-digit values collide with international phone numbers (country
+/// codes 50, 56-69 are inside the Maestro prefix range), so a contiguous value
+/// additionally needs nearby card/Maestro context.
+pub(crate) fn is_grouped_4_4_4(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() == 14
+        && matches!(bytes[4], b' ' | b'-')
+        && matches!(bytes[9], b' ' | b'-')
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[5..9].iter().all(u8::is_ascii_digit)
+        && bytes[10..].iter().all(u8::is_ascii_digit)
+}
+
+/// Nearby payment-card wording for a contiguous 12-digit card number.
+pub(crate) fn has_card_context(text: &str, start: usize, end: usize) -> bool {
+    has_context(
+        text,
+        start,
+        end,
+        &["card", "maestro", "debit", "credit"],
+        &["银行卡", "卡号", "信用卡", "借记卡"],
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,6 +284,7 @@ mod tests {
             ("NO", 15),
             ("AE", 23),
             ("BR", 29),
+            ("HN", 28),
         ] {
             assert_eq!(
                 iban_length(&code.as_bytes().try_into().unwrap()),
