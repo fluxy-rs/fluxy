@@ -526,10 +526,12 @@ clipboard only after **Send current clipboard** is clicked. The sender reads the
 clipboard at that moment and classifies it locally: recognised sensitive
 content (private keys, JWTs, API keys, credential URLs, secret assignments,
 bank card numbers including 12-digit Maestro forms (contiguous 12-digit values
-need nearby card wording; 4-4-4 grouping is accepted directly), IBANs, Chinese
-resident ID numbers, Indian Aadhaar (contiguous 12-digit values need nearby
-`aadhaar`/`uid` wording; 4-4-4 grouping is accepted directly), Brazilian CPF,
-and contextual verification codes) has
+need nearby card wording such as `card`, `cards`, `Mastercard`, `Maestro`,
+`debit`, `credit`, or Chinese card labels; 4-4-4 grouping is accepted
+directly), IBANs, Chinese resident ID numbers, Indian Aadhaar (contiguous
+12-digit values need nearby `aadhaar`, `aadhaars`, `aadhar`, `uidai`, `uid`,
+`uids`, or `आधार` wording; 4-4-4 grouping is accepted directly), Brazilian
+CPF, and contextual verification codes) has
 its preview masked and labelled "Sensitive content · type", while ordinary
 text keeps its first 160 characters, plus a trailing ellipsis in the desktop app
 when truncated. An off-by-default **Detect high-entropy tokens** switch adds a

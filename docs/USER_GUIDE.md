@@ -52,14 +52,17 @@ auto-apply for that device.
 Fluxy classifies clipboard text locally before sending. Recognised sensitive
 content includes private keys, JWTs, API keys, credential URLs, secret
 assignments, bank card numbers (including 12-digit Maestro forms with a known
-issuer prefix; a contiguous 12-digit number also needs nearby card/Maestro
-wording, while the printed 4-4-4 grouping is accepted directly), IBANs, Chinese
-resident ID numbers, Indian Aadhaar numbers (a contiguous 12-digit number needs
-nearby `aadhaar`/`uid` wording, while the 4-4-4 grouping is accepted
-directly), Brazilian CPF numbers, and verification codes with context. IBANs are
-checked against the 89-country ISO 13616 length table and mod-97, Aadhaar
-against its Verhoeff check digit, and CPF against both mod-11 check digits (a
-bare 11-digit CPF additionally needs nearby `cpf` context). Detection also reads platform source markers left by the
+issuer prefix; a contiguous 12-digit number also needs nearby card wording —
+`card`, `cards`, `mastercard`, `maestro`, `debit`, `credit`, or the Chinese
+labels `银行卡`/`卡号`/`信用卡`/`借记卡` — while the printed 4-4-4 grouping is
+accepted directly), IBANs, Chinese resident ID numbers, Indian Aadhaar numbers
+(a contiguous 12-digit number needs nearby `aadhaar`, `aadhaars`, `aadhar`,
+`uidai`, `uid`, `uids`, or `आधार`; the 4-4-4 grouping is accepted directly),
+Brazilian CPF numbers, and verification codes with context. ASCII context words
+are matched as whole words; the Chinese and Hindi labels are substring matches.
+IBANs are checked against the 89-country ISO 13616 length table and mod-97,
+Aadhaar against its Verhoeff check digit, and CPF against both mod-11 check
+digits (a bare 11-digit CPF additionally needs nearby `cpf` context). Detection also reads platform source markers left by the
 copying app: `x-kde-passwordManagerHint=secret` on Linux X11,
 `org.nspasteboard.ConcealedType` (or its legacy spelling) on macOS, the
 clipboard history/cloud exclusion formats on Windows, and `EXTRA_IS_SENSITIVE`
@@ -74,7 +77,9 @@ two trailing `=` padding bytes) whose other characters are from
 `A-Za-z0-9+_-`, that contain both letters and digits and have an entropy of at
 least 4.0 bits per character, and hides them completely. A `/` splits tokens and
 is not part of one (use a custom rule for slash-containing base64). It excludes
-pure hexadecimal hashes, canonical UUIDs, URL/path/e-mail context, and ordinary
+pure hexadecimal hashes, canonical UUIDs, URL/path/e-mail context (URL context
+still applies across commas, semicolons and CJK punctuation when a URL scheme or
+`www.` precedes the token in the same whitespace-delimited run), and ordinary
 words, and it runs after built-in and custom rules so stronger matches
 win. Like the other switches it has no effect while sensitive-content detection
 is off. Because this is a low-confidence heuristic, ordinary random-looking
