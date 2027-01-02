@@ -35,8 +35,9 @@ wrong. The **Build** row in Help → Environment ends in `legacy css` when that
 variant is the one running.
 
 Keep `cargo check --target …` away from the target directory that
-`tauri android build` uses, or ring's build script caches incompatible state and
-the APK dies at startup with a missing `ring_core_…_vaes_avx2` symbol. Use
+`tauri android build` uses, or the native crypto build scripts (ring and
+aws-lc-sys) can cache incompatible state and the APK dies at startup with a
+missing native symbol (for example `ring_core_…_vaes_avx2`). Use
 `--target-dir target/check-android` for hand-run checks.
 
 ### Never `android:build` to verify something on the phone

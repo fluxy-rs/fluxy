@@ -66,9 +66,12 @@ dirs = "7"
 if-addrs = "0.16"
 libc = "0.2"
 mdns-sd = "0.23"
-quinn = { version = "0.11", default-features = false, features = ["log", "runtime-tokio", "rustls-ring"] }
+quinn = { version = "0.11", default-features = false, features = ["log", "runtime-tokio", "rustls-aws-lc-rs"] }
 rcgen = "0.14"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+# rustls deprecated its ring provider because ring lacks post-quantum key
+# exchange. aws-lc-rs provides X25519MLKEM768; the updater plugin and rcgen
+# still bring ring for their own use, so both providers remain in the lock.
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }
 rustls-pki-types = "1"
 webpki-roots = "1"
 socket2 = "0.6"
