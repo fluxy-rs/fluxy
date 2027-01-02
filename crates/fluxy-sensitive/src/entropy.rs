@@ -41,7 +41,8 @@ pub(crate) fn high_entropy_candidates(text: &str) -> Vec<Candidate> {
     let bytes = text.as_bytes();
     let mut candidates = Vec::new();
     let mut index = 0;
-    let mut context_cache: Option<(usize, usize, bool)> = None;
+    let mut segment_cache: Option<(usize, usize, bool)> = None;
+    let mut chunk_cache: Option<(usize, usize, Option<usize>)> = None;
     while index < bytes.len() {
         if !is_token_byte(bytes[index]) {
             index += 1;
@@ -59,7 +60,7 @@ pub(crate) fn high_entropy_candidates(text: &str) -> Vec<Candidate> {
             && bytes.get(token_end) != Some(&b'=')
             && is_high_entropy_token(token)
         {
-            let contextual = match context_cache {
+            let segment_contextual = match segment_cache {
                 Some((segment_start, segment_end, contextual))
                     if core_start >= segment_start && token_end <= segment_end =>
                 {
@@ -68,11 +69,24 @@ pub(crate) fn high_entropy_candidates(text: &str) -> Vec<Candidate> {
                 _ => {
                     let (segment_start, segment_end) = segment_bounds(text, core_start, token_end);
                     let contextual = segment_is_contextual(&text[segment_start..segment_end]);
-                    context_cache = Some((segment_start, segment_end, contextual));
+                    segment_cache = Some((segment_start, segment_end, contextual));
                     contextual
                 }
             };
-            if !contextual {
+            let chunk_url_contextual = match chunk_cache {
+                Some((chunk_start, chunk_end, marker))
+                    if core_start >= chunk_start && token_end <= chunk_end =>
+                {
+                    marker.is_some_and(|marker_end| core_start >= marker_end)
+                }
+                _ => {
+                    let (chunk_start, chunk_end) = chunk_bounds(text, core_start, token_end);
+                    let marker = first_url_marker_end(&text[chunk_start..chunk_end], chunk_start);
+                    chunk_cache = Some((chunk_start, chunk_end, marker));
+                    marker.is_some_and(|marker_end| core_start >= marker_end)
+                }
+            };
+            if !segment_contextual && !chunk_url_contextual {
                 candidates.push(Candidate::new(
                     core_start,
                     token_end,
@@ -197,13 +211,48 @@ fn is_context_delimiter(ch: char) -> bool {
 
 /// Bounds of the delimiter-separated segment containing `start..end`.
 fn segment_bounds(text: &str, start: usize, end: usize) -> (usize, usize) {
+    bounds_by(text, start, end, is_context_delimiter)
+}
+
+/// Bounds of the wider whitespace/quote-bounded run containing `start..end`.
+/// Commas, semicolons, and CJK prose punctuation stay inside this run so a URL
+/// scheme before the token can still mark the token as URL context.
+fn chunk_bounds(text: &str, start: usize, end: usize) -> (usize, usize) {
+    bounds_by(text, start, end, is_chunk_delimiter)
+}
+
+fn bounds_by(
+    text: &str,
+    start: usize,
+    end: usize,
+    delimiter: impl Fn(char) -> bool + Copy,
+) -> (usize, usize) {
     let prefix = &text[..start];
-    let segment_start = prefix.rfind(is_context_delimiter).map_or(0, |index| {
+    let start_bound = prefix.rfind(delimiter).map_or(0, |index| {
         index + prefix[index..].chars().next().map_or(0, char::len_utf8)
     });
     let suffix = &text[end..];
-    let segment_end = end + suffix.find(is_context_delimiter).unwrap_or(suffix.len());
-    (segment_start, segment_end)
+    let end_bound = end + suffix.find(delimiter).unwrap_or(suffix.len());
+    (start_bound, end_bound)
+}
+
+fn is_chunk_delimiter(ch: char) -> bool {
+    ch.is_whitespace()
+        || matches!(
+            ch,
+            '"' | '\'' | '(' | ')' | '<' | '>' | '[' | ']' | '{' | '}'
+        )
+}
+
+/// End offset in `text` of the first URL marker (`://` or `www.`) in the
+/// chunk starting at `chunk_start`.
+fn first_url_marker_end(chunk: &str, chunk_start: usize) -> Option<usize> {
+    let scheme = chunk.find("://").map(|index| chunk_start + index + 3);
+    let www = chunk.find("www.").map(|index| chunk_start + index + 4);
+    match (scheme, www) {
+        (Some(scheme), Some(www)) => Some(scheme.min(www)),
+        (scheme, www) => scheme.or(www),
+    }
 }
 
 /// Whether a whole delimiter-bounded segment looks like a URL, filesystem path
@@ -222,11 +271,18 @@ fn segment_is_contextual(segment: &str) -> bool {
 
 /// Whether a token sits inside a URL, filesystem path, or e-mail address,
 /// where high-entropy-looking text is usually an identifier rather than a
-/// secret. The whole delimiter-bounded segment is inspected.
+/// secret. The whole delimiter-bounded segment is inspected, plus a URL scheme
+/// or `www.` earlier in the same whitespace/quote-bounded run so URLs that
+/// contain commas, semicolons, or CJK punctuation stay excluded.
 #[cfg(test)]
 fn in_url_path_or_email_context(text: &str, start: usize, end: usize) -> bool {
     let (segment_start, segment_end) = segment_bounds(text, start, end);
-    segment_is_contextual(&text[segment_start..segment_end])
+    if segment_is_contextual(&text[segment_start..segment_end]) {
+        return true;
+    }
+    let (chunk_start, chunk_end) = chunk_bounds(text, start, end);
+    first_url_marker_end(&text[chunk_start..chunk_end], chunk_start)
+        .is_some_and(|marker_end| start >= marker_end)
 }
 
 fn is_windows_path_prefix(prefix: &str) -> bool {

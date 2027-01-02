@@ -190,6 +190,12 @@ fn high_entropy_does_not_flag_urls_and_filesystem_paths() {
         format!("{TOKEN}@example.com"),
         format!("{LONG_TOKEN}@mail.example.co.uk"),
         format!("https://example.com?q={}&v={TOKEN}", "a".repeat(70)),
+        format!("https://example.com/search?q=prefix,{TOKEN}"),
+        format!("https://example.com/?ids=1,2,{TOKEN}"),
+        format!("https://example.com/路径，{TOKEN}"),
+        format!("https://example.com/search?q=prefix;{TOKEN}"),
+        format!("www.example.com/search?q=prefix,{TOKEN}"),
+        format!("see https://example.com/a,{TOKEN} now"),
     ];
     for sample in samples {
         assert_high_no_spans(&sample);
@@ -202,6 +208,8 @@ fn high_entropy_detects_tokens_separated_from_url_or_email_fields_by_comma_or_se
         format!("value={TOKEN},email=alice@example.com"),
         format!("value={TOKEN};path=/etc/passwd"),
         format!("path=/etc/passwd,value={TOKEN}"),
+        format!("{TOKEN},https://example.com"),
+        format!("value={TOKEN},https://example.com"),
     ] {
         let report = classify_high(&text);
         let (start, end) = find_once(&text, TOKEN);
