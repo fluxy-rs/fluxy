@@ -197,6 +197,23 @@ fn high_entropy_does_not_flag_urls_and_filesystem_paths() {
 }
 
 #[test]
+fn high_entropy_detects_tokens_separated_from_url_or_email_fields_by_comma_or_semicolon() {
+    for text in [
+        format!("value={TOKEN},email=alice@example.com"),
+        format!("value={TOKEN};path=/etc/passwd"),
+        format!("path=/etc/passwd,value={TOKEN}"),
+    ] {
+        let report = classify_high(&text);
+        let (start, end) = find_once(&text, TOKEN);
+        assert_eq!(
+            report.spans,
+            vec![one_span(start, end, HighEntropy)],
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn built_in_and_custom_rules_win_over_high_entropy() {
     // A known API-key prefix wins even though the whole key is high entropy.
     let key = format!("ghp_{TOKEN}{LONG_TOKEN}");
