@@ -123,6 +123,7 @@ once and then loops chat plus a hashed file transfer, recording every round in
 - Rust stable (edition 2024, MSRV 1.85)
 - Bun 1.4+
 - Tauri 2 system prerequisites for your OS
+- A C/C++ compiler for the aws-lc-rs TLS backend
 
 ## Commands
 

@@ -29,7 +29,7 @@ FLUXY_FUZZ_ITERATIONS=10000000 cargo test -p fluxy-core --release --test decoder
   transitive.
 
 Result on this tree: **licenses ok, sources ok, bans ok** with duplicate-version
-warnings only. The inventory is 617 packages and no package lacks a license
+warnings only. The inventory is 621 packages and no package lacks a license
 field. Three license families needed a decision:
 
 | License | Packages | Decision |
@@ -82,6 +82,17 @@ Re-check triggers, so this analysis does not age silently:
 
 When the upgrade lands, delete the ignore entry and run the check again: an
 ignore that outlives its reason is how a real advisory gets missed.
+
+## TLS crypto provider
+
+Fluxy's pinned QUIC configs and the custom updater HTTPS client build with
+rustls using `aws-lc-rs` (`crypto_provider()` in `crates/fluxy-net/src/tls.rs`),
+which supports post-quantum `X25519MLKEM768`. rustls 0.23.48 deprecated the ring
+provider because ring has no post-quantum key exchange. `ring` remains in the
+lockfile because `tauri-plugin-updater` enables it for its own updater client
+and `rcgen` uses it to generate self-signed certificates; the workspace's own
+TLS configs no longer call the deprecated ring default provider.
+
 ## Unsafe code
 
 The workspace contains five `unsafe` blocks:

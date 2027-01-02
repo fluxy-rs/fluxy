@@ -16,17 +16,16 @@ use fluxy_core::{Error, ErrorCode};
 pub const ALPN: &[u8] = b"fluxy/1";
 pub const SERVER_NAME: &str = "fluxy.local";
 
-/// The ring-backed provider shared by the pinned QUIC transport and the
+/// The aws-lc-rs-backed provider shared by the pinned QUIC transport and the
 /// updater's HTTPS client.
 ///
 /// rustls deprecated `ring::default_provider` in 0.23.48 because ring has no
-/// post-quantum key exchange, but the workspace stays on ring: quinn is built
-/// with `rustls-ring` and the updater plugin already installs ring as the
-/// process provider. Every config below passes the provider explicitly, so this
-/// only decides which algorithms they use.
-#[allow(deprecated)]
+/// post-quantum key exchange. aws-lc-rs provides X25519MLKEM768 and is the
+/// provider used by quinn here; every config below passes it explicitly, so
+/// this only decides which algorithms they use. The updater plugin's own
+/// client and rcgen still use ring, which is why both providers are compiled.
 fn crypto_provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
 }
 
 #[derive(Debug, Error)]

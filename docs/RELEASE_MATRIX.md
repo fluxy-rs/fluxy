@@ -9,7 +9,7 @@ This document is the matrix, where each row is verified, and how to reproduce it
 | --- | --- | --- | --- |
 | `cargo fmt --all --check` | Local, green | CI | CI |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Local, green | CI | CI |
-| `cargo test --workspace --exclude udp-chaos` (302 tests) | Local, green | CI | CI |
+| `cargo test --workspace --exclude udp-chaos` (728 tests, 3 ignored) | Local, green | CI | CI |
 | Decoder fuzz (20k per run, 35M campaign) | Local, green | CI | CI |
 | Frontend check, tests, security scan | Local, green | n/a (Linux job) | CI |
 | Frontend production build | Local, green | CI | CI |
@@ -61,8 +61,9 @@ cargo check -p fluxy-proto -p fluxy-core --target x86_64-unknown-linux-gnu
 
 Both pass here, which covers the protocol, file, transfer, batch, and path
 safety layers. `fluxy-net` cannot be checked that way from this host: its
-`ring` dependency has a C build script that needs a Linux cross-compiler. That
-is a toolchain gap, not a code gap, and it is why the CI Linux leg exists.
+`aws-lc-rs` and `ring` dependencies have C build scripts that need a Linux
+cross-compiler. That is a toolchain gap, not a code gap, and it is why the CI
+Linux leg exists.
 
 ## Platform-specific code to watch
 

@@ -1385,8 +1385,8 @@ APK and publishes them as a GitHub release.
 - One-host cross checks are recorded where they are meaningful:
   `cargo check -p fluxy-proto -p fluxy-core --target x86_64-unknown-linux-gnu` passes on
   the Windows host and covers the protocol, file, transfer, batch, and path
-  safety layers. `fluxy-net` is excluded because `ring` needs a Linux C
-  cross-compiler; that is a toolchain gap and the CI Linux leg closes it.
+  safety layers. `fluxy-net` is excluded because `aws-lc-rs` and `ring` need a
+  Linux C cross-compiler; that is a toolchain gap and the CI Linux leg closes it.
 
 Rows that cannot be automated on one host stay manual and are listed in the
 matrix as such: two-machine transfers (T-11, T-13), a clean-machine install, tray
@@ -1416,7 +1416,7 @@ The documents this milestone added, and what each is for:
 | `docs/RELEASE_CHECKLIST.md` | The release manager | Every row has a command and an expected artifact, so a tick is evidence |
 | `docs/RELEASE_NOTES_0.2.0.md` | Users and reviewers | Written from the implementation, with the known issues repeated rather than softened |
 
-The checklist deliberately repeats test counts (302 Rust, 90 frontend) that also
+The checklist deliberately repeats test counts (728 Rust, 246 frontend) that also
 live in IMPLEMENTATION_STATUS.md. That is duplication by design: a release
 checklist that points at another document for its numbers is the document people
 stop reading. Update both when the counts change, and `check-docs` makes sure
@@ -1667,8 +1667,8 @@ A-05 as unverified until a device run shows it.
 
 A hand-set `cargo check --target x86_64-linux-android` and `tauri android build`
 must not share a `target` directory. They pass different toolchain variables, so
-ring's build script caches one answer and the other links an incomplete library;
-the APK then dies at startup with
+the native crypto build scripts (ring and aws-lc-sys) can cache one answer and
+the other links an incomplete library; the APK then dies at startup with
 
 ~~~text
 UnsatisfiedLinkError: cannot locate symbol "ring_core_0_17_14__aes_gcm_dec_update_vaes_avx2"
