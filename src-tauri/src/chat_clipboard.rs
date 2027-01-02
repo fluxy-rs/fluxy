@@ -87,6 +87,7 @@ impl ChatRuntime {
                 },
             );
         }
+        let rules = self.clipboard_custom_rules();
         if offer.sensitivity == SensitivityLevel::Unspecified {
             if offer.content_redacted {
                 // Unknown or absent sensitivity must not clear the sender's
@@ -112,19 +113,23 @@ impl ChatRuntime {
             // Older sender: no metadata. Classify its raw preview locally and
             // mask the display preview; keep the raw preview for explicit
             // reveal when it differs.
-            return self.clipboard.receive_offer(
+            let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(&offer.preview, &rules);
+            return self.clipboard.receive_offer_with_meta(
                 device_id,
-                offer.offer_id,
-                offer.size_bytes,
-                offer.digest,
-                offer.preview,
-                offer.ttl_ms,
+                IncomingOffer {
+                    offer_id: offer.offer_id,
+                    size_bytes: offer.size_bytes,
+                    digest: offer.digest,
+                    preview: masked,
+                    ttl_ms: offer.ttl_ms,
+                    meta,
+                },
             );
         }
         if offer.sensitivity == SensitivityLevel::Normal && !offer.content_redacted {
             // A normal sender may still have detection off. Classify the
             // received preview locally so this device's masking still applies.
-            let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(&offer.preview);
+            let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(&offer.preview, &rules);
             return self.clipboard.receive_offer_with_meta(
                 device_id,
                 IncomingOffer {
@@ -300,13 +305,17 @@ impl ChatRuntime {
             .device_id();
         let clipboard_limit = self.clipboard_limit_for(peer.device_id);
         let (detect, redact) = self.clipboard_sensitivity_policy();
-        let draft = self.clipboard.begin_outgoing_with_source_mark(
+        let rules = self.clipboard_custom_rules();
+        let draft = self.clipboard.begin_outgoing_with_context(
             peer.device_id,
             text,
             clipboard_limit,
-            detect,
-            redact,
-            source_mark,
+            OutgoingPolicy {
+                detect,
+                redact,
+                source_mark,
+                rules: &rules,
+            },
         )?;
         self.emit_clipboard(ClipboardEvent::Offered {
             offer_id: draft.offer_id.to_string(),

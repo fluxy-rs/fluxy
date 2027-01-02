@@ -5,6 +5,7 @@ use fluxy_core::{
     AutoAcceptPolicy, ClipboardPolicy, Error, Identity, IdentityStore, TrustEntry, TrustStore,
 };
 use fluxy_net::TlsIdentity;
+use fluxy_sensitive::CustomRule;
 
 use crate::config::{AppConfig, AppPaths};
 
@@ -259,6 +260,15 @@ impl Engine {
     /// payload as well. Off by default; ignored while detection is off.
     pub fn set_clipboard_redact_sensitive(&mut self, enabled: bool) -> Result<AppConfig, Error> {
         self.update_config(|config| config.clipboard_redact_sensitive = enabled)
+    }
+
+    /// Persist the user's custom clipboard rules. Callers validate and prepare
+    /// ids before calling; the in-memory config and file move together.
+    pub fn set_clipboard_custom_rules(
+        &mut self,
+        rules: Vec<CustomRule>,
+    ) -> Result<AppConfig, Error> {
+        self.update_config(|config| config.clipboard_custom_rules = rules)
     }
 
     /// Persist the autostart preference. The login item itself is written by

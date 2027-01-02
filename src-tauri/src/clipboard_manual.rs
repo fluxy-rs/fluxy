@@ -60,6 +60,7 @@ pub(super) fn manual_sensitive_report(text: &str) -> SensitivityReport {
             start: 0,
             end: text.len(),
             kind: SensitivityKind::Custom,
+            mask: None,
         }],
     }
 }

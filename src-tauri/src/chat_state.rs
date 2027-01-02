@@ -245,6 +245,17 @@ impl ChatRuntime {
             .unwrap_or((true, false))
     }
 
+    /// The user's enabled and disabled custom clipboard rules. Falls back to
+    /// none if the engine lock is unavailable; classification then uses built-in
+    /// rules only rather than failing the send.
+    pub fn clipboard_custom_rules(&self) -> Vec<fluxy_sensitive::CustomRule> {
+        self.engine
+            .lock()
+            .ok()
+            .map(|engine| engine.config().clipboard_custom_rules.clone())
+            .unwrap_or_default()
+    }
+
     /// One share record, for the local false-positive report command.
     pub fn clipboard_share(&self, offer_id: &str) -> Option<ClipboardShareView> {
         Uuid::parse_str(offer_id)

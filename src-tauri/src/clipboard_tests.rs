@@ -1093,3 +1093,52 @@ fn a_desktop_read_is_stable_only_across_one_clipboard_version() {
         Some("b")
     ));
 }
+
+#[test]
+fn custom_rules_mask_outgoing_and_legacy_previews() {
+    let (_backend, state) = fixture();
+    let device = Uuid::now_v7();
+    let rules = vec![fluxy_sensitive::CustomRule {
+        id: "rule-project".into(),
+        name: "Project codes".into(),
+        pattern: "PROJ-1234".into(),
+        mode: fluxy_sensitive::RuleMatchMode::Keyword,
+        case_sensitive: true,
+        kind: SensitivityKind::Custom,
+        mask: fluxy_sensitive::MaskStyle::KeepEnds { head: 2, tail: 2 },
+        enabled: true,
+        priority: 10,
+    }];
+    let text = "tag PROJ-1234 end";
+    let draft = state
+        .begin_outgoing_with_context(
+            device,
+            text.into(),
+            1024,
+            OutgoingPolicy {
+                detect: true,
+                redact: false,
+                source_mark: ClipboardSourceMark::None,
+                rules: &rules,
+            },
+        )
+        .unwrap();
+    assert_eq!(draft.preview, "tag PR••••••34 end");
+    assert_eq!(draft.raw_preview.as_deref(), Some(text));
+    assert_eq!(draft.sensitivity, SensitivityLevel::Secret);
+    assert_eq!(draft.sensitivity_kinds, vec![SensitivityKind::Custom]);
+
+    // The old-sender fallback classifies the received preview with the same
+    // local rules, so a peer with detection off cannot bypass them.
+    let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(text, &rules);
+    assert_eq!(masked, "tag PR••••••34 end");
+    assert_eq!(meta.sensitivity_kinds, vec![SensitivityKind::Custom]);
+    assert_eq!(meta.raw_preview.as_deref(), Some(text));
+
+    // Disabled rules are ignored.
+    let mut disabled = rules[0].clone();
+    disabled.enabled = false;
+    let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(text, &[disabled]);
+    assert_eq!(masked, text);
+    assert!(meta.raw_preview.is_none());
+}

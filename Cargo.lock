@@ -1507,6 +1507,7 @@ dependencies = [
  "fluxy-core",
  "fluxy-net",
  "fluxy-proto",
+ "fluxy-sensitive",
  "quinn",
  "serde",
  "serde_json",

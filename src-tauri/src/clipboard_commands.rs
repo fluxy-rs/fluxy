@@ -3,8 +3,8 @@
 use tauri::State;
 
 use crate::contract::{
-    AppState, ClipboardManualMark, ClipboardReportInfo, ClipboardShareView, IpcError,
-    SettingsSnapshot,
+    AppState, ClipboardCustomRule, ClipboardManualMark, ClipboardReportInfo, ClipboardShareView,
+    IpcError, SettingsSnapshot,
 };
 
 /// Turn the sensitive-content detection and preview-masking master switch on
@@ -88,6 +88,42 @@ pub fn clipboard_reports_clear(
         .engine_data_dir()
         .ok_or_else(|| IpcError::internal("the data directory is unavailable"))?;
     crate::clipboard_reports::clear_reports(&dir)
+}
+
+/// The saved user-defined clipboard rules.
+#[tauri::command]
+#[specta::specta]
+pub fn clipboard_rules_list(
+    state: State<'_, AppState>,
+) -> Result<Vec<ClipboardCustomRule>, IpcError> {
+    state.clipboard_rules()
+}
+
+/// Validate and persist a complete list of user-defined clipboard rules.
+#[tauri::command]
+#[specta::specta]
+pub fn clipboard_rules_save(
+    state: State<'_, AppState>,
+    rules: Vec<ClipboardCustomRule>,
+) -> Result<Vec<ClipboardCustomRule>, IpcError> {
+    state.save_clipboard_rules(rules)
+}
+
+/// Import a rule file (versioned envelope or bare array) and replace the list.
+#[tauri::command]
+#[specta::specta]
+pub fn clipboard_rules_import(
+    state: State<'_, AppState>,
+    json: String,
+) -> Result<Vec<ClipboardCustomRule>, IpcError> {
+    state.import_clipboard_rules(&json)
+}
+
+/// Export the saved rules as a versioned JSON envelope for sharing/backup.
+#[tauri::command]
+#[specta::specta]
+pub fn clipboard_rules_export(state: State<'_, AppState>) -> Result<String, IpcError> {
+    state.export_clipboard_rules()
 }
 
 /// Open the local false-positive report file in a text editor so the user can

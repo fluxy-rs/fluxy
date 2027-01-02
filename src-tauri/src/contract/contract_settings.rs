@@ -181,7 +181,8 @@ impl AppState {
                 retryable: false,
             })?;
         let provenance = self.chat.clipboard_provenance(offer_id);
-        crate::clipboard_reports::append_report(&dir, &share, provenance)
+        let rules = self.chat.clipboard_custom_rules();
+        crate::clipboard_reports::append_report(&dir, &share, provenance, &rules)
     }
 
     pub fn status(&self) -> Result<EngineStatusView, IpcError> {
