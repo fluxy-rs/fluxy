@@ -38,6 +38,12 @@ pub const GITCODE_TIMEZONE: &str = "Asia/Shanghai";
 const GITCODE_RELEASE_INDEX: &str =
     "https://raw.gitcode.com/fluxy-rs/fluxy-releases/raw/main/releases.json";
 
+/// The human-readable page for the index. GitCode's edge can answer a direct
+/// raw request with 403 ("preview not supported"); sending this file page as
+/// the referrer keeps the read deterministic without an API token.
+const GITCODE_RELEASE_INDEX_PAGE: &str =
+    "https://gitcode.com/fluxy-rs/fluxy-releases/blob/main/releases.json";
+
 /// Release assets are addressed by tag on both hosts.
 const GITHUB_MANIFEST_BASE: &str = "https://github.com/fluxy-rs/fluxy/releases/download";
 
@@ -210,6 +216,7 @@ async fn fetch_release_list() -> Result<Vec<Release>> {
         .get(GITCODE_RELEASE_INDEX)
         .header(reqwest::header::USER_AGENT, USER_AGENT)
         .header(reqwest::header::ACCEPT, "application/json")
+        .header(reqwest::header::REFERER, GITCODE_RELEASE_INDEX_PAGE)
         .send()
         .await?
         .error_for_status()?;
@@ -376,6 +383,7 @@ mod tests {
             .get(GITCODE_RELEASE_INDEX)
             .header(reqwest::header::USER_AGENT, USER_AGENT)
             .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::REFERER, GITCODE_RELEASE_INDEX_PAGE)
             .send()
             .await
             .expect("release index request completes");
