@@ -439,10 +439,12 @@ remaining bytes not already covered by built-in or earlier custom-rule spans
 are hidden, while those spans keep their own masks. Malformed or invalid rules
 in `config.json` are dropped on load without resetting other settings. Exported
 JSON contains the patterns, so review it before sharing. The export dialog's
-**Copy** action writes through the app, which marks that text as app-written so
-**Auto send clipboard** does not offer the rule JSON to peers; selecting and
-copying the JSON yourself is ordinary clipboard text and is subject to auto
-send.
+**Copy** action writes through the app, which remembers that self-written text
+so **Auto send clipboard** ignores it for as long as it stays on the clipboard,
+including after recent-copy expiry, eviction, or a connection rebind; the copy
+is not treated as received content, so a manual share is still allowed. Once
+the clipboard moves on and you copy the JSON yourself, it is ordinary clipboard
+text and is subject to auto send.
 
 File transfer is a receiver-driven pull over the same session. `transfer-send`
 offers one file, `transfer-recv` accepts it and reports the final root hash:
