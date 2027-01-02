@@ -222,11 +222,12 @@ fn keep_ends_rules_mask_unicode_and_both_edges() {
         keyword.mask = MaskStyle::KeepEnds { head, tail };
         let report = classify_one(text, &keyword);
         assert_eq!(report.spans.len(), 1, "{text:?}");
-        assert_eq!(
-            report.spans[0].mask,
-            Some(MaskStyle::KeepEnds { head, tail }),
-            "{text:?}"
-        );
+        let expected = if text.chars().count() <= usize::from(head) + usize::from(tail) {
+            MaskStyle::Hidden
+        } else {
+            MaskStyle::KeepEnds { head, tail }
+        };
+        assert_eq!(report.spans[0].mask, Some(expected), "{text:?}");
         assert_eq!(apply_masks(text, &report), masked, "{text:?} {head}/{tail}");
     }
 }
@@ -322,6 +323,28 @@ fn split_keep_ends_preserves_only_original_reveal_boundaries() {
         .expect("the built-in OTP span should split the custom match");
     assert_eq!(&text[otp.start..otp.end], "123456");
     assert_eq!(apply_masks(text, &report), "AB••••••[••••••]••••••ST");
+
+    // A short original match stays hidden as a whole even when a higher-priority
+    // span splits it; its fragments must not start revealing newly exposed ends.
+    let short = "abcdefghijkl";
+    let mut low = make_rule("low", "Low", short, RuleMatchMode::Keyword);
+    low.mask = MaskStyle::KeepEnds { head: 8, tail: 8 };
+    low.priority = 0;
+    let mut high = make_rule("high", "High", "jkl", RuleMatchMode::Keyword);
+    high.kind = Jwt;
+    high.mask = MaskStyle::Hidden;
+    high.priority = 10;
+    let report = classify_with_rules(short, &[low, high], false);
+    check(short, &report);
+    assert_eq!(
+        report
+            .spans
+            .iter()
+            .map(|span| span.mask)
+            .collect::<Vec<_>>(),
+        vec![Some(MaskStyle::Hidden), Some(MaskStyle::Hidden)]
+    );
+    assert_eq!(apply_masks(short, &report), format!("{HIDDEN}{HIDDEN}"));
 
     // A fragment that is shorter than the original head or tail reveal is
     // hidden completely, and interior fragments never reveal anything.
@@ -1040,10 +1063,12 @@ fn dense_rule_fails_closed_after_the_match_cap() {
     // The overflow fallback is hidden entirely, even though the rule reveals
     // ends on ordinary matches; it must not expose an unmatched suffix.
     assert_eq!(tail.mask, Some(MaskStyle::Hidden));
+    // A one-character match is shorter than the rule's head+tail, so its
+    // effective mask is resolved to Hidden before selection.
     assert!(
         report.spans[..MAX_RULE_MATCHES]
             .iter()
-            .all(|span| span.mask == Some(rule.mask))
+            .all(|span| span.mask == Some(MaskStyle::Hidden))
     );
     let masked = apply_masks(&text, &report);
     // Every character is covered by a hidden span: none of the source leaks.

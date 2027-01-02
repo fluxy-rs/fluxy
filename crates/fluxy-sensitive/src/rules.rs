@@ -403,10 +403,27 @@ fn custom_candidates(text: &str, regex: &Regex, rule: &CustomRule) -> Vec<Candid
             found.start(),
             found.end(),
             rule.kind,
-            rule.mask,
+            match_mask(text, found.start(), found.end(), rule.mask),
         ));
     }
     candidates
+}
+
+/// Resolve the short-value decision for one match up front.
+///
+/// A keep-ends match whose character count is at most `head + tail` is hidden
+/// completely. Recording that as `Hidden` before overlap resolution means a
+/// later split cannot lose the decision and reveal head or tail characters from
+/// a match that should have stayed hidden as a whole.
+fn match_mask(text: &str, start: usize, end: usize, mask: MaskStyle) -> MaskStyle {
+    match mask {
+        MaskStyle::KeepEnds { head, tail }
+            if text[start..end].chars().count() <= usize::from(head) + usize::from(tail) =>
+        {
+            MaskStyle::Hidden
+        }
+        other => other,
+    }
 }
 
 /// Mask every byte not covered by a span as a Password gap for a source
