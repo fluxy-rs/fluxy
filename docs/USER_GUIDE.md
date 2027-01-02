@@ -139,7 +139,9 @@ review it before sharing. **Copy** writes through Fluxy, which tells Auto send
 clipboard to ignore that copy for as long as it stays on the clipboard; the copy
 is not treated as received content, so you can still share it manually. Once
 the clipboard moves to other content and you copy the JSON yourself, it counts
-as ordinary clipboard text and Auto send clipboard can share it. Limits are 64 rules, 48 characters for a name, 256
+as ordinary clipboard text and Auto send clipboard can share it. A failed or
+timed-out Copy can leave that JSON conservatively ignored for the session,
+because its queued write might still land. Limits are 64 rules, 48 characters for a name, 256
 characters for a pattern, and 1 MiB of compiled regex memory per rule. A rule
 that matches more than 4096 times hides the remaining bytes not already covered
 by built-in or earlier custom-rule spans, even when the rule uses keep ends;

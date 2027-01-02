@@ -444,7 +444,9 @@ so **Auto send clipboard** ignores it for as long as it stays on the clipboard,
 including after recent-copy expiry, eviction, or a connection rebind; the copy
 is not treated as received content, so a manual share is still allowed. Once
 the clipboard moves on and you copy the JSON yourself, it is ordinary clipboard
-text and is subject to auto send.
+text and is subject to auto send; a failed or timed-out Copy can leave that JSON
+conservatively ignored for the session because its queued write might still
+land.
 
 File transfer is a receiver-driven pull over the same session. `transfer-send`
 offers one file, `transfer-recv` accepts it and reports the final root hash:

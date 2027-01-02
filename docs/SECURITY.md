@@ -265,16 +265,24 @@ is not a claim that any risk is eliminated.
   recent-applied/duplicate state. The automatic clipboard watcher ignores the
   current self-written value and any write still pending; a settled value stays
   suppressed for as long as it remains on the clipboard - not just while the
-  recent-digest cache holds it - and is cleared when the watcher observes
-  different clipboard content, including empty or oversized content. Expiry,
-  eviction, and listener rebinds do not drop the guard. A pending write survives
-  mismatched observations, so a pre-write watcher tick or a late completion
-  cannot expose it; a timed-out or failed attempt stays conservatively marked
-  pending until a later write settles or the app restarts. This does not block a
-  manual share of the copy, and once the clipboard moves on to different content
-  a manual copy of the JSON is ordinary input under the auto-send switch. The
-  same guard covers received chat text and other app-written clipboard contents
-  while they remain on the clipboard.
+  recent-digest cache holds it. Every write attempt has its own sequence number
+  assigned under a write gate, matching the clipboard worker's enqueue order, so
+  repeated texts and concurrent writers settle the right attempt and a late or
+  out-of-order completion cannot replace a newer value. Expiry, eviction, and
+  listener rebinds do not drop the guard. A pending write survives mismatched
+  observations, so a pre-write watcher tick cannot expose it. A settled value is
+  cleared only after the watcher observes the same different clipboard value on
+  two consecutive ticks (including empty or oversized values), so a stale read
+  that began before the write settled cannot clear it. A timed-out attempt stays
+  pending because it may still land; a definite failure releases its pending
+  entry, and a later settled write retires older pending attempts. The current
+  guard is never evicted by the bounded pending list. This does not block a
+  manual share of the copy, and once the watcher has seen the clipboard move on
+  to different content, a manual copy of the JSON is ordinary input under the
+  auto-send switch (a failed or timed-out Copy can leave that JSON conservatively
+  ignored for the session, as its queued write may still land). The same guard
+  covers received chat text and other app-written clipboard contents while they
+  remain on the clipboard.
   Validation errors are returned to the settings UI; config-load warnings log
   only rule counts, not patterns or clipboard content. The
   receiver writes the OS clipboard only after an explicit accept, or after the
@@ -320,7 +328,7 @@ is not a claim that any risk is eliminated.
 | Dialog focus boundary | Live rotation dialog: initial focus, Tab wrap, Escape close, and focus restore to trigger |
 | Pairing UI gate | Live app/CLI pairing in both directions: matching SAS, confirmation disabled until acknowledgement, trust only after confirm; settings removal and discovery diagnostics exercised |
 | Clipboard consent and integrity | `crates/fluxy-net/src/session.rs` test `clipboard_offer_text_and_ack_round_trip`; fourteen `src-tauri/src/clipboard.rs` tests cover the accept-before-text gate, digest mismatch, rejection, oversized offer, revoke, apply-once, digest deduplication, and the watcher debounce/echo/duplicate rules; `contract` test `clipboard_policy_is_per_device_and_persisted` verifies persistence and the trust event; `chat` test `the_watcher_never_sends_received_content_back` drives the T-10 loop case over a fake clipboard; live CLI-to-app tests exercised auto-apply, manual acceptance, reject, and duplicate rejection, with the system clipboard checked before and after |
-| Custom clipboard rules | `crates/fluxy-sensitive/tests/custom_rules.rs` covers regex/keyword matching, case handling, kind and mask output, priority ordering and overlap filling, validation limits, sanitization, source-marker and manual-mark interaction, and serialization; `crates/fluxy-app/src/config.rs` covers defaults, persistence, id/name normalization, and dropping malformed or invalid rules individually on load; `src-tauri/src/contract` tests cover strict save, export/import envelope and bare-array forms, invalid-import rejection without replacing saved rules, and 1-based validation errors; `src-tauri/src/clipboard_tests.rs` covers outgoing and legacy-preview masking with custom rules; `src-tauri/src/chat_tests.rs` verifies the exported rules copy stays suppressed while on the clipboard, clears when the clipboard moves on, and remains manually shareable, and `src-tauri/src/clipboard_tests.rs` covers suppression across recent-cache eviction, TTL-scale time, connection reset, pre-write watcher observations, empty/oversized clearing, moving to another self-written value, no-eviction guards, and late completions; `src-tauri/src/clipboard_reports.rs` verifies custom-rule spans in false-positive reports; frontend tests cover the rule list, editor validation, toggles, deletion, import/export dialogs, and loading/error/empty states |
+| Custom clipboard rules | `crates/fluxy-sensitive/tests/custom_rules.rs` covers regex/keyword matching, case handling, kind and mask output, priority ordering and overlap filling, validation limits, sanitization, source-marker and manual-mark interaction, and serialization; `crates/fluxy-app/src/config.rs` covers defaults, persistence, id/name normalization, and dropping malformed or invalid rules individually on load; `src-tauri/src/contract` tests cover strict save, export/import envelope and bare-array forms, invalid-import rejection without replacing saved rules, and 1-based validation errors; `src-tauri/src/clipboard_tests.rs` covers outgoing and legacy-preview masking with custom rules; `src-tauri/src/chat_tests.rs` verifies the exported rules copy stays suppressed while on the clipboard, clears when the clipboard moves on, and remains manually shareable, and `src-tauri/src/clipboard_tests.rs` covers suppression across recent-cache eviction, TTL-scale time, connection reset, pre-write watcher observations, stale reads after settle, empty/oversized clearing, moving to another self-written value, no-eviction guards, repeated texts, concurrent writers, definite failures, and late completions; `src-tauri/src/clipboard_reports.rs` verifies custom-rule spans in false-positive reports; frontend tests cover the rule list, editor validation, toggles, deletion, import/export dialogs, and loading/error/empty states |
 | Notification privacy and focus | `src-tauri/src/notify.rs` tests bound and control-strip labels, peer names, and file names, keep the placeholders, mute the whole path, and coalesce a same-device transfer burst to one dispatch per outcome; `src-tauri/tests/native_shell.rs` verifies the camel-case label contract; a transfer outcome notification carries the file name and the peer name and never file content, and a user cancel raises none; live minimized-window notification contained no message body and focused-window delivery was suppressed |
 | Cross-platform main path | `scripts/e2e/e2e.mjs` local scenario pairs, chats, exercises the clipboard consent rejection, restarts the server to prove trust persistence without a second SAS, rejects an unknown device, and refuses a loopback listener without the dev flag; the CI `e2e` matrix runs it on Ubuntu, macOS, and Windows |
 | File access boundaries | `crates/fluxy-core/src/files` tests cover random read offsets and EOF, out-of-range writes, overlapping range coverage, incomplete-finalize cleanup, abort cleanup, existing-destination rejection, missing/directory/unsupported registration, unknown handles, portable name validation, stable error-code mapping, and source-shrink detection |
