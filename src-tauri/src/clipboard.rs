@@ -540,7 +540,7 @@ impl ClipboardState {
         self.claim_applied(digest);
         if let Err(error) = self.backend.write_text(text) {
             self.complete_applied(digest, false);
-            self.restore_self_written(previous);
+            self.restore_self_written(digest, previous);
             return Err(clipboard_error(error));
         }
         self.complete_applied(digest, true);
@@ -558,7 +558,7 @@ impl ClipboardState {
         let digest = *blake3::hash(text.as_bytes()).as_bytes();
         let previous = self.mark_self_written(digest);
         if let Err(error) = self.backend.write_text(text) {
-            self.restore_self_written(previous);
+            self.restore_self_written(digest, previous);
             return Err(clipboard_error(error));
         }
         Ok(())
@@ -592,7 +592,7 @@ impl ClipboardState {
         if let Err(error) = self.backend.write_text_nowait_with_callback(text, complete) {
             if !settled.swap(true, Ordering::SeqCst) {
                 self.complete_applied(digest, false);
-                self.restore_self_written(previous);
+                self.restore_self_written(digest, previous);
             }
             return Err(clipboard_error(error));
         }
@@ -649,8 +649,10 @@ impl ClipboardState {
         }
     }
 
-    fn restore_self_written(&self, previous: Option<[u8; 32]>) {
-        if let Ok(mut current) = self.self_written.lock() {
+    fn restore_self_written(&self, digest: [u8; 32], previous: Option<[u8; 32]>) {
+        if let Ok(mut current) = self.self_written.lock()
+            && current.as_ref() == Some(&digest)
+        {
             *current = previous;
         }
     }
