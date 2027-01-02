@@ -113,9 +113,9 @@ separate case switch. A pattern that can match empty or zero-width text (for
 example `a*` or `\b` alone) is rejected; boundary assertions inside a consuming
 pattern such as `^foo` are allowed. **Hide completely** masks the whole match;
 **Keep ends** keeps 0–8 characters at the start and end (not both zero) and
-fully hides text no longer than those two lengths combined; when a match is
-split by a built-in or higher-priority span, only the original start and end
-fragments keep their reveal and the rest stays hidden. Higher priority (from
+fully hides text no longer than those two lengths combined, even if a
+higher-priority span splits the match; for a longer split match, only the
+original start and end fragments keep their reveal and the rest stays hidden. Higher priority (from
 -100 to 100) runs first, ties keep their saved order, and built-in rules always
 win overlapping text; platform source markers still mask every byte no rule
 claimed. Rules take effect only while sensitive-content detection is on, apply

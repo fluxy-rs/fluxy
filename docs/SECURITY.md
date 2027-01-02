@@ -257,19 +257,23 @@ is not a claim that any risk is eliminated.
   the saved list unchanged), malformed entries are dropped individually when the
   config loads, and a rule that no longer validates is dropped at load. Keep-ends
   masks intentionally reveal the chosen characters of each match, so that
-  exposure is the user's choice, and exported rule JSON contains the patterns and
-  is produced only by user action. The export dialog's Copy action writes through
-  the app clipboard state, which remembers the self-written digest separately
-  from recent-applied/duplicate state. The automatic clipboard watcher ignores
+  exposure is the user's choice; a match short enough to be fully hidden is
+  resolved to Hidden before overlap resolution, so splitting never reveals its
+  ends. Exported rule JSON contains the patterns and is produced only by user
+  action. The export dialog's Copy action writes through the app clipboard state,
+  which remembers the self-written digests separately from
+  recent-applied/duplicate state. The automatic clipboard watcher ignores
   that text for as long as it remains on the clipboard - not just while the
   recent-digest cache holds it, so expiry, eviction, and listener rebinds do not
   expose it - and clears the memory when the clipboard moves on. This does not
   block a manual share of the copy. Once the clipboard changes away and the JSON
   is copied manually, it is ordinary clipboard input under the auto-send switch.
-  The same self-written guard covers received chat text and other app-written
-  clipboard contents while they remain on the clipboard. Validation errors are
-  returned to the settings UI; config-load warnings log only rule counts, not
-  patterns or clipboard content. The
+  The self-written guard is kept even when the platform write reports an error
+  or timeout, because a queued write can still complete; only an observed
+  different clipboard value clears it. The same guard covers received chat text
+  and other app-written clipboard contents while they remain on the clipboard.
+  Validation errors are returned to the settings UI; config-load warnings log
+  only rule counts, not patterns or clipboard content. The
   receiver writes the OS clipboard only after an explicit accept, or after the
   user has explicitly set that trusted device to Auto; Ask is the default.
 - Desktop notifications are emitted only while the main window is unfocused.
