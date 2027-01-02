@@ -35,6 +35,17 @@ fn iban_positive_forms_are_detected_and_masked_to_the_last_four() {
 }
 
 #[test]
+fn grouped_iban_followed_by_an_amount_matches_only_the_iban() {
+    let text = "IBAN: DE89 3704 0044 0532 0130 00 500 EUR";
+    assert_one_raw(
+        text,
+        "DE89 3704 0044 0532 0130 00",
+        Iban,
+        "IBAN: [•••• 3000] 500 EUR",
+    );
+}
+
+#[test]
 fn iban_mask_shows_only_the_last_four_alphanumeric_characters() {
     assert_eq!(
         mask_kind("DE89 3704 0044 0532 0130 00", Iban),

@@ -3,10 +3,13 @@
 //!
 //! An IBAN candidate starts with a two-letter country code and two check
 //! digits. The country code selects the exact total length from the registry
-//! table below, so a partial or over-long alphanumeric string is rejected
-//! instead of being truncated. Single spaces between alphanumeric characters
-//! are ignored while matching (the printed four-character grouping is the
-//! common case), and the matched range, spaces included, is the masked span.
+//! table below, so a partial or contiguous over-long alphanumeric string is
+//! rejected instead of being truncated. A grouped value can still match its
+//! valid-length prefix when the next group is separated by a space (for example
+//! an IBAN followed by an amount); that keeps the real IBAN maskable. Single
+//! spaces between alphanumeric characters are ignored while matching (the
+//! printed four-character grouping is the common case), and the matched range,
+//! spaces included, is the masked span.
 //! Validation uppercases the value, moves the first four characters to the
 //! end, maps A=10..Z=35, and requires mod 97 == 1.
 //!
