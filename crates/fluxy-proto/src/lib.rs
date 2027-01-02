@@ -223,4 +223,26 @@ mod tests {
             Err(ProtoError::UnsupportedVersion(2))
         );
     }
+
+    #[test]
+    fn sensitivity_kinds_keep_their_wire_numbers() {
+        use v1::SensitivityKind;
+
+        assert_eq!(SensitivityKind::Other as i32, 11);
+        assert_eq!(SensitivityKind::Iban as i32, 12);
+        assert_eq!(SensitivityKind::HighEntropy as i32, 13);
+        assert_eq!(SensitivityKind::try_from(12), Ok(SensitivityKind::Iban));
+        assert_eq!(
+            SensitivityKind::try_from(13),
+            Ok(SensitivityKind::HighEntropy)
+        );
+        assert_eq!(
+            SensitivityKind::from_str_name("SENSITIVITY_KIND_IBAN"),
+            Some(SensitivityKind::Iban)
+        );
+        assert_eq!(
+            SensitivityKind::from_str_name("SENSITIVITY_KIND_HIGH_ENTROPY"),
+            Some(SensitivityKind::HighEntropy)
+        );
+    }
 }

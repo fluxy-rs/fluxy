@@ -20,8 +20,8 @@ pub fn find_once(text: &str, raw: &str) -> (usize, usize) {
 
 pub fn expected_level(kinds: &[SensitivityKind]) -> SensitivityLevel {
     use SensitivityKind::{
-        ApiKey, BankCard, CredentialUrl, Custom, Jwt, NationalId, Other, Otp, Password, PrivateKey,
-        SecretAssignment,
+        ApiKey, BankCard, CredentialUrl, Custom, HighEntropy, Iban, Jwt, NationalId, Other, Otp,
+        Password, PrivateKey, SecretAssignment,
     };
     if kinds.iter().any(|kind| {
         matches!(
@@ -34,12 +34,13 @@ pub fn expected_level(kinds: &[SensitivityKind]) -> SensitivityLevel {
                 | SecretAssignment
                 | Custom
                 | Other
+                | HighEntropy
         )
     }) {
         SensitivityLevel::Secret
     } else if kinds
         .iter()
-        .any(|kind| matches!(kind, BankCard | NationalId))
+        .any(|kind| matches!(kind, BankCard | NationalId | Iban))
     {
         SensitivityLevel::Personal
     } else if kinds.iter().any(|kind| matches!(kind, Otp)) {

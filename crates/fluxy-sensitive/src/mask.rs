@@ -2,8 +2,10 @@
 //! kind.
 //!
 //! Short secrets reveal no characters at all. The only characters a mask may
-//! keep are a known API-key prefix, the last four digits of a card number, or
-//! the known API-key suffix; an OTP mask reveals only its digit count.
+//! keep are a known API-key prefix, the last four digits of a card number, the
+//! last four alphanumeric characters of an IBAN, or the known API-key suffix;
+//! an OTP mask reveals only its digit count. High-entropy tokens are hidden
+//! completely.
 //! A custom rule may override that shape per span with a [`MaskStyle`]:
 //! either the fixed hidden mask or the first and last few characters around
 //! six bullets. A mask never reveals the whole value.
@@ -26,10 +28,14 @@ const BULLET: &str = "•";
 /// never reveals characters of an unexpected value:
 ///
 /// - Password, PrivateKey, Jwt, NationalId, SecretAssignment, Custom, Other,
-///   and Unspecified: [••••••••].
+///   HighEntropy, and Unspecified: [••••••••].
 /// - CredentialUrl: •••• (the value is only the password part).
 /// - Otp: bracketed bullets equal to the digit count, clamped to 4..=12.
 /// - BankCard: [•••• last4], using only the last four digits.
+/// - Iban: [•••• last4], using the last four ASCII alphanumeric characters
+///   (spaces ignored), so the country/check prefix and most of the account
+///   number stay hidden. Values with at most four alphanumeric characters are
+///   hidden completely.
 /// - ApiKey: longest known prefix + six bullets + last four characters, but
 ///   only when the value is at least prefix length + 10 characters; otherwise
 ///   [••••••••].
@@ -37,6 +43,7 @@ pub fn mask_kind(value: &str, kind: SensitivityKind) -> String {
     match kind {
         SensitivityKind::ApiKey => mask_api_key(value),
         SensitivityKind::BankCard => mask_bank_card(value),
+        SensitivityKind::Iban => mask_iban(value),
         SensitivityKind::Otp => mask_otp(value),
         SensitivityKind::CredentialUrl => "••••".to_string(),
         SensitivityKind::Password
@@ -46,6 +53,7 @@ pub fn mask_kind(value: &str, kind: SensitivityKind) -> String {
         | SensitivityKind::SecretAssignment
         | SensitivityKind::Custom
         | SensitivityKind::Other
+        | SensitivityKind::HighEntropy
         | SensitivityKind::Unspecified => HIDDEN.to_string(),
     }
 }
@@ -72,6 +80,18 @@ fn mask_bank_card(value: &str) -> String {
         .iter()
         .map(|digit| char::from(*digit))
         .collect();
+    format!("[•••• {last_four}]")
+}
+
+fn mask_iban(value: &str) -> String {
+    let alphanumeric: Vec<char> = value
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .collect();
+    if alphanumeric.len() <= 4 {
+        return HIDDEN.to_string();
+    }
+    let last_four: String = alphanumeric[alphanumeric.len() - 4..].iter().collect();
     format!("[•••• {last_four}]")
 }
 

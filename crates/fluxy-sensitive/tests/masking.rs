@@ -32,6 +32,7 @@ fn hidden_kinds_reveal_no_characters() {
         SecretAssignment,
         Custom,
         Other,
+        HighEntropy,
         Unspecified,
     ];
     for kind in kinds {
@@ -51,6 +52,7 @@ fn short_secret_masks_use_the_fixed_eight_bullets() {
         (Jwt, jwt),
         (NationalId, "11010519491231002X"),
         (SecretAssignment, "abc123"),
+        (HighEntropy, "Xk9mP2vQ7rT4wZ8nB3cF6hJ1"),
     ];
     for (kind, raw) in cases {
         let mask = mask_kind(raw, kind);
@@ -351,6 +353,8 @@ fn apply_masks_never_panics_for_any_byte_range_on_multibyte_text() {
         SecretAssignment,
         Custom,
         Other,
+        Iban,
+        HighEntropy,
     ];
     for start in 0..=text.len() {
         for end in 0..=text.len() {
@@ -400,6 +404,7 @@ fn keep_ends_mask(value: &str, head: u8, tail: u8) -> String {
 fn hidden_override_hides_kinds_that_normally_reveal_characters() {
     for (value, kind) in [
         ("4111 1111 1111 1111", BankCard),
+        ("DE89 3704 0044 0532 0130 00", Iban),
         ("123456", Otp),
         ("sk-abcdefghij", ApiKey),
     ] {

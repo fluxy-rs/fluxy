@@ -22,7 +22,7 @@ fn all_levels() -> [SensitivityLevel; 5] {
     ]
 }
 
-fn all_kinds() -> [SensitivityKind; 12] {
+fn all_kinds() -> [SensitivityKind; 14] {
     [
         Unspecified,
         Password,
@@ -36,6 +36,8 @@ fn all_kinds() -> [SensitivityKind; 12] {
         SecretAssignment,
         Custom,
         Other,
+        Iban,
+        HighEntropy,
     ]
 }
 
@@ -62,6 +64,8 @@ fn kind_discriminants_match_the_wire_values() {
     assert_eq!(SecretAssignment as i32, 9);
     assert_eq!(Custom as i32, 10);
     assert_eq!(Other as i32, 11);
+    assert_eq!(Iban as i32, 12);
+    assert_eq!(HighEntropy as i32, 13);
 }
 
 #[test]
@@ -83,7 +87,7 @@ fn try_from_round_trips_every_kind() {
         assert_eq!(raw, kind as i32);
         assert_eq!(SensitivityKind::try_from(raw), Ok(kind));
     }
-    assert_eq!(SensitivityKind::try_from(12), Err(12));
+    assert_eq!(SensitivityKind::try_from(14), Err(14));
     assert_eq!(SensitivityKind::try_from(-1), Err(-1));
     assert_eq!(SensitivityKind::try_from(i32::MIN), Err(i32::MIN));
 }
@@ -118,6 +122,8 @@ fn enums_serialize_and_deserialize_their_snake_case_names() {
         (SecretAssignment, "\"secret_assignment\""),
         (Custom, "\"custom\""),
         (Other, "\"other\""),
+        (Iban, "\"iban\""),
+        (HighEntropy, "\"high_entropy\""),
     ];
     for (kind, json) in kinds {
         assert_eq!(serde_json::to_string(&kind).unwrap(), json);
@@ -229,6 +235,7 @@ fn classified_levels_follow_severity_for_each_content_kind() {
     for sample in [
         "card 4111 1111 1111 1111".to_string(),
         "id 11010519491231002X".to_string(),
+        "iban DE89 3704 0044 0532 0130 00".to_string(),
     ] {
         let report = classify(&sample);
         assert_eq!(report.level, Personal, "{sample:?}");

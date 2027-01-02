@@ -71,7 +71,8 @@ pub enum SensitivityKind {
     Otp = 5,
     /// A Luhn-valid payment card number.
     BankCard = 6,
-    /// A Chinese resident identity number.
+    /// A national identity number: Chinese resident ID, Indian Aadhaar, or
+    /// Brazilian CPF.
     NationalId = 7,
     /// The password inside a `scheme://user:password@host` URL.
     CredentialUrl = 8,
@@ -81,6 +82,10 @@ pub enum SensitivityKind {
     Custom = 10,
     /// Anything else marked sensitive.
     Other = 11,
+    /// An ISO 13616 international bank account number (IBAN).
+    Iban = 12,
+    /// A high-entropy token found by the opt-in high-entropy heuristic.
+    HighEntropy = 13,
 }
 
 impl TryFrom<i32> for SensitivityKind {
@@ -100,6 +105,8 @@ impl TryFrom<i32> for SensitivityKind {
             9 => Ok(Self::SecretAssignment),
             10 => Ok(Self::Custom),
             11 => Ok(Self::Other),
+            12 => Ok(Self::Iban),
+            13 => Ok(Self::HighEntropy),
             other => Err(other),
         }
     }

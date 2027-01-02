@@ -3,8 +3,11 @@
 //! Custom rules run after the built-in detector. Built-in spans always win an
 //! overlap; enabled custom rules are then applied in descending priority order
 //! (stable for ties), so a higher-priority rule claims overlapping bytes before
-//! a lower-priority rule fills the gaps. Source-marker coverage is added last,
-//! so a platform "confidential" marker still masks every byte no rule found.
+//! a lower-priority rule fills the gaps. When the caller opts in, the
+//! high-entropy heuristic runs next and fills only bytes that no built-in or
+//! custom rule covered, so it is the lowest-priority content rule. Source-marker
+//! coverage is added last, so a platform "confidential" marker still masks
+//! every byte no rule found.
 //!
 //! Validation and matching share one compiler: keyword patterns are escaped
 //! and optionally case-insensitive, regex patterns are used as written, and a
@@ -22,6 +25,7 @@ use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::classify::{builtin_spans, finish_report};
+use crate::entropy::high_entropy_candidates;
 use crate::select::{Candidate, select};
 use crate::types::{MaskStyle, SensitiveSpan, SensitivityKind, SensitivityReport};
 
@@ -186,17 +190,51 @@ pub fn sanitize_custom_rules(rules: Vec<CustomRule>) -> Vec<CustomRule> {
 /// carries its rule's kind and mask override; an overlapping built-in or
 /// higher-priority span keeps its bytes and the lower-priority rule only fills
 /// uncovered bytes. Disabled rules and rules that fail validation are ignored,
-/// so a bad rule passed directly can never panic.
+/// so a bad rule passed directly can never panic. This is
+/// [`classify_with_options`] with `high_entropy` false: the high-entropy
+/// heuristic is never enabled by this entry point.
 pub fn classify_with_rules(
     text: &str,
     rules: &[CustomRule],
     source_marked: bool,
+) -> SensitivityReport {
+    classify_with_options(text, rules, source_marked, false)
+}
+
+/// Classify text with every option: custom rules, an optional source marker,
+/// and the opt-in high-entropy heuristic.
+///
+/// The fixed order is:
+///
+/// 1. built-in rules (private key, JWT, API key, credential URL, IBAN,
+///    national/regional IDs, bank card, OTP, secret assignment), exactly as in
+///    [`crate::classify`];
+/// 2. enabled, valid custom rules in descending priority order (stable for
+///    ties), each carrying its kind and mask override;
+/// 3. when `high_entropy` is true, high-entropy token candidates over bytes no
+///    earlier rule covered;
+/// 4. when `source_marked` is true, password gaps over every still-uncovered
+///    byte.
+///
+/// A candidate from a later stage only fills bytes not already claimed, so
+/// built-in and custom matches always win an overlap against the heuristic.
+/// `high_entropy` defaults to off everywhere else in this crate: [`crate::classify`],
+/// [`crate::classify_with_rules`], and [`crate::classify_with_source_mark`]
+/// behave exactly as before. Disabled and invalid custom rules are ignored.
+pub fn classify_with_options(
+    text: &str,
+    rules: &[CustomRule],
+    source_marked: bool,
+    high_entropy: bool,
 ) -> SensitivityReport {
     if text.is_empty() {
         return SensitivityReport::default();
     }
     let mut spans = builtin_spans(text);
     apply_custom_rules(text, rules, &mut spans);
+    if high_entropy {
+        select(high_entropy_candidates(text), &mut spans);
+    }
     if source_marked {
         spans = add_source_mark_gaps(text, spans);
     }

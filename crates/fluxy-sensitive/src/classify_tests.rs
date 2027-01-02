@@ -242,8 +242,8 @@ fn otp_keywords_need_ascii_word_edges_but_cjk_is_a_substring() {
 #[test]
 fn level_for_and_severity_cover_every_kind() {
     use SensitivityKind::{
-        ApiKey, BankCard, CredentialUrl, Custom, Jwt, NationalId, Other, Otp, Password, PrivateKey,
-        SecretAssignment, Unspecified,
+        ApiKey, BankCard, CredentialUrl, Custom, HighEntropy, Iban, Jwt, NationalId, Other, Otp,
+        Password, PrivateKey, SecretAssignment, Unspecified,
     };
 
     for kind in [
@@ -255,10 +255,11 @@ fn level_for_and_severity_cover_every_kind() {
         SecretAssignment,
         Custom,
         Other,
+        HighEntropy,
     ] {
         assert_eq!(level_for(kind), SensitivityLevel::Secret, "{kind:?}");
     }
-    for kind in [BankCard, NationalId] {
+    for kind in [BankCard, NationalId, Iban] {
         assert_eq!(level_for(kind), SensitivityLevel::Personal, "{kind:?}");
     }
     assert_eq!(level_for(Otp), SensitivityLevel::Ephemeral);
