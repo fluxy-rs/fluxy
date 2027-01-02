@@ -97,7 +97,7 @@ pub async fn check(
     let current = Version::parse(current).map_err(|error| format!("current version: {error}"))?;
     let stable = current.pre.is_empty();
     let source = source_for_timezone(timezone);
-    let Some(release) = release_source(&current, stable)
+    let Some(release) = release_source(source, &current, stable)
         .await
         .map_err(|error| error.to_string())?
     else {

@@ -281,16 +281,18 @@ uncaught exception there produces the same message.
 
 ## Updater release index
 
-The updater discovers versions from GitCode's `releases.json` at
-`https://raw.gitcode.com/fluxy-rs/fluxy-releases/raw/main/releases.json`, not
-GitHub's release API. The `mirror-gitcode.yml` workflow republishes the file on
-the default branch of `fluxy-rs/fluxy-releases` from the mirrored releases that
-carry a signed `latest.json`; entries are `{tag, version}` sorted newest first.
-Selection lives in `src-tauri/src/update/mod.rs`: stable builds only take stable
-releases, prerelease builds move within their own major.minor.patch base and
-take a newer stable when it lands, and build metadata never counts. Downloads
-still follow the time zone (`Asia/Shanghai` -> GitCode mirror, otherwise
-GitHub); manifests are signed and verified.
+Version discovery and downloads follow the same regional choice. Outside
+`Asia/Shanghai`, the updater asks GitHub's release list
+(`api.github.com/repos/fluxy-rs/fluxy/releases`) and downloads from GitHub. An
+`Asia/Shanghai` machine reads GitCode's `releases.json` at
+`https://raw.gitcode.com/fluxy-rs/fluxy-releases/raw/main/releases.json` and
+downloads from the GitCode mirror. The `mirror-gitcode.yml` workflow republishes
+the index on the default branch of `fluxy-rs/fluxy-releases` from the mirrored
+releases that carry a signed `latest.json`; entries are `{tag, version}` sorted
+newest first. Selection lives in `src-tauri/src/update/mod.rs` for both lists:
+stable builds only take stable releases, prerelease builds move within their own
+major.minor.patch base and take a newer stable when it lands, and build metadata
+never counts. Manifests are signed and verified.
 
 ## Branching: never commit to main
 
