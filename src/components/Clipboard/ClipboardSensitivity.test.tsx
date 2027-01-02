@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ClipboardReportInfo } from "../../bindings";
+import type { ClipboardReportInfo, SettingsSnapshot } from "../../bindings";
 import { toast } from "../../ui";
 import {
   makeClipboardRule,
@@ -57,19 +57,25 @@ describe("ClipboardSensitivity", () => {
 
     const detect = screen.getByRole("switch", { name: "敏感内容识别与预览遮蔽" });
     const redact = screen.getByRole("switch", { name: "发送时脱敏敏感内容" });
+    const entropy = screen.getByRole("switch", { name: "检测高熵令牌" });
     expect(detect).toBeChecked();
     expect(redact).not.toBeChecked();
     expect(redact).toBeEnabled();
+    expect(entropy).not.toBeChecked();
+    expect(entropy).toBeEnabled();
+    expect(screen.queryByText(/此项暂不生效/)).not.toBeInTheDocument();
 
     fireEvent.click(detect);
     await waitFor(() => expect(engine.setClipboardDetectSensitive).toHaveBeenCalledWith(false));
     await waitFor(() => expect(detect).not.toBeChecked());
     await waitFor(() => expect(redact).toHaveAttribute("aria-disabled", "true"));
+    await waitFor(() => expect(entropy).toHaveAttribute("aria-disabled", "true"));
     await waitFor(() => expect(detect).toBeEnabled());
 
     fireEvent.click(detect);
     await waitFor(() => expect(engine.setClipboardDetectSensitive).toHaveBeenCalledWith(true));
     await waitFor(() => expect(redact).toBeEnabled());
+    await waitFor(() => expect(entropy).toBeEnabled());
     await waitFor(() => expect(detect).toBeEnabled());
 
     fireEvent.click(redact);
@@ -84,6 +90,7 @@ describe("ClipboardSensitivity", () => {
           settings: makeSettings({
             clipboard_detect_sensitive: false,
             clipboard_redact_sensitive: true,
+            clipboard_high_entropy_detection: true,
           }),
         }),
     });
@@ -93,7 +100,104 @@ describe("ClipboardSensitivity", () => {
       "aria-disabled",
       "true",
     );
-    expect(screen.getByText(/此项暂不生效/)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "检测高熵令牌" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getAllByText(/此项暂不生效/)).toHaveLength(2);
+  });
+
+  it("saves the high-entropy switch with the opposite of its current value", async () => {
+    const [snapshot, setSnapshot] = createSignal(makeSnapshot());
+    const engine = createMockEngine({
+      snapshot,
+      setClipboardHighEntropyDetection: vi.fn(async (enabled: boolean) => {
+        const settings = makeSettings({
+          ...snapshot().settings,
+          clipboard_high_entropy_detection: enabled,
+        });
+        setSnapshot({ ...snapshot(), settings });
+        return settings;
+      }),
+      clipboardReportsInfo: vi.fn(async () => makeClipboardReportInfo()),
+    });
+    renderWithEngine(() => <ClipboardSensitivity />, engine);
+    await settle();
+
+    const entropy = screen.getByRole("switch", { name: "检测高熵令牌" });
+    expect(entropy).not.toBeChecked();
+
+    fireEvent.click(entropy);
+    await waitFor(() => expect(engine.setClipboardHighEntropyDetection).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(entropy).toBeChecked());
+
+    fireEvent.click(entropy);
+    await waitFor(() =>
+      expect(engine.setClipboardHighEntropyDetection).toHaveBeenCalledWith(false),
+    );
+    await waitFor(() => expect(entropy).not.toBeChecked());
+  });
+
+  it("disables the high-entropy switch while detection is off and ignores clicks", async () => {
+    const engine = renderSensitivity({
+      snapshot: () =>
+        makeSnapshot({
+          settings: makeSettings({
+            clipboard_detect_sensitive: false,
+            clipboard_high_entropy_detection: true,
+          }),
+        }),
+    });
+    await settle();
+
+    const entropy = screen.getByRole("switch", { name: "检测高熵令牌" });
+    expect(entropy).toBeChecked();
+    expect(entropy).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(entropy);
+    expect(engine.setClipboardHighEntropyDetection).not.toHaveBeenCalled();
+  });
+
+  it("toasts an error when saving the high-entropy setting fails", async () => {
+    const error = vi.spyOn(toast, "error").mockReturnValue("toast-3");
+    renderSensitivity({
+      setClipboardHighEntropyDetection: vi.fn(async () => {
+        throw new Error("disk full");
+      }),
+    });
+    await settle();
+
+    fireEvent.click(screen.getByRole("switch", { name: "检测高熵令牌" }));
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith("保存设置失败：disk full"));
+  });
+
+  it("disables the other switches while a high-entropy save is in flight", async () => {
+    let resolveSave!: (settings: SettingsSnapshot) => void;
+    const pending = new Promise<SettingsSnapshot>((resolve) => {
+      resolveSave = resolve;
+    });
+    const engine = renderSensitivity({
+      setClipboardHighEntropyDetection: vi.fn(() => pending),
+    });
+    await settle();
+
+    const detect = screen.getByRole("switch", { name: "敏感内容识别与预览遮蔽" });
+    const redact = screen.getByRole("switch", { name: "发送时脱敏敏感内容" });
+    const entropy = screen.getByRole("switch", { name: "检测高熵令牌" });
+    fireEvent.click(entropy);
+    await waitFor(() => expect(engine.setClipboardHighEntropyDetection).toHaveBeenCalledWith(true));
+
+    expect(detect).toHaveAttribute("aria-disabled", "true");
+    expect(redact).toHaveAttribute("aria-disabled", "true");
+    expect(entropy).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(redact);
+    expect(engine.setClipboardRedactSensitive).not.toHaveBeenCalled();
+
+    resolveSave(makeSettings({ clipboard_high_entropy_detection: true }));
+    await waitFor(() => expect(detect).toBeEnabled());
+    expect(redact).toBeEnabled();
+    expect(entropy).toBeEnabled();
   });
 
   it("keeps custom rule management usable while detection is off", async () => {

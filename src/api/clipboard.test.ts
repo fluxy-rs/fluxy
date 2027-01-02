@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type ClipboardCustomRule } from "../bindings";
-import { makeClipboardRule } from "../test/fixtures";
+import { makeClipboardRule, makeSettings } from "../test/fixtures";
 import { translateCurrent } from "../i18n";
 import { EngineApiError } from "./client";
 import {
@@ -9,6 +9,7 @@ import {
   clipboardRulesImport,
   clipboardRulesList,
   clipboardRulesSave,
+  setClipboardHighEntropyDetection,
 } from "./clipboard";
 
 vi.mock("../bindings", () => ({
@@ -18,6 +19,7 @@ vi.mock("../bindings", () => ({
     clipboardRulesImport: vi.fn(),
     clipboardRulesExport: vi.fn(),
     clipboardRulesCopy: vi.fn(),
+    setClipboardHighEntropyDetection: vi.fn(),
   },
 }));
 
@@ -27,6 +29,7 @@ const commandsMock = commands as unknown as {
   clipboardRulesSave: ReturnType<typeof vi.fn>;
   clipboardRulesImport: ReturnType<typeof vi.fn>;
   clipboardRulesExport: ReturnType<typeof vi.fn>;
+  setClipboardHighEntropyDetection: ReturnType<typeof vi.fn>;
 };
 
 beforeEach(() => {
@@ -35,6 +38,7 @@ beforeEach(() => {
   commandsMock.clipboardRulesImport.mockReset();
   commandsMock.clipboardRulesExport.mockReset();
   commandsMock.clipboardRulesCopy.mockReset();
+  commandsMock.setClipboardHighEntropyDetection.mockReset();
 });
 
 describe("clipboard rule commands", () => {
@@ -77,6 +81,17 @@ describe("clipboard rule commands", () => {
 
     await expect(clipboardRulesCopy()).resolves.toBeUndefined();
     expect(commandsMock.clipboardRulesCopy).toHaveBeenCalledWith();
+  });
+
+  it("forwards the high-entropy heuristic switch and returns the settings snapshot", async () => {
+    const settings = makeSettings({ clipboard_high_entropy_detection: true });
+    commandsMock.setClipboardHighEntropyDetection.mockResolvedValueOnce({
+      status: "ok",
+      data: settings,
+    });
+
+    await expect(setClipboardHighEntropyDetection(true)).resolves.toEqual(settings);
+    expect(commandsMock.setClipboardHighEntropyDetection).toHaveBeenCalledWith(true);
   });
 
   it("keeps the backend validation detail on originalMessage for clipboard_rule_invalid", async () => {

@@ -61,6 +61,24 @@ function clipboardCommandMocks(reports: ReturnType<typeof createMockReports>) {
   };
 }
 
+/** Clipboard sensitivity switch defaults: echo the saved value in the snapshot. */
+function clipboardSettingMocks() {
+  return {
+    setClipboardDetectSensitive: vi.fn(
+      async (enabled: boolean): Promise<SettingsSnapshot> =>
+        makeSettings({ clipboard_detect_sensitive: enabled }),
+    ),
+    setClipboardRedactSensitive: vi.fn(
+      async (enabled: boolean): Promise<SettingsSnapshot> =>
+        makeSettings({ clipboard_redact_sensitive: enabled }),
+    ),
+    setClipboardHighEntropyDetection: vi.fn(
+      async (enabled: boolean): Promise<SettingsSnapshot> =>
+        makeSettings({ clipboard_high_entropy_detection: enabled }),
+    ),
+  };
+}
+
 /**
  * Build a typed stand-in for the engine context. Tests only override the
  * accessors and actions they exercise; every other action is a spy that
@@ -119,14 +137,7 @@ export function createMockEngine(options: MockEngineOptions = {}): EngineContext
             : { sensitivity: "normal", sensitivity_kinds: [] },
         ),
     ),
-    setClipboardDetectSensitive: vi.fn(
-      async (enabled: boolean): Promise<SettingsSnapshot> =>
-        makeSettings({ clipboard_detect_sensitive: enabled }),
-    ),
-    setClipboardRedactSensitive: vi.fn(
-      async (enabled: boolean): Promise<SettingsSnapshot> =>
-        makeSettings({ clipboard_redact_sensitive: enabled }),
-    ),
+    ...clipboardSettingMocks(),
     ...clipboardCommandMocks(reports),
     openClipboardReports: vi.fn(async () => {}),
     pickFile: vi.fn(async (): Promise<RegisteredFileView | null> => makeRegisteredFile()),

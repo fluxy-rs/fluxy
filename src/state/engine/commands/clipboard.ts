@@ -4,6 +4,7 @@ import type {
   ClipboardReceivePolicy,
   ClipboardReportInfo,
   ClipboardShareView,
+  SettingsSnapshot,
 } from "../../../bindings";
 import {
   acceptClipboard as acceptClipboardCommand,
@@ -19,6 +20,7 @@ import {
   openClipboardReports as openClipboardReportsCommand,
   reportClipboardFalsePositive as reportClipboardFalsePositiveCommand,
   rejectClipboard as rejectClipboardCommand,
+  setClipboardHighEntropyDetection as setClipboardHighEntropyDetectionCommand,
   setClipboardPolicy as setClipboardPolicyCommand,
   shareClipboard as shareClipboardCommand,
 } from "../../../api/engine";
@@ -38,6 +40,7 @@ export interface ClipboardCommands {
   markClipboardCurrent: (mark: ClipboardManualMark) => Promise<void>;
   markClipboardShare: (offerId: string, mark: ClipboardManualMark) => Promise<ClipboardShareView>;
   setClipboardPolicy: (deviceId: string, policy: ClipboardReceivePolicy) => Promise<void>;
+  setClipboardHighEntropyDetection: (enabled: boolean) => Promise<SettingsSnapshot>;
   clipboardReportsInfo: () => Promise<ClipboardReportInfo>;
   clipboardRulesList: () => Promise<ClipboardCustomRule[]>;
   clipboardRulesSave: (rules: ClipboardCustomRule[]) => Promise<ClipboardCustomRule[]>;
@@ -81,6 +84,11 @@ export function createClipboardCommands({
     async setClipboardPolicy(deviceId, policy) {
       await setClipboardPolicyCommand(deviceId, policy);
       await refresh();
+    },
+    async setClipboardHighEntropyDetection(enabled) {
+      const settings = await setClipboardHighEntropyDetectionCommand(enabled);
+      store.setSnapshot((previous) => (previous ? { ...previous, settings } : previous));
+      return settings;
     },
     clipboardReportsInfo: () => clipboardReportsInfoCommand(),
     clipboardRulesList: () => clipboardRulesListCommand(),

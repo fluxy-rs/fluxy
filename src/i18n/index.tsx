@@ -436,6 +436,8 @@ const zh: Messages = {
   "clipboard.sensitivityKind.secretAssignment": "密钥赋值",
   "clipboard.sensitivityKind.custom": "自定义",
   "clipboard.sensitivityKind.other": "其他",
+  "clipboard.sensitivityKind.iban": "IBAN",
+  "clipboard.sensitivityKind.highEntropy": "高熵令牌",
   "clipboard.show": "显示",
   "clipboard.hide": "隐藏",
   "clipboard.showRawPreview": "显示完整预览",
@@ -467,6 +469,10 @@ const zh: Messages = {
   "clipboard.redactSensitiveBody":
     "开启后，手动和自动发送只遮蔽检测到的敏感片段，且不发送原始预览；未识别的内容（如没有验证码上下文的独立 6 位数字）仍可能原样发送，接收方无法还原被遮蔽的部分。",
   "clipboard.redactSensitiveDisabled": "敏感内容识别已关闭，此项暂不生效；需要先重新开启识别。",
+  "clipboard.detectHighEntropyLabel": "检测高熵令牌",
+  "clipboard.detectHighEntropyBody":
+    "可选的低置信度启发式：识别没有已知前缀、长度和随机性都很高的令牌（例如随机密钥），并完全遮蔽。默认关闭；普通随机字符串也可能被误报为敏感内容。",
+  "clipboard.detectHighEntropyDisabled": "敏感内容识别已关闭，此项暂不生效；需要先重新开启识别。",
   "clipboard.settingFailed": "保存设置失败：{message}",
   "clipboard.reportsLabel": "误报记录",
   "clipboard.reportsWarning":
@@ -1289,6 +1295,8 @@ const en: Messages = {
   "clipboard.sensitivityKind.secretAssignment": "Secret assignment",
   "clipboard.sensitivityKind.custom": "Custom",
   "clipboard.sensitivityKind.other": "Other",
+  "clipboard.sensitivityKind.iban": "IBAN",
+  "clipboard.sensitivityKind.highEntropy": "High-entropy token",
   "clipboard.show": "Show",
   "clipboard.hide": "Hide",
   "clipboard.showRawPreview": "Show full preview",
@@ -1321,6 +1329,11 @@ const en: Messages = {
   "clipboard.redactSensitiveBody":
     "When on, manual and automatic sends mask only detected sensitive spans and send no raw preview. Content the detector does not recognise (for example, a standalone 6-digit code without OTP context) may still be sent unchanged, and the receiver cannot recover the masked parts.",
   "clipboard.redactSensitiveDisabled":
+    "Sensitive-content detection is off, so this option has no effect until detection is turned back on.",
+  "clipboard.detectHighEntropyLabel": "Detect high-entropy tokens",
+  "clipboard.detectHighEntropyBody":
+    "An opt-in, low-confidence heuristic that flags high-entropy tokens with no known prefix (for example, random keys) and masks them completely. Off by default; ordinary random strings may be reported as sensitive.",
+  "clipboard.detectHighEntropyDisabled":
     "Sensitive-content detection is off, so this option has no effect until detection is turned back on.",
   "clipboard.settingFailed": "Could not save the setting: {message}",
   "clipboard.reportsLabel": "False-positive reports",

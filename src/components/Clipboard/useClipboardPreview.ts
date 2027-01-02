@@ -14,6 +14,7 @@ const PARTIAL_MASK_KINDS: ClipboardSensitivityKind[] = [
   "bank_card",
   "credential_url",
   "secret_assignment",
+  "iban",
 ];
 
 const KIND_KEYS: Record<ClipboardSensitivityKind, string> = {
@@ -28,6 +29,8 @@ const KIND_KEYS: Record<ClipboardSensitivityKind, string> = {
   secret_assignment: "clipboard.sensitivityKind.secretAssignment",
   custom: "clipboard.sensitivityKind.custom",
   other: "clipboard.sensitivityKind.other",
+  iban: "clipboard.sensitivityKind.iban",
+  high_entropy: "clipboard.sensitivityKind.highEntropy",
 };
 
 function errorText(cause: unknown): string {

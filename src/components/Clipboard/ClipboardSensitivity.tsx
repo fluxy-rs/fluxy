@@ -7,7 +7,7 @@ import { useClipboardSensitivity } from "./useClipboardSensitivity";
 
 /**
  * Sensitive-content settings: detection and preview masking, send-time
- * redaction, and the local false-positive report file.
+ * redaction, the opt-in high-entropy heuristic, and the report file.
  */
 export function ClipboardSensitivity() {
   const { t } = useI18n();
@@ -36,6 +36,17 @@ export function ClipboardSensitivity() {
           aria-label={t("clipboard.redactSensitiveLabel")}
           disabled={settings.saving() !== null || !settings.detectOn()}
           onCheckedChange={() => void settings.toggleRedact()}
+        />
+      </Row>
+      <Row
+        label={t("clipboard.detectHighEntropyLabel")}
+        description={settings.highEntropyDescription()}
+      >
+        <Switch
+          checked={settings.highEntropyOn()}
+          aria-label={t("clipboard.detectHighEntropyLabel")}
+          disabled={settings.saving() !== null || !settings.detectOn()}
+          onCheckedChange={() => void settings.toggleHighEntropy()}
         />
       </Row>
       <ClipboardRules />
