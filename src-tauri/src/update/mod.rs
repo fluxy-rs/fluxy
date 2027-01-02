@@ -55,6 +55,8 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("更新地址无效: {0}")]
     Url(String),
+    #[error("TLS 配置失败: {0}")]
+    Tls(String),
 }
 
 type Result<T, E = Error> = std::result::Result<T, E>;
@@ -180,13 +182,22 @@ pub fn manifest_url(source: UpdateSource, tag: &str, github_manifest: &str) -> S
     }
 }
 
+/// Build the HTTP client used for release metadata and downloads.
+///
+/// reqwest 0.13 defaults to the OS certificate verifier, but on Android that
+/// verifier requires a Kotlin component and a JNI `Context` initialization that
+/// Fluxy does not ship. Keep the bundled Mozilla roots so the same client works
+/// on every target and the updater keeps the trust model it had before 0.13.
+fn update_http_client(timeout: Duration) -> Result<reqwest::Client> {
+    let tls = fluxy_net::webpki_client_config().map_err(|error| Error::Tls(error.to_string()))?;
+    Ok(reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .timeout(timeout)
+        .build()?)
+}
+
 async fn fetch_release_list() -> Result<Vec<Release>> {
-    // reqwest is built with `rustls-no-provider`; install ring before the first
-    // client is built, as the updater plugin does for its own client.
-    fluxy_net::install_crypto_provider();
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()?;
+    let client = update_http_client(Duration::from_secs(30))?;
     let response = client
         .get(GITHUB_RELEASES_API)
         .header(reqwest::header::USER_AGENT, USER_AGENT)
@@ -245,6 +256,12 @@ mod tests {
             url,
             "https://gitcode.com/fluxy-rs/fluxy-releases/releases/download/v0.2.0-alpha.4/latest.json"
         );
+    }
+
+    #[test]
+    fn the_update_http_client_builds_with_bundled_roots() {
+        let client = update_http_client(Duration::from_secs(5)).expect("updater client builds");
+        drop(client);
     }
 
     #[test]

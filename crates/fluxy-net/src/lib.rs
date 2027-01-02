@@ -38,7 +38,7 @@ pub use session::{
     TransferMessage, TransferOfferDraft, accept_session, client_bind_address, connect_trusted,
     connect_trusted_bound, connect_trusted_with_retry,
 };
-pub use tls::{TlsIdentity, client_config, install_crypto_provider, server_config};
+pub use tls::{TlsIdentity, client_config, server_config, webpki_client_config};
 pub use transfer::{
     CheckpointResume, TRANSFER_IO_TIMEOUT, TRANSFER_TICK, TransferConfig, TransferError,
     TransferOptions, manifest_from_proto, manifest_to_proto, prepare_sink, receive_file,

@@ -70,6 +70,7 @@ quinn = { version = "0.11", default-features = false, features = ["log", "runtim
 rcgen = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-pki-types = "1"
+webpki-roots = "1"
 socket2 = "0.6"
 # tauri-specta 2.0.0 and specta-typescript 0.1.0 both pin specta =2.0.0; the
 # newer specta 2.0.1 / specta-typescript 0.1.1 pair needs a matching tauri-specta

@@ -22,21 +22,11 @@ pub const SERVER_NAME: &str = "fluxy.local";
 /// rustls deprecated `ring::default_provider` in 0.23.48 because ring has no
 /// post-quantum key exchange, but the workspace stays on ring: quinn is built
 /// with `rustls-ring` and the updater plugin already installs ring as the
-/// process provider. Both configs below pass the provider explicitly, so this
+/// process provider. Every config below passes the provider explicitly, so this
 /// only decides which algorithms they use.
 #[allow(deprecated)]
 fn crypto_provider() -> rustls::crypto::CryptoProvider {
     rustls::crypto::ring::default_provider()
-}
-
-/// Install the ring provider as the process default when nothing has yet.
-///
-/// reqwest is built with `rustls-no-provider` (matching the updater plugin) and
-/// panics if it has to build a TLS client without a process provider.
-pub fn install_crypto_provider() {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = crypto_provider().install_default();
-    }
 }
 
 #[derive(Debug, Error)]
@@ -251,6 +241,24 @@ impl TlsIdentity {
     pub fn private_key(&self) -> PrivateKeyDer<'static> {
         PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.key_der.clone()))
     }
+}
+
+/// A rustls client config for public HTTPS using the bundled Mozilla roots.
+///
+/// The updater uses this instead of the platform verifier: on Android the
+/// platform verifier needs a JNI/Kotlin certificate bridge initialized before
+/// first use, while the bundled roots keep the trust model the updater had
+/// before reqwest 0.13 on every target.
+pub fn webpki_client_config() -> Result<rustls::ClientConfig, TlsError> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(crypto_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|error| TlsError::Config(error.to_string()))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    Ok(config)
 }
 
 pub fn server_config(identity: &TlsIdentity) -> Result<ServerConfig, TlsError> {

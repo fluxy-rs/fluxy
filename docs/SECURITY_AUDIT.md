@@ -28,7 +28,7 @@ FLUXY_FUZZ_ITERATIONS=10000000 cargo test -p fluxy-core --release --test decoder
   transitive.
 
 Result on this tree: **licenses ok, sources ok, bans ok** with duplicate-version
-warnings only. The inventory is 616 packages and no package lacks a license
+warnings only. The inventory is 617 packages and no package lacks a license
 field. Two license families needed a decision:
 
 | License | Packages | Decision |
