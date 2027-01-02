@@ -257,7 +257,9 @@ pub fn webpki_client_config() -> Result<rustls::ClientConfig, TlsError> {
         .map_err(|error| TlsError::Config(error.to_string()))?
         .with_root_certificates(roots)
         .with_no_client_auth();
-    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    // reqwest is built without its `http2` feature. Offering h2 here makes
+    // hyper-util panic after a server selects it, so advertise only HTTP/1.1.
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(config)
 }
 
@@ -491,5 +493,11 @@ mod tests {
                 .verify_server_cert(&identity.cert(), &[], &name, &[], now)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn webpki_client_config_advertises_only_http1() {
+        let config = webpki_client_config().expect("updater client config builds");
+        assert_eq!(config.alpn_protocols, vec![b"http/1.1".to_vec()]);
     }
 }

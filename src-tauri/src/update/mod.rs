@@ -264,6 +264,23 @@ mod tests {
         drop(client);
     }
 
+    #[tokio::test]
+    #[ignore = "requires network; manual updater HTTPS smoke"]
+    async fn live_update_client_reaches_github_releases() {
+        let client = update_http_client(Duration::from_secs(30)).expect("updater client builds");
+        let response = client
+            .get(GITHUB_RELEASES_API)
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .send()
+            .await
+            .expect("release list request completes");
+        assert!(
+            response.status().is_success(),
+            "release list status {}",
+            response.status()
+        );
+    }
+
     #[test]
     fn a_prerelease_manifest_is_retagged_to_its_own_release() {
         let url = manifest_url(
