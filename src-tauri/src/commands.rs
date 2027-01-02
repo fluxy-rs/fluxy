@@ -1100,6 +1100,7 @@ pub fn specta_builder() -> Builder<Wry> {
             crate::clipboard_commands::clipboard_rules_save,
             crate::clipboard_commands::clipboard_rules_import,
             crate::clipboard_commands::clipboard_rules_export,
+            crate::clipboard_commands::clipboard_rules_copy,
             crate::clipboard_commands::clipboard_reports_clear,
             crate::clipboard_commands::open_clipboard_reports,
             set_autostart,

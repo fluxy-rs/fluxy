@@ -71,6 +71,9 @@ fn outgoing_raw_preview(
 }
 
 impl ClipboardState {
+    /// Legacy test helper with the default policy and no custom rules.
+    /// Production shares use [`Self::begin_outgoing_with_context`] so the
+    /// user's rules reach classification.
     pub fn begin_outgoing(
         &self,
         device_id: Uuid,
@@ -87,8 +90,8 @@ impl ClipboardState {
 
     /// Like `begin_outgoing`, but with the payload budget the peer negotiated.
     /// Uses the default policy: detect sensitive content, do not redact the
-    /// payload. The chat path calls `begin_outgoing_with_policy` with the
-    /// user's current settings instead.
+    /// payload, and no custom rules. The chat path calls
+    /// [`Self::begin_outgoing_with_context`] with the user's current settings.
     pub fn begin_outgoing_with_limit(
         &self,
         device_id: Uuid,
@@ -107,6 +110,9 @@ impl ClipboardState {
     /// is the masked text: the raw text never enters pending state or the wire.
     /// With detection off, both flags are ignored and the offer is the plain
     /// pre-feature shape.
+    ///
+    /// Legacy/test helper: custom rules are empty here. Production callers
+    /// must use [`Self::begin_outgoing_with_context`].
     pub fn begin_outgoing_with_policy(
         &self,
         device_id: Uuid,
@@ -131,6 +137,9 @@ impl ClipboardState {
     /// Like `begin_outgoing_with_policy`, but with the platform source marker
     /// captured when the clipboard was read. A manual mark saved for this exact
     /// text overrides both the marker and the content rules.
+    ///
+    /// Legacy/test helper: custom rules are empty here. Production callers
+    /// must use [`Self::begin_outgoing_with_context`].
     pub fn begin_outgoing_with_source_mark(
         &self,
         device_id: Uuid,
@@ -263,7 +272,10 @@ impl ClipboardState {
     ///
     /// This legacy-shaped entry point takes a raw or already-masked preview
     /// without metadata: it classifies the preview locally (the old-sender
-    /// fallback) and then delegates to [`Self::receive_offer_with_meta`].
+    /// fallback) and then delegates to [`Self::receive_offer_with_meta`]. It is
+    /// kept for tests and carries no custom rules; production receive paths
+    /// classify with the current rules before calling
+    /// [`Self::receive_offer_with_meta`].
     pub fn receive_offer(
         &self,
         device_id: Uuid,

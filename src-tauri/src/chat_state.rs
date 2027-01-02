@@ -256,6 +256,13 @@ impl ChatRuntime {
             .unwrap_or_default()
     }
 
+    /// Write app-generated text to the local clipboard while claiming its
+    /// digest as app-written, so the auto-clipboard watcher does not offer this
+    /// copy back to peers. Used by the rule-export Copy action.
+    pub fn copy_clipboard_text(&self, text: &str) -> Result<(), IpcError> {
+        self.clipboard.write_local(text)
+    }
+
     /// One share record, for the local false-positive report command.
     pub fn clipboard_share(&self, offer_id: &str) -> Option<ClipboardShareView> {
         Uuid::parse_str(offer_id)

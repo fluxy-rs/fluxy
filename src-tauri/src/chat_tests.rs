@@ -136,6 +136,35 @@ fn the_watcher_never_sends_received_content_back() {
     );
 }
 
+#[test]
+fn copied_rule_export_is_claimed_so_auto_clipboard_does_not_send_it() {
+    let (_dir, runtime, backend) = watching_runtime("");
+    let json = r#"{"version":1,"rules":[{"name":"Project","pattern":"PRJ-[0-9]{4}"}]}"#;
+    runtime.copy_clipboard_text(json).unwrap();
+    assert_eq!(backend.read_text().unwrap(), json);
+    let digest = *blake3::hash(json.as_bytes()).as_bytes();
+    assert!(runtime.clipboard.is_recent_applied(&digest));
+
+    let mut watcher = ClipboardWatcher::new();
+    let mut cache = ClipboardWatchCache::default();
+    let start = Instant::now();
+    assert!(
+        runtime
+            .clipboard_watch_tick(&mut watcher, &mut cache, None, start)
+            .is_none()
+    );
+    assert!(
+        runtime
+            .clipboard_watch_tick(
+                &mut watcher,
+                &mut cache,
+                None,
+                start + Duration::from_secs(5)
+            )
+            .is_none()
+    );
+}
+
 fn entry(device_id: Uuid) -> TrustEntry {
     TrustEntry {
         device_id,

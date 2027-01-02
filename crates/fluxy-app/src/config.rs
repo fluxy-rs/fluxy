@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
 use fluxy_net::NetworkSelection;
@@ -77,6 +77,39 @@ fn default_clipboard_detect_sensitive() -> bool {
     true
 }
 
+/// Read the saved custom rules one entry at a time.
+///
+/// A malformed entry in a hand-edited config must not fail the whole config
+/// parse and reset unrelated settings. Valid entries survive, malformed ones
+/// are dropped with a count-only warning, and semantic validation still runs in
+/// [`AppConfig::load_or_default`] through [`sanitize_custom_rules`]. A
+/// non-array value is ignored the same way instead of making the config
+/// unrecoverable.
+fn deserialize_custom_rules<'de, D>(deserializer: D) -> Result<Vec<CustomRule>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer).map_err(serde::de::Error::custom)?;
+    let Some(entries) = value.as_array() else {
+        tracing::warn!("ignored non-array clipboard custom rules in the config");
+        return Ok(Vec::new());
+    };
+    let total = entries.len();
+    let rules: Vec<CustomRule> = entries
+        .iter()
+        .cloned()
+        .filter_map(|entry| serde_json::from_value(entry).ok())
+        .collect();
+    if rules.len() != total {
+        tracing::warn!(
+            before = total,
+            after = rules.len(),
+            "dropped malformed clipboard custom rules from the config"
+        );
+    }
+    Ok(rules)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppConfig {
     pub version: u32,
@@ -96,8 +129,9 @@ pub struct AppConfig {
     pub clipboard_redact_sensitive: bool,
     /// User-defined clipboard detection rules (Phase 3). Empty by default and
     /// defaulted so older configs load unchanged. The command layer validates
-    /// strictly on save/import; loading drops rules that no longer validate.
-    #[serde(default)]
+    /// strictly on save/import; loading drops malformed entries individually and
+    /// then drops rules that no longer validate, keeping the rest of the config.
+    #[serde(default, deserialize_with = "deserialize_custom_rules")]
     pub clipboard_custom_rules: Vec<CustomRule>,
     /// Global cap on simultaneous active transfers. Defaulted so a config
     /// written by an earlier version still loads.
@@ -670,6 +704,7 @@ mod tests {
         // duplicate id and a rule with no id. Loading keeps valid rules, gives
         // missing/duplicate ids fresh ones, trims names and drops the rest.
         let mut broken = serde_json::to_value(&config).unwrap();
+        broken["device_name"] = serde_json::json!("Settings kept");
         broken["clipboard_custom_rules"] = serde_json::json!([
             {
                 "id": "dup",
@@ -710,10 +745,28 @@ mod tests {
                 "mode": "keyword",
                 "kind": "custom",
                 "mask": {"type": "keep_ends", "head": 0, "tail": 0}
-            }
+            },
+            {
+                "id": "bad-mode",
+                "name": "bad mode",
+                "pattern": "x",
+                "mode": "unknown",
+                "kind": "custom"
+            },
+            {
+                "id": "bad-head",
+                "name": "bad head",
+                "pattern": "x",
+                "kind": "custom",
+                "mask": {"type": "keep_ends", "head": 256, "tail": 0}
+            },
+            "not an object"
         ]);
         std::fs::write(&path, serde_json::to_vec(&broken).unwrap()).unwrap();
         let loaded = AppConfig::load_or_default(&path).unwrap();
+        // Malformed rule entries were dropped individually instead of making
+        // the whole config unreadable and resetting unrelated settings.
+        assert_eq!(loaded.device_name, "Settings kept");
         let names: Vec<&str> = loaded
             .clipboard_custom_rules
             .iter()
@@ -737,6 +790,16 @@ mod tests {
         assert_eq!(loaded.clipboard_custom_rules[0].id, "dup");
         assert_ne!(loaded.clipboard_custom_rules[1].id, "dup");
         assert_ne!(loaded.clipboard_custom_rules[2].id, "dup");
+
+        // A rule list of the wrong JSON type is ignored without discarding
+        // the rest of the settings either.
+        let mut wrong_shape = serde_json::to_value(AppConfig::default()).unwrap();
+        wrong_shape["device_name"] = serde_json::json!("Still kept");
+        wrong_shape["clipboard_custom_rules"] = serde_json::json!({"not": "an array"});
+        std::fs::write(&path, serde_json::to_vec(&wrong_shape).unwrap()).unwrap();
+        let loaded = AppConfig::load_or_default(&path).unwrap();
+        assert_eq!(loaded.device_name, "Still kept");
+        assert!(loaded.clipboard_custom_rules.is_empty());
     }
 
     #[test]

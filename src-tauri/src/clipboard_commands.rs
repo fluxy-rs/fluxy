@@ -126,6 +126,17 @@ pub fn clipboard_rules_export(state: State<'_, AppState>) -> Result<String, IpcE
     state.export_clipboard_rules()
 }
 
+/// Copy the exported rule JSON to the local clipboard through the app's
+/// clipboard state. The write claims the digest so Auto send clipboard skips
+/// this app-generated copy instead of offering the rule patterns to peers.
+#[tauri::command]
+#[specta::specta]
+pub async fn clipboard_rules_copy(state: State<'_, AppState>) -> Result<(), IpcError> {
+    let json = state.export_clipboard_rules()?;
+    let chat = state.chat.clone();
+    crate::commands::off_thread(move || chat.copy_clipboard_text(&json)).await
+}
+
 /// Open the local false-positive report file in a text editor so the user can
 /// review it before attaching it to an issue. Android cannot open arbitrary
 /// files; the path is still shown in settings.

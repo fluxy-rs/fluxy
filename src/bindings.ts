@@ -212,6 +212,12 @@ export const commands = {
 	clipboardRulesImport: (json: string) => typedError<ClipboardCustomRule[], IpcError>(__TAURI_INVOKE("clipboard_rules_import", { json })),
 	/**  Export the saved rules as a versioned JSON envelope for sharing/backup. */
 	clipboardRulesExport: () => typedError<string, IpcError>(__TAURI_INVOKE("clipboard_rules_export")),
+	/**
+	 *  Copy the exported rule JSON to the local clipboard through the app's
+	 *  clipboard state. The write claims the digest so Auto send clipboard skips
+	 *  this app-generated copy instead of offering the rule patterns to peers.
+	 */
+	clipboardRulesCopy: () => typedError<null, IpcError>(__TAURI_INVOKE("clipboard_rules_copy")),
 	/**  Remove the local false-positive report file. User-initiated from settings. */
 	clipboardReportsClear: () => typedError<ClipboardReportInfo, IpcError>(__TAURI_INVOKE("clipboard_reports_clear")),
 	/**
