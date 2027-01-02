@@ -214,6 +214,23 @@ fn high_entropy_detects_tokens_separated_from_url_or_email_fields_by_comma_or_se
 }
 
 #[test]
+fn high_entropy_detects_tokens_separated_by_cjk_prose_punctuation() {
+    for text in [
+        format!("令牌：{TOKEN}，支持读/写"),
+        format!("令牌：{TOKEN}。路径：/etc/passwd"),
+        format!("值：{TOKEN}；URL：https://example.com/path"),
+    ] {
+        let report = classify_high(&text);
+        let (start, end) = find_once(&text, TOKEN);
+        assert_eq!(
+            report.spans,
+            vec![one_span(start, end, HighEntropy)],
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn built_in_and_custom_rules_win_over_high_entropy() {
     // A known API-key prefix wins even though the whole key is high entropy.
     let key = format!("ghp_{TOKEN}{LONG_TOKEN}");
