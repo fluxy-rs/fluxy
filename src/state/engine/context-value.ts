@@ -88,6 +88,7 @@ export type EngineContextValue = {
   clipboardRulesSave: (rules: ClipboardCustomRule[]) => Promise<ClipboardCustomRule[]>;
   clipboardRulesImport: (json: string) => Promise<ClipboardCustomRule[]>;
   clipboardRulesExport: () => Promise<string>;
+  clipboardRulesCopy: () => Promise<void>;
   reportClipboardFalsePositive: (offerId: string) => Promise<ClipboardReportInfo>;
   clearClipboardReports: () => Promise<ClipboardReportInfo>;
   openClipboardReports: () => Promise<void>;

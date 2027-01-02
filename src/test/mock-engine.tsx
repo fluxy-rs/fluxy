@@ -55,6 +55,7 @@ function clipboardCommandMocks(reports: ReturnType<typeof createMockReports>) {
     clipboardRulesSave: vi.fn(async (): Promise<ClipboardCustomRule[]> => []),
     clipboardRulesImport: vi.fn(async (): Promise<ClipboardCustomRule[]> => []),
     clipboardRulesExport: vi.fn(async () => ""),
+    clipboardRulesCopy: vi.fn(async (): Promise<void> => {}),
     reportClipboardFalsePositive: vi.fn(reports.report),
     clearClipboardReports: vi.fn(reports.clear),
   };

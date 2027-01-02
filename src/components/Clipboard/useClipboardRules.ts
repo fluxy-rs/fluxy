@@ -3,7 +3,6 @@ import type { ClipboardCustomRule } from "../../bindings";
 import { useI18n } from "../../i18n";
 import { useEngine, type EngineContextValue } from "../../state/engine";
 import { toast } from "../../ui";
-import { EMPTY_RULE_DRAFT } from "./ClipboardRules.consts";
 import type { RuleDraft, RuleEditorMode, RuleEditorState } from "./ClipboardRules.types";
 import {
   draftFromRule,
@@ -45,21 +44,33 @@ function createRuleEditorActions(
   canStart: () => boolean,
 ) {
   const [editor, setEditor] = createSignal<RuleEditorState>(null);
+  // The dialog stays mounted through its exit animation, so keep the last
+  // non-null mode and draft until the next open instead of flashing the
+  // add-rule defaults while closing.
+  const [retained, setRetained] = createSignal<NonNullable<RuleEditorState>>({
+    mode: "add",
+    draft: emptyRuleDraft(),
+  });
   const [editorError, setEditorError] = createSignal<string | null>(null);
 
-  const editorDraft = () => editor()?.draft ?? EMPTY_RULE_DRAFT;
-  const editorMode = (): RuleEditorMode => editor()?.mode ?? "add";
+  const editorDraft = () => (editor() ?? retained()).draft;
+  const editorMode = (): RuleEditorMode => (editor() ?? retained()).mode;
+
+  function showEditor(next: NonNullable<RuleEditorState>) {
+    setRetained(next);
+    setEditor(next);
+  }
 
   function openAdd() {
     if (!canStart()) return;
     setEditorError(null);
-    setEditor({ mode: "add", draft: emptyRuleDraft() });
+    showEditor({ mode: "add", draft: emptyRuleDraft() });
   }
 
   function openEdit(rule: ClipboardCustomRule) {
     if (!canStart()) return;
     setEditorError(null);
-    setEditor({ mode: "edit", draft: draftFromRule(rule) });
+    showEditor({ mode: "edit", draft: draftFromRule(rule) });
   }
 
   function closeEditor() {
@@ -69,9 +80,11 @@ function createRuleEditorActions(
   }
 
   function updateDraft(patch: Partial<RuleDraft>) {
-    setEditor((current) =>
-      current ? { ...current, draft: { ...current.draft, ...patch } } : current,
-    );
+    const current = editor();
+    if (!current) return;
+    const next = { ...current, draft: { ...current.draft, ...patch } };
+    setRetained(next);
+    setEditor(next);
   }
 
   async function saveRule(draft: RuleDraft) {
@@ -222,7 +235,9 @@ function createRuleTransferActions(
     if (!text) return;
     setCopying(true);
     try {
-      await navigator.clipboard.writeText(text);
+      // The backend owns the write so it can claim the digest and keep
+      // Auto send clipboard from offering the rule JSON to peers.
+      await engine.clipboardRulesCopy();
       toast.success(t("clipboard.rulesCopyDone"));
     } catch (cause) {
       toast.error(t("clipboard.rulesCopyFailed", { message: errorText(cause) }));

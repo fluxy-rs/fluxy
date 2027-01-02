@@ -13,6 +13,7 @@ vi.mock("../../../api/engine", () => ({
   acceptClipboard: vi.fn(),
   clearClipboardReports: vi.fn(),
   clipboardReportsInfo: vi.fn(),
+  clipboardRulesCopy: vi.fn(),
   clipboardRulesExport: vi.fn(),
   clipboardRulesImport: vi.fn(),
   clipboardRulesList: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("../../../api/engine", () => ({
 }));
 
 import {
+  clipboardRulesCopy,
   clipboardRulesExport,
   clipboardRulesImport,
   clipboardRulesList,
@@ -149,6 +151,14 @@ describe("createClipboardCommands", () => {
 
     await expect(commands.clipboardRulesImport(json)).resolves.toEqual(imported);
     expect(clipboardRulesImport).toHaveBeenCalledWith(json);
+  });
+
+  it("forwards the rule copy command", async () => {
+    vi.mocked(clipboardRulesCopy).mockResolvedValueOnce(undefined);
+    const commands = createCommands(vi.fn());
+
+    await expect(commands.clipboardRulesCopy()).resolves.toBeUndefined();
+    expect(clipboardRulesCopy).toHaveBeenCalledWith();
   });
 
   it("forwards the export command and returns its JSON string", async () => {

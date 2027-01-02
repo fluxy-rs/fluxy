@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { EngineApiError } from "../../api/client";
 import type { ClipboardCustomRule } from "../../bindings";
 import { toast } from "../../ui";
 import { makeClipboardRule, makeSnapshot } from "../../test/fixtures";
@@ -101,10 +102,9 @@ describe("ClipboardRules", () => {
     expect(within(dialog).getByLabelText("遮蔽方式")).toHaveValue("hidden");
     expect(within(dialog).getByLabelText("优先级")).toHaveValue(0);
     expect(within(dialog).queryByLabelText("保留开头字符数")).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("switch", { name: "区分大小写" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    const caseSwitch = within(dialog).getByRole("switch", { name: "区分大小写" });
+    expect(caseSwitch).toHaveAttribute("aria-disabled", "true");
+    expect(caseSwitch).not.toBeChecked();
     expect(within(dialog).getByRole("switch", { name: "启用规则" })).toBeChecked();
     expect(within(dialog).getByText(/使用 Rust 正则语法/)).toBeInTheDocument();
 
@@ -115,6 +115,18 @@ describe("ClipboardRules", () => {
       "aria-disabled",
       "true",
     );
+    // Switching keyword -> regex clears the now-irrelevant flag; switching
+    // back starts clean instead of showing a stale checked state.
+    fireEvent.click(within(dialog).getByRole("switch", { name: "区分大小写" }));
+    expect(within(dialog).getByRole("switch", { name: "区分大小写" })).toBeChecked();
+    selectValue("匹配方式", "regex");
+    expect(within(dialog).getByRole("switch", { name: "区分大小写" })).not.toBeChecked();
+    expect(within(dialog).getByRole("switch", { name: "区分大小写" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    selectValue("匹配方式", "keyword");
+    expect(within(dialog).getByRole("switch", { name: "区分大小写" })).not.toBeChecked();
     changeValue("匹配内容", "PRJ-");
     selectValue("标记类型", "password");
     fireEvent.click(within(dialog).getByRole("switch", { name: "区分大小写" }));
@@ -176,6 +188,7 @@ describe("ClipboardRules", () => {
       pattern: "PRJ-[0-9]{6}",
       kind: "custom",
       mode: "regex",
+      case_sensitive: true,
       mask: { type: "hidden" },
       priority: 4,
       enabled: true,
@@ -196,6 +209,7 @@ describe("ClipboardRules", () => {
     expect(within(dialog).getByLabelText("遮蔽方式")).toHaveValue("hidden");
     expect(within(dialog).getByLabelText("优先级")).toHaveValue(4);
     expect(within(dialog).getByRole("switch", { name: "启用规则" })).toBeChecked();
+    expect(within(dialog).getByRole("switch", { name: "区分大小写" })).not.toBeChecked();
 
     changeValue("名称", "Edited rule");
     selectValue("匹配方式", "keyword");
@@ -374,6 +388,32 @@ describe("ClipboardRules", () => {
     expect(screen.getByText(/还没有自定义规则/)).toBeInTheDocument();
   });
 
+  it("shows the localized validation summary with the backend detail", async () => {
+    renderRules({
+      clipboardRulesList: vi.fn(async () => []),
+      clipboardRulesImport: vi.fn(async () => {
+        throw new EngineApiError({
+          code: "clipboard_rule_invalid",
+          code_number: 4308,
+          message: "Rule 1: mask head 9 exceeds maximum 8",
+          retryable: false,
+        });
+      }),
+    });
+    await settle();
+    expect(await screen.findByText(/还没有自定义规则/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "导入" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.input(within(dialog).getByLabelText("导入规则"), { target: { value: "[]" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "导入并替换" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "导入规则失败：自定义规则无效: Rule 1: mask head 9 exceeds maximum 8",
+    );
+  });
+
   it("opens the export dialog with the exported JSON", async () => {
     const exported = '{\n  "version": 1,\n  "rules": []\n}';
     const exportRules = vi.fn(async () => exported);
@@ -391,6 +431,42 @@ describe("ClipboardRules", () => {
     await waitFor(() => expect(textarea).toHaveValue(exported));
     expect(textarea).toHaveAttribute("readonly");
     expect(within(dialog).getByRole("button", { name: "复制" })).toBeEnabled();
+  });
+
+  it("copies the exported JSON through the backend clipboard command", async () => {
+    const success = vi.spyOn(toast, "success").mockReturnValue("toast-1");
+    const engine = renderRules({
+      clipboardRulesList: vi.fn(async () => []),
+      clipboardRulesExport: vi.fn(async () => '{"version":1,"rules":[]}'),
+    });
+    await settle();
+    expect(await screen.findByText(/还没有自定义规则/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    const dialog = await screen.findByRole("dialog");
+    const copy = within(dialog).getByRole("button", { name: "复制" });
+    await waitFor(() => expect(copy).toBeEnabled());
+    fireEvent.click(copy);
+    await waitFor(() => expect(engine.clipboardRulesCopy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("已复制规则 JSON。"));
+  });
+
+  it("reports a failed export copy", async () => {
+    const error = vi.spyOn(toast, "error").mockReturnValue("toast-1");
+    renderRules({
+      clipboardRulesList: vi.fn(async () => []),
+      clipboardRulesExport: vi.fn(async () => '{"version":1,"rules":[]}'),
+      clipboardRulesCopy: vi.fn(async () => {
+        throw new Error("clipboard busy");
+      }),
+    });
+    await settle();
+    expect(await screen.findByText(/还没有自定义规则/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    const dialog = await screen.findByRole("dialog");
+    const copy = within(dialog).getByRole("button", { name: "复制" });
+    await waitFor(() => expect(copy).toBeEnabled());
+    fireEvent.click(copy);
+    await waitFor(() => expect(error).toHaveBeenCalledWith("无法复制规则 JSON：clipboard busy"));
   });
 
   it("shows an export failure in the dialog and retries", async () => {

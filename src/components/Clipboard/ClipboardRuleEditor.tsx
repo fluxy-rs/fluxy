@@ -102,7 +102,6 @@ function RuleFields(props: { draft: RuleDraft; saving: boolean; onChange: FieldC
         <Input
           value={props.draft.name}
           placeholder={t("clipboard.rulesNamePlaceholder")}
-          maxlength={48}
           onInput={(value) => props.onChange({ name: String(value) })}
         />
       </Field>
@@ -110,7 +109,14 @@ function RuleFields(props: { draft: RuleDraft; saving: boolean; onChange: FieldC
         <SelectField
           label={t("clipboard.rulesMode")}
           value={props.draft.mode}
-          onChange={(mode) => props.onChange({ mode: mode as RuleDraft["mode"] })}
+          onChange={(mode) => {
+            const next = mode as RuleDraft["mode"];
+            // Case sensitivity only exists for keyword rules; a regex carries
+            // its own inline flags, so clear the stale checkbox value.
+            props.onChange(
+              next === "keyword" ? { mode: next } : { mode: next, case_sensitive: false },
+            );
+          }}
         >
           <For each={RULE_MODES}>
             {(mode) => <option value={mode}>{t(ruleModeKey(mode))}</option>}
@@ -136,7 +142,6 @@ function RuleFields(props: { draft: RuleDraft; saving: boolean; onChange: FieldC
               ? t("clipboard.rulesPatternPlaceholderKeyword")
               : t("clipboard.rulesPatternPlaceholderRegex")
           }
-          maxlength={256}
           rows={2}
           onValueChange={(value) => props.onChange({ pattern: value })}
         />
@@ -149,7 +154,7 @@ function RuleFields(props: { draft: RuleDraft; saving: boolean; onChange: FieldC
       <ToggleRow
         label={t("clipboard.rulesCaseSensitive")}
         description={t("clipboard.rulesCaseSensitiveHint")}
-        checked={props.draft.case_sensitive}
+        checked={keyword() && props.draft.case_sensitive}
         disabled={props.saving || !keyword()}
         onChange={(checked) => props.onChange({ case_sensitive: checked })}
       />

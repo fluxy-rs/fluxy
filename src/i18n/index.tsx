@@ -512,7 +512,8 @@ const zh: Messages = {
   "clipboard.rulesName": "名称",
   "clipboard.rulesNamePlaceholder": "例如：内部项目编号",
   "clipboard.rulesPattern": "匹配内容",
-  "clipboard.rulesPatternRegexHint": "使用 Rust 正则语法，不支持环视和反向引用；匹配结果不能为空。",
+  "clipboard.rulesPatternRegexHint":
+    "使用 Rust 正则语法，不支持环视和反向引用；不能匹配空串或零宽文本。",
   "clipboard.rulesPatternKeywordHint": "按字面文本匹配，区分大小写由下方开关决定。",
   "clipboard.rulesPatternPlaceholderRegex": "例如：PRJ-[0-9]{6}",
   "clipboard.rulesPatternPlaceholderKeyword": "例如：PRJ-",
@@ -550,7 +551,7 @@ const zh: Messages = {
   "clipboard.rulesExportFailed": "导出规则失败：{message}",
   "clipboard.rulesCopy": "复制",
   "clipboard.rulesCopyDone": "已复制规则 JSON。",
-  "clipboard.rulesCopyFailed": "复制失败：{message}",
+  "clipboard.rulesCopyFailed": "无法复制规则 JSON：{message}",
   "settings.title": "设置",
   "settings.appearanceTitle": "外观",
   "settings.languageTitle": "语言",
@@ -756,6 +757,7 @@ const zh: Messages = {
   "error.code.clipboard_report_disabled": "敏感内容识别已关闭，无法记录误报",
   "error.code.clipboard_report_failed": "记录误报失败",
   "error.code.clipboard_report_full": "误报记录文件已满，请先打开检查并清空",
+  "error.code.clipboard_rule_invalid": "自定义规则无效",
   "error.code.clipboard_share_missing": "该剪贴板记录已不可用",
   "error.code.clipboard_too_large": "剪贴板文字超出大小上限",
   "error.code.clipboard_unavailable": "无法读取剪贴板",
@@ -1367,7 +1369,7 @@ const en: Messages = {
   "clipboard.rulesNamePlaceholder": "For example: internal project code",
   "clipboard.rulesPattern": "Pattern",
   "clipboard.rulesPatternRegexHint":
-    "Uses Rust regex syntax; lookaround and backreferences are not supported, and a match must not be empty.",
+    "Uses Rust regex syntax; lookaround and backreferences are not supported, and patterns that can match empty or zero-width text are rejected.",
   "clipboard.rulesPatternKeywordHint":
     "Matches literal text; the switch below controls case sensitivity.",
   "clipboard.rulesPatternPlaceholderRegex": "e.g. PRJ-[0-9]{6}",
@@ -1408,7 +1410,7 @@ const en: Messages = {
   "clipboard.rulesExportFailed": "Could not export rules: {message}",
   "clipboard.rulesCopy": "Copy",
   "clipboard.rulesCopyDone": "Rule JSON copied.",
-  "clipboard.rulesCopyFailed": "Copy failed: {message}",
+  "clipboard.rulesCopyFailed": "Could not copy the rule JSON: {message}",
   "settings.title": "Settings",
   "settings.appearanceTitle": "Appearance",
   "settings.languageTitle": "Language",
@@ -1639,6 +1641,7 @@ const en: Messages = {
   "error.code.clipboard_report_failed": "Could not record the false positive",
   "error.code.clipboard_report_full":
     "The false-positive report file is full; open, review, and clear it first",
+  "error.code.clipboard_rule_invalid": "Invalid custom rule",
   "error.code.clipboard_share_missing": "That clipboard share is no longer available",
   "error.code.clipboard_too_large": "The clipboard text is too large",
   "error.code.clipboard_unavailable": "The clipboard is unavailable",

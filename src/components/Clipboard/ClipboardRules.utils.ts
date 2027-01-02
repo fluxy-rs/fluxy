@@ -1,9 +1,13 @@
 import type { ClipboardCustomRule, ClipboardRuleMask } from "../../bindings";
+import { toFailure } from "../../state/engine/failure";
 import { EMPTY_RULE_DRAFT, KEEP_ENDS_DEFAULT } from "./ClipboardRules.consts";
 import type { RuleDraft } from "./ClipboardRules.types";
 
+/// Localized summary plus the backend's original detail when a translated
+/// error code would otherwise hide why the command failed.
 export function errorText(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
+  const failure = toFailure(cause);
+  return failure.detail ? `${failure.message}: ${failure.detail}` : failure.message;
 }
 
 export function emptyRuleDraft(): RuleDraft {
@@ -18,7 +22,7 @@ export function draftFromRule(rule: ClipboardCustomRule): RuleDraft {
     name: rule.name,
     pattern: rule.pattern,
     mode: rule.mode,
-    case_sensitive: rule.case_sensitive,
+    case_sensitive: rule.mode === "keyword" ? rule.case_sensitive : false,
     kind: rule.kind,
     maskType: mask.type,
     head: mask.type === "keep_ends" ? mask.head : KEEP_ENDS_DEFAULT,
@@ -43,7 +47,7 @@ export function ruleFromDraft(draft: RuleDraft): ClipboardCustomRule {
     name: draft.name,
     pattern: draft.pattern,
     mode: draft.mode,
-    case_sensitive: draft.case_sensitive,
+    case_sensitive: draft.mode === "keyword" ? draft.case_sensitive : false,
     kind: draft.kind,
     mask,
     enabled: draft.enabled,

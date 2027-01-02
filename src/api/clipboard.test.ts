@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type ClipboardCustomRule } from "../bindings";
 import { makeClipboardRule } from "../test/fixtures";
+import { translateCurrent } from "../i18n";
 import { EngineApiError } from "./client";
 import {
+  clipboardRulesCopy,
   clipboardRulesExport,
   clipboardRulesImport,
   clipboardRulesList,
@@ -15,11 +17,13 @@ vi.mock("../bindings", () => ({
     clipboardRulesSave: vi.fn(),
     clipboardRulesImport: vi.fn(),
     clipboardRulesExport: vi.fn(),
+    clipboardRulesCopy: vi.fn(),
   },
 }));
 
 const commandsMock = commands as unknown as {
   clipboardRulesList: ReturnType<typeof vi.fn>;
+  clipboardRulesCopy: ReturnType<typeof vi.fn>;
   clipboardRulesSave: ReturnType<typeof vi.fn>;
   clipboardRulesImport: ReturnType<typeof vi.fn>;
   clipboardRulesExport: ReturnType<typeof vi.fn>;
@@ -30,6 +34,7 @@ beforeEach(() => {
   commandsMock.clipboardRulesSave.mockReset();
   commandsMock.clipboardRulesImport.mockReset();
   commandsMock.clipboardRulesExport.mockReset();
+  commandsMock.clipboardRulesCopy.mockReset();
 });
 
 describe("clipboard rule commands", () => {
@@ -67,8 +72,15 @@ describe("clipboard rule commands", () => {
     expect(commandsMock.clipboardRulesExport).toHaveBeenCalledWith();
   });
 
-  it("keeps the backend validation detail for clipboard_rule_invalid", async () => {
-    const detail = "rule 0: pattern matches the empty string";
+  it("forwards the rule copy command", async () => {
+    commandsMock.clipboardRulesCopy.mockResolvedValueOnce({ status: "ok", data: null });
+
+    await expect(clipboardRulesCopy()).resolves.toBeUndefined();
+    expect(commandsMock.clipboardRulesCopy).toHaveBeenCalledWith();
+  });
+
+  it("keeps the backend validation detail on originalMessage for clipboard_rule_invalid", async () => {
+    const detail = "Rule 1: pattern must not be able to match empty or zero-width text";
     commandsMock.clipboardRulesSave.mockResolvedValueOnce({
       status: "error",
       error: {
@@ -82,7 +94,7 @@ describe("clipboard rule commands", () => {
     const failure = await clipboardRulesSave([]).catch((cause) => cause);
     expect(failure).toBeInstanceOf(EngineApiError);
     expect(failure.code).toBe("clipboard_rule_invalid");
-    expect(failure.message).toBe(detail);
+    expect(failure.message).toBe(translateCurrent("error.code.clipboard_rule_invalid"));
     expect(failure.originalMessage).toBe(detail);
   });
 });

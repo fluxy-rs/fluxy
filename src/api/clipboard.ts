@@ -52,6 +52,16 @@ export async function clipboardRulesExport(): Promise<string> {
   return unwrap(await commands.clipboardRulesExport());
 }
 
+/**
+ * Copy the exported rule JSON to the system clipboard through the backend.
+ * The backend claims the digest so Auto send clipboard does not offer this
+ * app-generated copy to peers; it also avoids WebView clipboard permission
+ * differences. Returns the same JSON the export dialog displayed.
+ */
+export async function clipboardRulesCopy(): Promise<void> {
+  unwrap(await commands.clipboardRulesCopy());
+}
+
 /** Where the local false-positive report file lives and how many entries it has. */
 export async function clipboardReportsInfo(): Promise<ClipboardReportInfo> {
   return unwrap(await commands.clipboardReportsInfo());

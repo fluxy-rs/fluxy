@@ -114,7 +114,10 @@ describe("ClipboardSensitivity", () => {
     expect(await screen.findByText("Stored rule")).toBeInTheDocument();
     expect(screen.getByText(/自定义规则只在敏感内容识别开启时生效/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "添加规则" })).toBeEnabled();
-    expect(screen.getByRole("switch", { name: "启用规则：Stored rule" })).toBeEnabled();
+    expect(screen.getByRole("switch", { name: "启用规则：Stored rule" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("toasts an error when saving a setting fails", async () => {

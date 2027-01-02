@@ -8,6 +8,7 @@ import type {
 import {
   acceptClipboard as acceptClipboardCommand,
   clearClipboardReports as clearClipboardReportsCommand,
+  clipboardRulesCopy as clipboardRulesCopyCommand,
   clipboardRulesExport as clipboardRulesExportCommand,
   clipboardRulesImport as clipboardRulesImportCommand,
   clipboardRulesList as clipboardRulesListCommand,
@@ -42,6 +43,7 @@ export interface ClipboardCommands {
   clipboardRulesSave: (rules: ClipboardCustomRule[]) => Promise<ClipboardCustomRule[]>;
   clipboardRulesImport: (json: string) => Promise<ClipboardCustomRule[]>;
   clipboardRulesExport: () => Promise<string>;
+  clipboardRulesCopy: () => Promise<void>;
   reportClipboardFalsePositive: (offerId: string) => Promise<ClipboardReportInfo>;
   clearClipboardReports: () => Promise<ClipboardReportInfo>;
   openClipboardReports: () => Promise<void>;
@@ -85,6 +87,7 @@ export function createClipboardCommands({
     clipboardRulesSave: (rules) => clipboardRulesSaveCommand(rules),
     clipboardRulesImport: (json) => clipboardRulesImportCommand(json),
     clipboardRulesExport: () => clipboardRulesExportCommand(),
+    clipboardRulesCopy: () => clipboardRulesCopyCommand(),
     async reportClipboardFalsePositive(offerId) {
       const info = await reportClipboardFalsePositiveCommand(offerId);
       onReportsChanged?.();
