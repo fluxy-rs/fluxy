@@ -1,12 +1,12 @@
 //! Where the updater looks: which release exists, and where its bytes live.
 //!
-//! Discovery is GitCode's release index, `releases.json`, one small request.
-//! Each mirror run republishes it on the default branch of
-//! `fluxy-rs/fluxy-releases`, listing only releases the mirror carries a signed
-//! `latest.json` for. The download follows the time zone: an `Asia/Shanghai`
-//! machine is almost certainly a mainland-China user, where GitHub's release
-//! assets are throttled or unreachable, so the signed manifest and installers
-//! come from the GitCode mirror. Everyone else downloads from GitHub.
+//! Version discovery and downloads follow the same regional choice. An
+//! `Asia/Shanghai` machine is almost certainly a mainland-China user, where
+//! GitHub's API and release assets are throttled or unreachable: it reads the
+//! GitCode release index `releases.json`, which each mirror run republishes on
+//! the default branch of `fluxy-rs/fluxy-releases`, and downloads from the
+//! GitCode mirror. Every other machine keeps the original GitHub release list
+//! and downloads from GitHub.
 //!
 //! The mirror is only ever a *host*, never a source of truth: it carries the
 //! same signed manifests, and the signature is what decides whether an update
@@ -30,8 +30,15 @@ pub use commands::PendingUpdate;
 /// The manifest every publishable release carries.
 const UPDATER_MANIFEST: &str = "latest.json";
 
-/// The time zone that selects the mirror for downloads.
+/// The time zone that selects the mirror for detection and downloads.
 pub const GITCODE_TIMEZONE: &str = "Asia/Shanghai";
+
+/// GitHub's release list, used everywhere outside the mirror's time zone.
+const GITHUB_RELEASES_API: &str =
+    "https://api.github.com/repos/fluxy-rs/fluxy/releases?per_page=30";
+
+/// The media type GitHub expects for its release list.
+const GITHUB_ACCEPT: &str = "application/vnd.github+json";
 
 /// Release index on the GitCode mirror's default branch. It is a small list,
 /// not a release API response, so it stays inside the request budget.
@@ -50,8 +57,8 @@ const GITHUB_MANIFEST_BASE: &str = "https://github.com/fluxy-rs/fluxy/releases/d
 /// Releases are mirrored here as assets; the tag names the release folder.
 const GITCODE_MANIFEST_BASE: &str = "https://gitcode.com/fluxy-rs/fluxy-releases/releases/download";
 
-/// The index is small; anything near this is not one.
-const RELEASE_INDEX_MAX_BYTES: u64 = 4 * 1024 * 1024;
+/// A release list is a few hundred KB; anything near this is not one.
+const RELEASE_LIST_MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 const USER_AGENT: &str = concat!("fluxy/", env!("CARGO_PKG_VERSION"));
 
@@ -69,14 +76,14 @@ pub enum Error {
 
 type Result<T, E = Error> = std::result::Result<T, E>;
 
-/// Which host the installers are downloaded from.
+/// Which host update checks and downloads use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateSource {
     Github,
     Gitcode,
 }
 
-/// The time zone decides the download host, and nothing else does.
+/// The time zone decides the update host for detection and downloads, and nothing else does.
 pub fn source_for_timezone(timezone: Option<&str>) -> UpdateSource {
     match timezone.map(str::trim) {
         Some(GITCODE_TIMEZONE) => UpdateSource::Gitcode,
@@ -90,7 +97,32 @@ struct ReleaseIndex {
     releases: Vec<Release>,
 }
 
-/// One release advertised by the index.
+/// One entry of the GitHub release list, reduced to what selecting an update
+/// needs. The channel is read from the version rather than the `prerelease`
+/// checkbox, so only drafts and the presence of the manifest are checked here.
+#[derive(Debug, Clone, Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    assets: Vec<GithubAsset>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct GithubAsset {
+    name: String,
+}
+
+impl GithubRelease {
+    fn has_updater_manifest(&self) -> bool {
+        self.assets
+            .iter()
+            .any(|asset| asset.name == UPDATER_MANIFEST)
+    }
+}
+
+/// One candidate release, identified by its tag on either host.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Release {
     pub tag: String,
@@ -182,8 +214,8 @@ pub struct ReleaseSource {
 
 /// Where the signed manifest for `tag` is fetched from.
 ///
-/// Both hosts publish the same signed `latest.json` under the release tag. The
-/// tag comes from the release index, so the check never needs a release API URL.
+/// Both hosts publish the same signed `latest.json` under the release tag, so a
+/// selected tag addresses its manifest on either host without a release API URL.
 pub fn manifest_url(source: UpdateSource, tag: &str) -> String {
     match source {
         UpdateSource::Gitcode => format!("{GITCODE_MANIFEST_BASE}/{tag}/{UPDATER_MANIFEST}"),
@@ -205,30 +237,63 @@ fn update_http_client(timeout: Duration) -> Result<reqwest::Client> {
         .build()?)
 }
 
+fn release_list_url(source: UpdateSource) -> &'static str {
+    match source {
+        UpdateSource::Github => GITHUB_RELEASES_API,
+        UpdateSource::Gitcode => GITCODE_RELEASE_INDEX,
+    }
+}
+
 fn parse_release_index(body: &str) -> Result<Vec<Release>> {
     Ok(serde_json::from_str::<ReleaseIndex>(body)?.releases)
 }
 
-async fn fetch_release_list() -> Result<Vec<Release>> {
-    let client = update_http_client(Duration::from_secs(30))?;
-    let response = client
-        .get(GITCODE_RELEASE_INDEX)
-        .header(reqwest::header::USER_AGENT, USER_AGENT)
-        .header(reqwest::header::ACCEPT, "application/json")
-        .header(reqwest::header::REFERER, GITCODE_RELEASE_INDEX_PAGE)
-        .send()
-        .await?
-        .error_for_status()?;
-    let body = response.text().await?;
-    if body.len() as u64 > RELEASE_INDEX_MAX_BYTES {
-        return Err(Error::Url("release index too large".into()));
+fn parse_github_releases(body: &str) -> Result<Vec<Release>> {
+    let releases: Vec<GithubRelease> = serde_json::from_str(body)?;
+    Ok(releases
+        .into_iter()
+        .filter(|release| !release.draft && release.has_updater_manifest())
+        .map(|release| Release {
+            tag: release.tag_name,
+        })
+        .collect())
+}
+
+fn parse_release_list(source: UpdateSource, body: &str) -> Result<Vec<Release>> {
+    match source {
+        UpdateSource::Github => parse_github_releases(body),
+        UpdateSource::Gitcode => parse_release_index(body),
     }
-    parse_release_index(&body)
+}
+
+async fn fetch_release_list(source: UpdateSource) -> Result<Vec<Release>> {
+    let client = update_http_client(Duration::from_secs(30))?;
+    let mut request = client
+        .get(release_list_url(source))
+        .header(reqwest::header::USER_AGENT, USER_AGENT);
+    request = match source {
+        UpdateSource::Github => request.header(reqwest::header::ACCEPT, GITHUB_ACCEPT),
+        UpdateSource::Gitcode => request
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::REFERER, GITCODE_RELEASE_INDEX_PAGE),
+    };
+    let body = request.send().await?.error_for_status()?.text().await?;
+    if body.len() as u64 > RELEASE_LIST_MAX_BYTES {
+        return Err(Error::Url("release list too large".into()));
+    }
+    parse_release_list(source, &body)
 }
 
 /// Pick the release the current build should update to, if any.
-pub async fn release_source(current: &Version, stable: bool) -> Result<Option<ReleaseSource>> {
-    let releases = fetch_release_list().await?;
+///
+/// `source` is the same regional choice that later addresses the manifest:
+/// GitCode's index for `Asia/Shanghai`, GitHub's release list everywhere else.
+pub async fn release_source(
+    source: UpdateSource,
+    current: &Version,
+    stable: bool,
+) -> Result<Option<ReleaseSource>> {
+    let releases = fetch_release_list(source).await?;
     let selected = if stable {
         select_stable_release(current, &releases)
     } else {
@@ -284,6 +349,43 @@ mod tests {
             GITCODE_RELEASE_INDEX,
             "https://raw.gitcode.com/fluxy-rs/fluxy-releases/raw/main/releases.json"
         );
+    }
+
+    #[test]
+    fn the_detection_endpoint_follows_the_source() {
+        assert_eq!(
+            release_list_url(UpdateSource::Github),
+            "https://api.github.com/repos/fluxy-rs/fluxy/releases?per_page=30"
+        );
+        assert_eq!(
+            release_list_url(UpdateSource::Gitcode),
+            "https://raw.gitcode.com/fluxy-rs/fluxy-releases/raw/main/releases.json"
+        );
+    }
+
+    #[test]
+    fn each_source_parses_only_its_own_release_list() {
+        let github = r#"[
+            {"tag_name": "v0.2.0", "draft": false, "assets": [{"name": "latest.json"}, {"name": "Fluxy.exe"}]},
+            {"tag_name": "v0.2.1", "draft": true, "assets": [{"name": "latest.json"}]},
+            {"tag_name": "v0.2.2", "draft": false, "assets": [{"name": "Fluxy.exe"}]},
+            {"tag_name": "nightly", "draft": false, "assets": [{"name": "latest.json"}]}
+        ]"#;
+        let releases =
+            parse_release_list(UpdateSource::Github, github).expect("GitHub releases parse");
+        let tags: Vec<&str> = releases
+            .iter()
+            .map(|release| release.tag.as_str())
+            .collect();
+        assert_eq!(tags, vec!["v0.2.0", "nightly"]);
+        assert!(parse_release_list(UpdateSource::Github, r#"{"releases": []}"#).is_err());
+        assert!(parse_release_list(UpdateSource::Github, "not json").is_err());
+
+        let index = r#"{"releases": [{"tag": "v0.2.0-alpha.17", "version": "0.2.0-alpha.17"}]}"#;
+        let releases =
+            parse_release_list(UpdateSource::Gitcode, index).expect("GitCode index parses");
+        assert_eq!(releases[0].tag, "v0.2.0-alpha.17");
+        assert!(parse_release_list(UpdateSource::Gitcode, github).is_err());
     }
 
     #[test]
@@ -374,6 +476,24 @@ mod tests {
         let prerelease = version("0.2.0-alpha.16");
         let same_base_build = vec![release("v0.2.0-alpha.16+build.1")];
         assert!(select_release(&prerelease, &same_base_build).is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires network; manual updater HTTPS smoke"]
+    async fn live_update_client_reaches_github_release_list() {
+        let client = update_http_client(Duration::from_secs(30)).expect("updater client builds");
+        let response = client
+            .get(release_list_url(UpdateSource::Github))
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .header(reqwest::header::ACCEPT, GITHUB_ACCEPT)
+            .send()
+            .await
+            .expect("release list request completes");
+        assert!(
+            response.status().is_success(),
+            "release list status {}",
+            response.status()
+        );
     }
 
     #[tokio::test]
