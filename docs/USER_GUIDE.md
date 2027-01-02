@@ -109,33 +109,40 @@ rules**. Each rule has a name, a pattern, a match mode, a sensitivity kind, a
 mask, an enabled switch, and a priority. **Keyword** matches the pattern as
 literal text and has a case-sensitivity switch; **Regex** uses Rust regular
 expression syntax (lookaround and backreferences are unsupported) with no
-separate case switch, and a pattern that can match the empty string is rejected.
-**Hide completely** masks the whole match; **Keep ends** keeps 0–8 characters at
-the start and end (not both zero) and fully hides text no longer than those two
-lengths combined. Higher priority (from -100 to 100) runs first, ties keep their
-saved order, and built-in rules always win overlapping text; platform source
-markers still mask every byte no rule claimed. Rules take effect only while
-sensitive-content detection is on, apply to new sends and to local
-classification of received previews, and feed send-time redaction,
-false-positive report spans, and `fluxy clipboard`, which also reads the same
-saved rules. They do not
-rewrite existing history or offers already exchanged. Local rules run on this
-device; a preview a peer already classified with its own rules is trusted as
-sent and is not re-classified with yours. A rule can overmatch, and a keep-ends
-mask deliberately reveals the characters you selected for that match.
+separate case switch. A pattern that can match empty or zero-width text (for
+example `a*` or `\b` alone) is rejected; boundary assertions inside a consuming
+pattern such as `^foo` are allowed. **Hide completely** masks the whole match;
+**Keep ends** keeps 0–8 characters at the start and end (not both zero) and
+fully hides text no longer than those two lengths combined; when a match is
+split by a built-in or higher-priority span, only the original start and end
+fragments keep their reveal and the rest stays hidden. Higher priority (from
+-100 to 100) runs first, ties keep their saved order, and built-in rules always
+win overlapping text; platform source markers still mask every byte no rule
+claimed. Rules take effect only while sensitive-content detection is on, apply
+to new sends and to local classification of received previews, and feed
+send-time redaction, false-positive report spans, and `fluxy clipboard`, which
+also reads the same saved rules. They do not rewrite existing history or offers
+already exchanged. Local rules run on this device; a preview a peer marked
+sensitive (or already redacted) is trusted as sent and is not re-classified with
+yours, while an older sender or a peer reporting Normal is classified locally
+with your rules. A rule can overmatch, and a keep-ends mask deliberately reveals
+the characters you selected for that match.
 
 The list is stored only in your local `config.json` and is never synced or
-uploaded. **Import** accepts an exported file (the versioned
+uploaded. **Import** accepts pasted exported JSON (the versioned
 `{"version":1,"rules":[...]}` envelope or a bare array) and replaces the whole
-list; an invalid file or unsupported version is rejected without changing the
+list; invalid JSON or an unsupported version is rejected without changing the
 rules already saved. Missing or duplicate ids are filled with local ids and
-names are trimmed. **Export** copies the versioned JSON to the clipboard;
-because it contains the patterns, review it before sharing. Limits are 64
-rules, 48 characters for a name, 256 characters for a pattern, and 1 MiB of
-compiled regex memory per rule. A rule that matches more than 4096 times hides
-everything from the first over-limit match to the end of the text, even when the
-rule uses keep ends. A rule saved by hand into `config.json` that no longer
-validates is dropped when the app starts.
+names are trimmed. **Export** opens the versioned JSON in a dialog; select
+**Copy** to put it on the clipboard. Because the JSON contains the patterns,
+review it before sharing. **Copy** writes through Fluxy, which tells Auto send
+clipboard to ignore that copy; if you select the JSON and copy it yourself, it
+is ordinary clipboard text and Auto send clipboard can share it. Limits are 64 rules, 48 characters for a name, 256
+characters for a pattern, and 1 MiB of compiled regex memory per rule. A rule
+that matches more than 4096 times hides the remaining bytes not already covered
+by built-in or earlier custom-rule spans, even when the rule uses keep ends;
+those spans keep their own masks. A malformed or invalid rule in `config.json`
+is dropped when the app starts, while other settings and valid rules are kept.
 
 When a masked item is actually not sensitive, use **Report false positive** on
 the item. This appends one entry to

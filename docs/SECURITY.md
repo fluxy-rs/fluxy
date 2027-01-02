@@ -247,17 +247,23 @@ is not a claim that any risk is eliminated.
   priority. Built-in spans keep precedence, custom rules run in priority order
   and only while detection is on, and source markers still mask gaps. Patterns
   are limited to 256 characters and 1 MiB of regex size/DFA memory; invalid
-  syntax and patterns matching the empty string are rejected; matching uses the
-  linear-time `regex` engine (no backtracking, lookaround, or backreferences).
-  At most 4096 matches per rule are claimed individually; further matches
-  trigger hiding from the first over-cap match to the end of the text. Rules are
-  validated on save and import (invalid input leaves the saved list unchanged),
-  and a rule that no longer validates is dropped when the config loads.
-  Keep-ends masks intentionally reveal the chosen characters of each match, so
-  that exposure is the user's choice, and exported rule files contain the
-  patterns and are created only by user action. Validation errors are returned
-  to the settings UI; config-load warnings log only rule counts, not patterns or
-  clipboard content. The
+  syntax and patterns that can match empty or zero-width text are rejected. Each
+  regex search is linear in the remaining text and the engine has no
+  backtracking, lookaround, or backreferences; accepting only consuming matches
+  and capping a rule at 4096 matches bounds how many searches it can run. Further
+  matches after the cap make the rule fill only bytes not already covered by
+  built-in or earlier custom-rule spans with its hidden mask; those spans keep
+  their own masks. Rules are validated on save and import (invalid input leaves
+  the saved list unchanged), malformed entries are dropped individually when the
+  config loads, and a rule that no longer validates is dropped at load. Keep-ends
+  masks intentionally reveal the chosen characters of each match, so that
+  exposure is the user's choice, and exported rule JSON contains the patterns and
+  is produced only by user action. The export dialog's Copy action writes through
+  the app clipboard state, which marks the digest as app-written so the automatic
+  clipboard watcher does not offer that JSON to peers; selecting and copying the
+  JSON text manually is ordinary clipboard input and follows the auto-send
+  switch. Validation errors are returned to the settings UI; config-load warnings
+  log only rule counts, not patterns or clipboard content. The
   receiver writes the OS clipboard only after an explicit accept, or after the
   user has explicitly set that trusted device to Auto; Ask is the default.
 - Desktop notifications are emitted only while the main window is unfocused.
@@ -301,7 +307,7 @@ is not a claim that any risk is eliminated.
 | Dialog focus boundary | Live rotation dialog: initial focus, Tab wrap, Escape close, and focus restore to trigger |
 | Pairing UI gate | Live app/CLI pairing in both directions: matching SAS, confirmation disabled until acknowledgement, trust only after confirm; settings removal and discovery diagnostics exercised |
 | Clipboard consent and integrity | `crates/fluxy-net/src/session.rs` test `clipboard_offer_text_and_ack_round_trip`; fourteen `src-tauri/src/clipboard.rs` tests cover the accept-before-text gate, digest mismatch, rejection, oversized offer, revoke, apply-once, digest deduplication, and the watcher debounce/echo/duplicate rules; `contract` test `clipboard_policy_is_per_device_and_persisted` verifies persistence and the trust event; `chat` test `the_watcher_never_sends_received_content_back` drives the T-10 loop case over a fake clipboard; live CLI-to-app tests exercised auto-apply, manual acceptance, reject, and duplicate rejection, with the system clipboard checked before and after |
-| Custom clipboard rules | `crates/fluxy-sensitive/tests/custom_rules.rs` covers regex/keyword matching, case handling, kind and mask output, priority ordering and overlap filling, validation limits, sanitization, source-marker and manual-mark interaction, and serialization; `crates/fluxy-app/src/config.rs` covers defaults, persistence, id/name normalization, and dropping invalid rules on load; `src-tauri/src/contract` tests cover strict save, export/import envelope and bare-array forms, invalid-import rejection without replacing saved rules, and 1-based validation errors; `src-tauri/src/clipboard_tests.rs` covers outgoing and legacy-preview masking with custom rules; `src-tauri/src/clipboard_reports.rs` verifies custom-rule spans in false-positive reports; frontend tests cover the rule list, editor validation, toggles, deletion, import/export dialogs, and loading/error/empty states |
+| Custom clipboard rules | `crates/fluxy-sensitive/tests/custom_rules.rs` covers regex/keyword matching, case handling, kind and mask output, priority ordering and overlap filling, validation limits, sanitization, source-marker and manual-mark interaction, and serialization; `crates/fluxy-app/src/config.rs` covers defaults, persistence, id/name normalization, and dropping malformed or invalid rules individually on load; `src-tauri/src/contract` tests cover strict save, export/import envelope and bare-array forms, invalid-import rejection without replacing saved rules, and 1-based validation errors; `src-tauri/src/clipboard_tests.rs` covers outgoing and legacy-preview masking with custom rules; `src-tauri/src/chat_tests.rs` verifies the rules-copy clipboard write is claimed so the auto-send watcher skips it; `src-tauri/src/clipboard_reports.rs` verifies custom-rule spans in false-positive reports; frontend tests cover the rule list, editor validation, toggles, deletion, import/export dialogs, and loading/error/empty states |
 | Notification privacy and focus | `src-tauri/src/notify.rs` tests bound and control-strip labels, peer names, and file names, keep the placeholders, mute the whole path, and coalesce a same-device transfer burst to one dispatch per outcome; `src-tauri/tests/native_shell.rs` verifies the camel-case label contract; a transfer outcome notification carries the file name and the peer name and never file content, and a user cancel raises none; live minimized-window notification contained no message body and focused-window delivery was suppressed |
 | Cross-platform main path | `scripts/e2e/e2e.mjs` local scenario pairs, chats, exercises the clipboard consent rejection, restarts the server to prove trust persistence without a second SAS, rejects an unknown device, and refuses a loopback listener without the dev flag; the CI `e2e` matrix runs it on Ubuntu, macOS, and Windows |
 | File access boundaries | `crates/fluxy-core/src/files` tests cover random read offsets and EOF, out-of-range writes, overlapping range coverage, incomplete-finalize cleanup, abort cleanup, existing-destination rejection, missing/directory/unsupported registration, unknown handles, portable name validation, stable error-code mapping, and source-shrink detection |

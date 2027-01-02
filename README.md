@@ -421,20 +421,28 @@ kind, a mask that either hides the whole match or keeps 0–8 characters at each
 end, an enabled switch, and a priority from -100 to 100. Built-in spans always
 win an overlap; custom rules then run from highest to lowest priority (ties keep
 their saved order), and a platform source marker still masks every byte no rule
-covered. Rules run only while detection is on. Wherever this device classifies
-text locally (sending, or classifying a preview from an older or Normal
-sender), their spans feed the same preview masking, send-time redaction,
-labels, explicit reveal, false-positive reports, and CLI path described here;
-`fluxy clipboard` loads the same rules from `config.json`. A preview a peer
-already classified with its own rules is trusted as sent, so custom rules are
-local to each device. A rule can overmatch and a keep-ends mask reveals the
-characters the user chose, so rules are the user's responsibility. The list is
-stored only in the local `config.json` and never synced; import and export use a
-versioned JSON envelope (`{"version":1,"rules":[...]}`). Importing replaces
-the whole list, and an invalid file is rejected without changing the saved
-rules. A rule that matches more than 4096 times switches to a fail-closed
-fallback that hides everything from the first over-limit match to the end of
-the text. Exported files contain the patterns, so review them before sharing.
+covered. Patterns that can match empty or zero-width text are rejected, and
+rules run only while detection is on. Wherever this device classifies text
+locally (sending, or classifying a preview from an older or Normal sender),
+their spans feed the same preview masking, send-time redaction, labels, explicit
+reveal, false-positive reports, and CLI path described here; `fluxy clipboard`
+loads the same rules from `config.json`. A preview a peer marked sensitive (or
+already redacted) is trusted as sent; an older or Normal-sender preview is
+classified locally with this device's rules, so custom rules are local to each
+device. A rule can overmatch and a keep-ends mask reveals the characters the
+user chose, so rules are the user's responsibility. The list is stored only in
+the local `config.json` and never synced; import and export use a versioned
+JSON envelope (`{"version":1,"rules":[...]}`). Importing replaces the whole
+list, and invalid JSON is rejected without changing the saved rules. A rule
+that matches more than 4096 times switches to a fail-closed fallback: the
+remaining bytes not already covered by built-in or earlier custom-rule spans
+are hidden, while those spans keep their own masks. Malformed or invalid rules
+in `config.json` are dropped on load without resetting other settings. Exported
+JSON contains the patterns, so review it before sharing. The export dialog's
+**Copy** action writes through the app, which marks that text as app-written so
+**Auto send clipboard** does not offer the rule JSON to peers; selecting and
+copying the JSON yourself is ordinary clipboard text and is subject to auto
+send.
 
 File transfer is a receiver-driven pull over the same session. `transfer-send`
 offers one file, `transfer-recv` accepts it and reports the final root hash:
