@@ -1,5 +1,8 @@
 name: Mirror to GitCode
 
+permissions:
+  contents: read
+
 # Kept apart from the release so a mirror failure can be retried on its own:
 # the GitHub release is complete and usable without it, while re-running the
 # full release for one HTTP 400 costs thirty-five minutes of rebuilding.
@@ -135,11 +138,15 @@ jobs:
 
           # The client takes the manifest from this mirror and does not rewrite
           # what is inside it, so the download URLs have to name GitCode.
-          jq --arg base "$MIRROR" '.platforms |= with_entries(.value.url = ($base + "/" + (.value.url | split("/") | last)))' \
-            gitcode-assets/latest.json > latest-gitcode.json
-          cat latest-gitcode.json
-          if ! upload latest-gitcode.json latest.json; then
-            failures=$((failures + 1))
+          # Upload the manifest only when every other asset made it: a release with
+          # latest.json but a missing installer would look installable to the index.
+          if [ "$failures" -eq 0 ]; then
+            jq --arg base "$MIRROR" '.platforms |= with_entries(.value.url = ($base + "/" + (.value.url | split("/") | last)))' \
+              gitcode-assets/latest.json > latest-gitcode.json
+            cat latest-gitcode.json
+            if ! upload latest-gitcode.json latest.json; then
+              failures=$((failures + 1))
+            fi
           fi
 
           if [ "$failures" -gt 0 ]; then
@@ -148,23 +155,23 @@ jobs:
           fi
 
       # One small file listing what this mirror carries, so a client that can reach
-      # GitCode but not `api.github.com` can still learn which versions exist.
+      # GitCode but not GitHub's API can still learn which versions exist.
       #
       # It is a *list*, not a pair of channel pointers: which version an install may move
       # to depends on what it is running, and that rule lives in one place, in
-      # `update::select_release`. A list of tags is enough for that function to answer,
+      # update::select_release. A list of tags is enough for that function to answer,
       # while a "newest stable / newest pre-release" pair cannot describe the case that
-      # matters — a 0.2.0-alpha.16 install has to take 0.2.0 rather than whichever
+      # matters - a 0.2.0-alpha.16 install has to take 0.2.0 rather than whichever
       # pre-release happens to be newest anywhere.
       #
-      # Entries carry only tag and version: each signed `latest.json` already names every
+      # Entries carry only tag and version: each signed latest.json already names every
       # platform's download URL, so the index only decides which version to consider.
       #
       # Read back from this repository rather than taken from GitHub: an entry is only
       # published when the release is here and carries a manifest, so the index cannot
       # advertise an update that would 404. Committed rather than uploaded as an asset
       # because it is overwritten every release and has to sit at a stable path:
-      # `raw.gitcode.com/<owner>/<repo>/raw/main/releases.json`.
+      # raw.gitcode.com/<owner>/<repo>/raw/main/releases.json.
       - name: Publish the release index
         if: steps.token.outputs.enabled == 'true'
         env:
@@ -172,72 +179,20 @@ jobs:
           MIRROR_REPO: fluxy-rs/fluxy-releases
         run: |
           set -euo pipefail
-          API="https://api.gitcode.com/api/v5/repos/${MIRROR_REPO}"
+          API="https://api.gitcode.com/api/v5/repos/$MIRROR_REPO"
 
-          code=$(curl -sS -o releases.json -w '%{http_code}' -G "$API/releases" \
-            -H 'Accept: application/json' --data-urlencode "access_token=$GITCODE_TOKEN" \
-            --data-urlencode 'per_page=100')
-          if [ "$code" != 200 ]; then
-            echo "::error::GitCode release list returned $code"
-            head -c 400 releases.json; echo
-            exit 1
-          fi
-
-          # Sorted newest first, by the same precedence the client uses: numeric
-          # pre-release identifiers compare as numbers, so alpha.10 outranks alpha.9, and a
-          # released version outranks the pre-releases of its own base. A tag that is not
-          # a version (`nightly`) is dropped rather than guessed at.
-          jq '
-            def parsed:
-              .tag_name | ltrimstr("v")
-              | (try (capture("^(?<n>[0-9]+\\.[0-9]+\\.[0-9]+)(?:-(?<p>[0-9A-Za-z.-]+))?$")) catch null);
-
-            def numbered: .v.n | split(".") | map(tonumber);
-            def prekey:
-              (.v.p // "")
-              | split(".")
-              | map(if test("^[0-9]+$") then tonumber else . end);
-
-            [ .[]
-              | select((.draft // false) | not)
-              | . as $release
-              | ($release | parsed) as $v
-              | select($v != null)
-              # Published files only: the source archives GitCode attaches to every
-              # release are not an updater manifest, and a release without one cannot be
-              # installed.
-              | [ ($release.assets // [])[] | select(.type != "source") | .name ] as $names
-              | select($names | index("latest.json"))
-              | { tag: $release.tag_name,
-                  version: ($release.tag_name | ltrimstr("v")),
-                  v: $v }
-            ]
-            # `.v.p == null` is the stable discriminator: false sorts before true, so
-            # the reverse below puts a release above the pre-releases of its own base
-            # instead of below them. Without it 0.3.0 landed after 0.3.0-beta.10.
-            | sort_by(numbered, (.v.p == null), prekey)
-            | reverse
-            | map({ tag, version })
-          ' releases.json > index.new.json
-          jq -n --arg generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --slurpfile releases index.new.json \
-            '{generated: $generated, releases: $releases[0]}' > releases.json
-          cat releases.json
-
-          # A shallow clone of just this repository; the clone exists to make the commit.
-          #
-          # The remote is cloned *without* credentials and authenticated through a
-          # credential helper below. Putting the token in the URL and then removing it
-          # with `remote set-url` (an earlier version did exactly that) leaves the push
-          # with nothing to authenticate against, because the URL is the only place a
-          # credential ever lives for an https remote.
+          # Clone first, before reading the release list: another mirror run can
+          # publish a newer index between those two operations. If our push loses
+          # that race, the retry resets onto the new remote head and regenerates
+          # the snapshot from the release list instead of rebasing an older
+          # snapshot over newer entries.
           work=$(mktemp -d)
           git -c advice.detachedHead=false clone --depth 1 --quiet \
-            "https://gitcode.com/${MIRROR_REPO}.git" "$work/repo"
+            "https://gitcode.com/$MIRROR_REPO.git" "$work/repo"
 
           # Answer the credential prompt from the token, without writing it to disk or
-          # to the remote URL. `GIT_ASKPASS` is consulted for both username and
-          # password; the username GitCode expects for a token is `oauth2`.
+          # to the remote URL. GIT_ASKPASS is consulted for both username and
+          # password; the username GitCode expects for a token is oauth2.
           cat > "$work/askpass.sh" <<'ASKPASS'
           #!/bin/sh
           case "$1" in
@@ -255,46 +210,91 @@ jobs:
           }
           export GITCODE_TOKEN GIT_ASKPASS="$work/askpass.sh"
 
-          # Nothing to publish means no commit: a re-dispatched mirror must not add an
-          # empty one. `generated` is excluded from the comparison for exactly that
-          # reason — it changes on every run, so including it made every run a change.
-          #
-          # Both sides are the same shape: `index.new.json` is the bare array, and the
-          # committed file wraps it and carries `generated`, so the array is compared
-          # with `.releases`. Comparing the array against the whole object never matched,
-          # which made every run a change.
-          if [ -f "$work/repo/releases.json" ] \
-            && [ "$(jq -S . index.new.json)" \
-               = "$(jq -S 'if type == "object" then .releases else . end' "$work/repo/releases.json")" ]; then
-            echo "index already up to date"
-            exit 0
-          fi
+          build_index() {
+            local code
+            code=$(curl -sS -o "$work/releases.json" -w '%{http_code}' -G "$API/releases" \
+              -H 'Accept: application/json' --data-urlencode "access_token=$GITCODE_TOKEN" \
+              --data-urlencode 'per_page=100')
+            if [ "$code" != 200 ]; then
+              echo "::error::GitCode release list returned $code"
+              head -c 400 "$work/releases.json"; echo
+              exit 1
+            fi
 
-          # The index is a snapshot of this repository's release list: two runs that both
-          # rewrite it always change the same bytes, so a rebase either conflicts or
-          # drops this run's commit as already present. Nothing is merged and the file is
-          # never rewritten once it is committed — a retry pushes the rebased HEAD as it
-          # stands, which is the only version that still contains what the other run
-          # published.
-          #
-          # `git commit -- <path>` refuses a path git does not know about, which is
-          # exactly the first publication: the file is new and untracked.
-          cp releases.json "$work/repo/releases.json"
-          git -C "$work/repo" add -- releases.json
-          # Committed once, here, and never rewritten: a retry pushes what the rebase
-          # produced. The earlier shape copied the snapshot again on every attempt, which
-          # deleted the releases the other run had added and still reported success.
-          if git -C "$work/repo" diff --cached --quiet; then
-            # The comparison above already returned when the releases matched, so this
-            # only happens if the file's bytes differ but its releases do not.
-            echo "index already up to date"
-            exit 0
-          fi
-          git -C "$work/repo" -c user.name='fluxy-release-bot' \
-            -c user.email='noreply@fluxy.app' commit --quiet \
-            --message 'chore: publish the release index' -- releases.json
+            # Sorted newest first, by the same precedence the client uses: numeric
+            # pre-release identifiers compare as numbers, so alpha.10 outranks alpha.9,
+            # a released version outranks pre-releases of its own base, and build
+            # metadata is accepted but ignored for precedence. A tag that is not a
+            # version (nightly) is dropped rather than guessed at.
+            jq '
+              def parsed:
+                .tag_name | ltrimstr("v")
+                | (try (capture("^(?<n>[0-9]+\\.[0-9]+\\.[0-9]+)(?:-(?<p>[0-9A-Za-z.-]+))?(?:\\+(?<m>[0-9A-Za-z.-]+))?$")) catch null);
+
+              def numbered: .v.n | split(".") | map(tonumber);
+              def prekey:
+                (.v.p // "")
+                | split(".")
+                | map(if test("^[0-9]+$") then tonumber else . end);
+
+              [ .[]
+                | select((.draft // false) | not)
+                | . as $release
+                | ($release | parsed) as $v
+                | select($v != null)
+                # Published files only: the source archives GitCode attaches to every
+                # release are not an updater manifest, and a release without one cannot be
+                # installed.
+                | [ ($release.assets // [])[] | select(.type != "source") | .name ] as $names
+                | select($names | index("latest.json"))
+                | { tag: $release.tag_name,
+                    version: ($release.tag_name | ltrimstr("v")),
+                    v: $v }
+              ]
+              # .v.p == null is the stable discriminator: false sorts before true, so
+              # the reverse below puts a release above the pre-releases of its own base
+              # instead of below them. Without it 0.3.0 landed after 0.3.0-beta.10.
+              | sort_by(numbered, (.v.p == null), prekey)
+              | reverse
+              | map({ tag, version })
+            ' "$work/releases.json" > "$work/index.new.json"
+            jq -n --arg generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --slurpfile releases "$work/index.new.json" \
+              '{generated: $generated, releases: $releases[0]}' > "$work/releases.json"
+            cat "$work/releases.json"
+          }
 
           for attempt in 1 2 3; do
+            build_index
+
+            # Nothing to publish means no commit: a re-dispatched mirror must not add an
+            # empty one. generated is excluded from the comparison because it changes on
+            # every run, so including it made every run a change.
+            #
+            # Both sides are the same shape: index.new.json is the bare array, and the
+            # committed file wraps it and carries generated, so the array is compared
+            # with .releases. Comparing the array against the whole object never matched,
+            # which made every run a change.
+            if [ -f "$work/repo/releases.json" ] \
+              && [ "$(jq -S . "$work/index.new.json")" \
+                 = "$(jq -S 'if type == "object" then .releases else . end' "$work/repo/releases.json")" ]; then
+              echo "index already up to date"
+              exit 0
+            fi
+
+            # Rebuild the commit from the current base on every attempt. The index is
+            # only a generated file, so discarding an earlier attempt cannot lose work.
+            git_index reset --quiet --hard HEAD
+            cp "$work/releases.json" "$work/repo/releases.json"
+            git -C "$work/repo" add -- releases.json
+            if git -C "$work/repo" diff --cached --quiet; then
+              echo "index already up to date"
+              exit 0
+            fi
+            git -C "$work/repo" -c user.name='fluxy-release-bot' \
+              -c user.email='noreply@fluxy.app' commit --quiet \
+              --message 'chore: publish the release index' -- releases.json
+
             if git_index push --quiet origin HEAD:main 2>push.err; then
               echo "index published"
               exit 0
@@ -304,17 +304,15 @@ jobs:
               break
             fi
 
-            # A rejected push is retried against whatever arrived. Neither outcome may
-            # overwrite it: a conflict means this snapshot is stale, and a clean rebase
-            # means the other run already contains it. Both stop here rather than
-            # republishing, because `cp`-ing the snapshot again would delete whatever
-            # the other run had added.
-            if ! git_index pull --rebase --quiet origin main 2>rebase.err; then
-              cat rebase.err; echo
-              git -C "$work/repo" rebase --abort 2>/dev/null || true
-              echo "::error::the release index changed under this run; the next mirror run republishes it"
+            # Another run won the push: reset onto its committed index and rebuild
+            # from the live release list so its entries are never overwritten by an
+            # older snapshot.
+            if ! git_index fetch --quiet origin main 2>fetch.err; then
+              cat fetch.err; echo
+              echo "::error::could not refresh the remote release index"
               exit 1
             fi
+            git_index reset --quiet --hard FETCH_HEAD
             sleep 2
           done
           echo "::error::could not publish the release index"
