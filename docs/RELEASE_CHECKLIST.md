@@ -14,7 +14,7 @@ them in order; a failure stops the release rather than being noted and skipped.
 | 5 | Frontend | `bun run check && bun run test:frontend && bun run check:security && bun run build` | 90 tests pass |
 | 6 | CLI acceptance | `bun run test:e2e` | 5 steps pass |
 | 7 | Dependency policy | `cargo deny check licenses bans sources` | licenses/bans/sources ok |
-| 8 | Advisories | `cargo deny check advisories` (or `--offline` against a cached database) | no vulnerabilities; five unmaintained crates reasoned in deny.toml |
+| 8 | Advisories | `cargo deny check advisories` (or `--offline` against a cached database) | no vulnerabilities; four unmaintained crates reasoned in deny.toml |
 | 9 | CI matrix | `rust` and `e2e` green on all three OSes, `web` on Linux | [RELEASE_MATRIX.md](RELEASE_MATRIX.md) |
 | 9a | Version consistency | `bun run check:versions` | one version across Cargo.toml, package.json and internal dependencies; tauri.conf.json reads `../package.json` |
 | 9b | Soak | `bun run soak --minutes 1440 --size-mib 8 --interval-seconds 30` | 24 h, `failures: 0`, flat RSS |

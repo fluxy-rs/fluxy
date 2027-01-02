@@ -11,12 +11,14 @@ quarantined bundle. Workaround for testers: install anyway, or build from source
 Tracked in [PACKAGING.md](PACKAGING.md), which documents the Windows certificate
 and macOS notarization paths.
 
-**Five dependencies are unmaintained.** `cargo deny check advisories` reports no
-vulnerabilities but flags `paste`, `proc-macro-error`, `zbus_names`, `zvariant` and
-`zvariant_derive` as no longer maintained upstream. Two are build-time macros that
-never reach a binary; three ship only in the Linux build through the D-Bus
-notification stack. None has a safe upgrade in this graph. Each is an explicit,
-reasoned ignore entry in `deny.toml` with the re-check trigger recorded in
+**Four dependencies are unmaintained.** `cargo deny check advisories` reports no
+vulnerabilities but flags `paste`, `zbus_names`, `zvariant` and `zvariant_derive`
+as no longer maintained upstream. `paste` is a build-time proc-macro reached only
+by the Android dependency graph (`default-net` → `netlink-packet-utils`); the
+other three ship only in the Linux build through the D-Bus stack used by the
+Tauri plugins. None has a safe upgrade in this graph. Each is an explicit,
+reasoned ignore entry in `deny.toml` (whose target list includes Android so the
+`paste` advisory stays visible) with the re-check trigger recorded in
 [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
 
 ## Limitations in the product
