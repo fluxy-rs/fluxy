@@ -88,6 +88,10 @@ export function createClipboardCommands({
     async setClipboardHighEntropyDetection(enabled) {
       const settings = await setClipboardHighEntropyDetectionCommand(enabled);
       store.setSnapshot((previous) => (previous ? { ...previous, settings } : previous));
+      // Re-read the full snapshot after the save so a stale refresh captured
+      // before this write cannot leave another switch (for example auto-send)
+      // showing the old value.
+      await refresh();
       return settings;
     },
     clipboardReportsInfo: () => clipboardReportsInfoCommand(),

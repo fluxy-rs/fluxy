@@ -177,15 +177,17 @@ describe("createClipboardCommands", () => {
     const settings = makeSettings({ clipboard_high_entropy_detection: true });
     vi.mocked(setClipboardHighEntropyDetection).mockResolvedValueOnce(settings);
     const [snapshot, setSnapshot] = createSignal<AppSnapshot | null>(makeSnapshot());
+    const refresh = vi.fn(async () => {});
     const commands = createClipboardCommands({
       store: { setSnapshot, snapshot, refresh: vi.fn() },
-      refresh: vi.fn(async () => {}),
+      refresh,
     });
 
     await expect(commands.setClipboardHighEntropyDetection(true)).resolves.toBe(settings);
     flush();
 
     expect(setClipboardHighEntropyDetection).toHaveBeenCalledWith(true);
+    expect(refresh).toHaveBeenCalled();
     expect(snapshot()?.settings).toBe(settings);
   });
 
