@@ -52,11 +52,14 @@ auto-apply for that device.
 Fluxy classifies clipboard text locally before sending. Recognised sensitive
 content includes private keys, JWTs, API keys, credential URLs, secret
 assignments, bank card numbers (including 12-digit Maestro forms with a known
-issuer prefix), IBANs, Chinese resident ID numbers, Indian Aadhaar numbers,
-Brazilian CPF numbers, and verification codes with context. IBANs are checked
-against the country length table and mod-97, Aadhaar against its Verhoeff check
-digit, and CPF against both mod-11 check digits (a bare 11-digit CPF additionally
-needs nearby `cpf` context). Detection also reads platform source markers left by the
+issuer prefix; a contiguous 12-digit number also needs nearby card/Maestro
+wording, while the printed 4-4-4 grouping is accepted directly), IBANs, Chinese
+resident ID numbers, Indian Aadhaar numbers (a contiguous 12-digit number needs
+nearby `aadhaar`/`uid` wording, while the 4-4-4 grouping is accepted
+directly), Brazilian CPF numbers, and verification codes with context. IBANs are
+checked against the 89-country ISO 13616 length table and mod-97, Aadhaar
+against its Verhoeff check digit, and CPF against both mod-11 check digits (a
+bare 11-digit CPF additionally needs nearby `cpf` context). Detection also reads platform source markers left by the
 copying app: `x-kde-passwordManagerHint=secret` on Linux X11,
 `org.nspasteboard.ConcealedType` (or its legacy spelling) on macOS, the
 clipboard history/cloud exclusion formats on Windows, and `EXTRA_IS_SENSITIVE`
@@ -66,9 +69,9 @@ These markers are best effort; apps that do not set them fall back to the
 content rules, and `fluxy clipboard` cannot read them.
 
 **Detect high-entropy tokens** is an opt-in switch under **Clipboard →
-Sensitive content**, off by default. When on, it flags prefixless tokens of
-24–128 characters from `A-Za-z0-9+_-`, optionally followed by one or two `=`
-padding bytes, that contain both letters and digits and have an entropy of at
+Sensitive content**, off by default. When on, it flags prefixless tokens of 24–128 characters total (including up to
+two trailing `=` padding bytes) whose other characters are from
+`A-Za-z0-9+_-`, that contain both letters and digits and have an entropy of at
 least 4.0 bits per character, and hides them completely. A `/` splits tokens and
 is not part of one (use a custom rule for slash-containing base64). It excludes
 pure hexadecimal hashes, canonical UUIDs, URL/path/e-mail context, and ordinary

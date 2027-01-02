@@ -525,17 +525,20 @@ The clipboard route lists online trusted peers and sends the current system
 clipboard only after **Send current clipboard** is clicked. The sender reads the
 clipboard at that moment and classifies it locally: recognised sensitive
 content (private keys, JWTs, API keys, credential URLs, secret assignments,
-bank card numbers including 12-digit Maestro forms, IBANs, Chinese resident ID
-numbers, Indian Aadhaar, Brazilian CPF, and contextual verification codes) has
+bank card numbers including 12-digit Maestro forms (contiguous 12-digit values
+need nearby card wording; 4-4-4 grouping is accepted directly), IBANs, Chinese
+resident ID numbers, Indian Aadhaar (contiguous 12-digit values need nearby
+`aadhaar`/`uid` wording; 4-4-4 grouping is accepted directly), Brazilian CPF,
+and contextual verification codes) has
 its preview masked and labelled "Sensitive content · type", while ordinary
 text keeps its first 160 characters, plus a trailing ellipsis in the desktop app
 when truncated. An off-by-default **Detect high-entropy tokens** switch adds a
-conservative heuristic for prefixless random tokens of 24–128 characters from
-`A-Za-z0-9+_-`, optionally followed by one or two `=` padding bytes (a `/`
-splits tokens and is not part of one), containing letters and digits with
-entropy at least 4.0 bits per character, excluding pure hex hashes, UUIDs and
-URL/path/e-mail context; it runs after built-in and custom rules and hides
-matches completely. Incoming offers show the peer, the default (masked
+conservative heuristic for prefixless random tokens of 24–128 characters total
+(including up to two trailing `=` padding bytes), whose other characters come
+from `A-Za-z0-9+_-` (a `/` splits tokens and is not part of one), containing
+letters and digits with entropy at least 4.0 bits per character, excluding pure
+hex hashes, UUIDs and URL/path/e-mail context; it runs after built-in and custom
+rules and hides matches completely. Incoming offers show the peer, the default (masked
 when sensitive) preview, size, a countdown, and a **Show / Hide** action that
 toggles the raw preview when the sender included one; nothing is written to the
 system clipboard until **Accept**. With the global **Redact sensitive content
