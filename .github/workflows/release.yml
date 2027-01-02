@@ -211,12 +211,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # macOS still ships bash 3.2, where mapfile does not exist.
+          # The bundler keeps its downloaded linuxdeploy helpers under
+          # bundle/appimage/tools; they are build tools, not release assets.
           files=()
           while IFS= read -r -d '' file; do
             files+=("$file")
           done < <(find target/release/bundle -type f \( \
             -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o \
-            -name '*.dmg' -o -name '*.exe' -o -name '*.msi' \) -print0)
+            -name '*.dmg' -o -name '*.exe' -o -name '*.msi' \) \
+            ! -path '*/appimage/tools/*' -print0)
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::tauri build produced no bundles"
             exit 1
