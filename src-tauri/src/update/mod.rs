@@ -1,15 +1,17 @@
 //! Where the updater looks: which release exists, and where its bytes live.
 //!
-//! Discovery is always GitHub's release list, every region, one request. The
-//! download follows the time zone: a `Asia/Shanghai` machine is almost
-//! certainly a mainland-China user, where GitHub's release assets are throttled
-//! or unreachable, so the signed manifest and the installers come from the
-//! GitCode mirror of the published assets. Everyone else downloads from GitHub.
+//! Discovery is GitCode's release index, `releases.json`, one small request.
+//! Each mirror run republishes it on the default branch of
+//! `fluxy-rs/fluxy-releases`, listing only releases the mirror carries a signed
+//! `latest.json` for. The download follows the time zone: an `Asia/Shanghai`
+//! machine is almost certainly a mainland-China user, where GitHub's release
+//! assets are throttled or unreachable, so the signed manifest and installers
+//! come from the GitCode mirror. Everyone else downloads from GitHub.
 //!
 //! The mirror is only ever a *host*, never a source of truth: it carries the
 //! same signed manifests, and the signature is what decides whether an update
-//! is installed. Its release list API is not used - it answered 429 under the
-//! shared anonymous quota, and nothing forces us to ask it.
+//! is installed. The GitCode release-list API is not used - it answered 429
+//! under the shared anonymous quota; the `releases.json` index needs no API.
 
 use std::time::Duration;
 
@@ -31,19 +33,19 @@ const UPDATER_MANIFEST: &str = "latest.json";
 /// The time zone that selects the mirror for downloads.
 pub const GITCODE_TIMEZONE: &str = "Asia/Shanghai";
 
-/// GitHub's release list. One request answers both channels: a stable build
-/// takes the newest non-prerelease from it, a prerelease build the newest that
-/// is genuinely newer.
-const GITHUB_RELEASES_API: &str =
-    "https://api.github.com/repos/fluxy-rs/fluxy/releases?per_page=30";
+/// Release index on the GitCode mirror's default branch. It is a small list,
+/// not a release API response, so it stays inside the request budget.
+const GITCODE_RELEASE_INDEX: &str =
+    "https://raw.gitcode.com/fluxy-rs/fluxy-releases/raw/main/releases.json";
 
-const GITHUB_ACCEPT: &str = "application/vnd.github+json";
+/// Release assets are addressed by tag on both hosts.
+const GITHUB_MANIFEST_BASE: &str = "https://github.com/fluxy-rs/fluxy/releases/download";
 
 /// Releases are mirrored here as assets; the tag names the release folder.
 const GITCODE_MANIFEST_BASE: &str = "https://gitcode.com/fluxy-rs/fluxy-releases/releases/download";
 
-/// A release list is a few hundred KB; anything near this is not one.
-const RELEASES_API_MAX_BYTES: u64 = 4 * 1024 * 1024;
+/// The index is small; anything near this is not one.
+const RELEASE_INDEX_MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 const USER_AGENT: &str = concat!("fluxy/", env!("CARGO_PKG_VERSION"));
 
@@ -76,65 +78,38 @@ pub fn source_for_timezone(timezone: Option<&str>) -> UpdateSource {
     }
 }
 
+/// The wrapper around the list in `releases.json`.
 #[derive(Debug, Clone, Deserialize)]
-pub struct Release {
-    pub tag_name: String,
+struct ReleaseIndex {
     #[serde(default)]
-    pub prerelease: bool,
-    #[serde(default)]
-    pub draft: bool,
-    #[serde(default)]
-    pub assets: Vec<Asset>,
+    releases: Vec<Release>,
 }
 
+/// One release advertised by the index.
 #[derive(Debug, Clone, Deserialize)]
-pub struct Asset {
-    pub name: String,
-    pub browser_download_url: String,
+pub struct Release {
+    pub tag: String,
 }
 
 impl Release {
+    /// Version of the release, when its tag is one (`v0.2.0-alpha.16`).
+    ///
+    /// Tags that are not versions (the legacy `nightly` release, for instance)
+    /// return `None` rather than being guessed at.
     pub fn version(&self) -> Option<Version> {
-        self.tag_name
-            .strip_prefix('v')
-            .unwrap_or(&self.tag_name)
-            .parse()
-            .ok()
-    }
-
-    pub fn updater_manifest(&self) -> Option<&str> {
-        self.assets
-            .iter()
-            .find(|asset| asset.name == UPDATER_MANIFEST)
-            .map(|asset| asset.browser_download_url.as_str())
+        self.tag.strip_prefix('v').unwrap_or(&self.tag).parse().ok()
     }
 }
 
-/// The release to move to: newest stable if there is one, otherwise the newest
-/// prerelease. Never older than what is running.
+/// The release a prerelease build should move to: the newest stable release
+/// when one exists, otherwise the newest prerelease of its own base.
+///
+/// A stable release wins over a newer prerelease, so a prerelease build moves
+/// onto `0.2.0` as soon as it lands. A prerelease of a different base
+/// (`0.3.0-alpha.1` seen from `0.2.0-alpha.16`) is another line of development
+/// and is not offered. Nothing older than what is running is ever selected.
 pub fn select_release<'a>(current: &Version, releases: &'a [Release]) -> Option<&'a Release> {
-    let mut stable: Option<(Version, &Release)> = None;
-    let mut prerelease: Option<(Version, &Release)> = None;
-    for release in releases {
-        if release.draft || release.updater_manifest().is_none() {
-            continue;
-        }
-        let Some(version) = release.version() else {
-            continue;
-        };
-        if version <= *current {
-            continue;
-        }
-        let slot = if release.prerelease {
-            &mut prerelease
-        } else {
-            &mut stable
-        };
-        if slot.as_ref().is_none_or(|(best, _)| version > *best) {
-            *slot = Some((version, release));
-        }
-    }
-    stable.or(prerelease).map(|(_, release)| release)
+    select_from(current, releases, false)
 }
 
 /// A stable build only ever moves to a non-prerelease.
@@ -142,43 +117,72 @@ pub fn select_stable_release<'a>(
     current: &Version,
     releases: &'a [Release],
 ) -> Option<&'a Release> {
-    releases
-        .iter()
-        .filter(|release| !release.draft && !release.prerelease)
-        .filter(|release| release.updater_manifest().is_some())
-        .filter_map(|release| release.version().map(|version| (version, release)))
-        .filter(|(version, _)| version > current)
-        .max_by(|(left, _), (right, _)| left.cmp(right))
-        .map(|(_, release)| release)
+    select_from(current, releases, true)
 }
 
-/// The chosen release: its tag, and the GitHub manifest it published.
+fn select_from<'a>(
+    current: &Version,
+    releases: &'a [Release],
+    stable_only: bool,
+) -> Option<&'a Release> {
+    let mut stable: Option<(Version, &Release)> = None;
+    let mut prerelease: Option<(Version, &Release)> = None;
+
+    for release in releases {
+        let Some(version) = release.version() else {
+            continue;
+        };
+        // By precedence, not `Version`'s total `Ord`: build metadata takes no part
+        // in a version's precedence, so `0.2.0+build` must not be offered as an
+        // update to `0.2.0` forever.
+        if version.cmp_precedence(current).is_le() {
+            continue;
+        }
+
+        let is_prerelease = !version.pre.is_empty();
+        if is_prerelease {
+            if stable_only {
+                continue;
+            }
+            // A prerelease build only moves along its own base: 0.2.0-alpha.16
+            // goes to 0.2.0-alpha.17, never to 0.3.0-alpha.1.
+            if (version.major, version.minor, version.patch)
+                != (current.major, current.minor, current.patch)
+            {
+                continue;
+            }
+            if prerelease
+                .as_ref()
+                .is_none_or(|(best, _)| version.cmp_precedence(best).is_gt())
+            {
+                prerelease = Some((version, release));
+            }
+        } else if stable
+            .as_ref()
+            .is_none_or(|(best, _)| version.cmp_precedence(best).is_gt())
+        {
+            stable = Some((version, release));
+        }
+    }
+
+    // Stable first, always: a real release replaces the prereleases it supersedes.
+    stable.or(prerelease).map(|(_, release)| release)
+}
+
+/// The chosen release: its tag, which addresses its assets on either host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseSource {
     pub tag: String,
-    pub github_manifest: String,
-}
-
-/// `tauri-action` writes every manifest as `releases/latest/download/<file>`,
-/// which only resolves for the newest *stable* release. A prerelease manifest
-/// therefore points at the wrong tag and 404s; the bytes are signed, not the
-/// URL, so sending it back to its own tag is safe.
-pub fn retag_manifest_url(url: &str, tag: &str) -> String {
-    url.replace(
-        "/releases/latest/download/",
-        &format!("/releases/download/{tag}/"),
-    )
 }
 
 /// Where the signed manifest for `tag` is fetched from.
 ///
-/// The mirror publishes the same file under the same tag, so the choice is a
-/// URL rewrite - and because GitCode has no list API in play, an update check
-/// never depends on it.
-pub fn manifest_url(source: UpdateSource, tag: &str, github_manifest: &str) -> String {
+/// Both hosts publish the same signed `latest.json` under the release tag. The
+/// tag comes from the release index, so the check never needs a release API URL.
+pub fn manifest_url(source: UpdateSource, tag: &str) -> String {
     match source {
         UpdateSource::Gitcode => format!("{GITCODE_MANIFEST_BASE}/{tag}/{UPDATER_MANIFEST}"),
-        UpdateSource::Github => retag_manifest_url(github_manifest, tag),
+        UpdateSource::Github => format!("{GITHUB_MANIFEST_BASE}/{tag}/{UPDATER_MANIFEST}"),
     }
 }
 
@@ -196,20 +200,24 @@ fn update_http_client(timeout: Duration) -> Result<reqwest::Client> {
         .build()?)
 }
 
+fn parse_release_index(body: &str) -> Result<Vec<Release>> {
+    Ok(serde_json::from_str::<ReleaseIndex>(body)?.releases)
+}
+
 async fn fetch_release_list() -> Result<Vec<Release>> {
     let client = update_http_client(Duration::from_secs(30))?;
     let response = client
-        .get(GITHUB_RELEASES_API)
+        .get(GITCODE_RELEASE_INDEX)
         .header(reqwest::header::USER_AGENT, USER_AGENT)
-        .header(reqwest::header::ACCEPT, GITHUB_ACCEPT)
+        .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await?
         .error_for_status()?;
     let body = response.text().await?;
-    if body.len() as u64 > RELEASES_API_MAX_BYTES {
-        return Err(Error::Url("release list too large".into()));
+    if body.len() as u64 > RELEASE_INDEX_MAX_BYTES {
+        return Err(Error::Url("release index too large".into()));
     }
-    Ok(serde_json::from_str(&body)?)
+    parse_release_index(&body)
 }
 
 /// Pick the release the current build should update to, if any.
@@ -220,17 +228,24 @@ pub async fn release_source(current: &Version, stable: bool) -> Result<Option<Re
     } else {
         select_release(current, &releases)
     };
-    Ok(selected.and_then(|release| {
-        Some(ReleaseSource {
-            tag: release.tag_name.clone(),
-            github_manifest: release.updater_manifest()?.to_owned(),
-        })
+    Ok(selected.map(|release| ReleaseSource {
+        tag: release.tag.clone(),
     }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn release(tag: &str) -> Release {
+        Release {
+            tag: tag.to_string(),
+        }
+    }
+
+    fn version(text: &str) -> Version {
+        Version::parse(text).expect("test version")
+    }
 
     #[test]
     fn the_timezone_selects_the_host() {
@@ -246,15 +261,22 @@ mod tests {
     }
 
     #[test]
-    fn the_mirror_manifest_is_addressed_by_tag() {
-        let url = manifest_url(
-            UpdateSource::Gitcode,
-            "v0.2.0-alpha.4",
-            "https://github.com/fluxy-rs/fluxy/releases/download/v0.2.0-alpha.4/latest.json",
+    fn manifest_urls_are_built_from_the_tag() {
+        assert_eq!(
+            manifest_url(UpdateSource::Gitcode, "v0.2.0-alpha.4"),
+            "https://gitcode.com/fluxy-rs/fluxy-releases/releases/download/v0.2.0-alpha.4/latest.json"
         );
         assert_eq!(
-            url,
-            "https://gitcode.com/fluxy-rs/fluxy-releases/releases/download/v0.2.0-alpha.4/latest.json"
+            manifest_url(UpdateSource::Github, "v0.2.0-alpha.4"),
+            "https://github.com/fluxy-rs/fluxy/releases/download/v0.2.0-alpha.4/latest.json"
+        );
+    }
+
+    #[test]
+    fn the_release_index_url_is_the_gitcode_default_branch() {
+        assert_eq!(
+            GITCODE_RELEASE_INDEX,
+            "https://raw.gitcode.com/fluxy-rs/fluxy-releases/raw/main/releases.json"
         );
     }
 
@@ -264,33 +286,109 @@ mod tests {
         drop(client);
     }
 
-    #[tokio::test]
-    #[ignore = "requires network; manual updater HTTPS smoke"]
-    async fn live_update_client_reaches_github_releases() {
-        let client = update_http_client(Duration::from_secs(30)).expect("updater client builds");
-        let response = client
-            .get(GITHUB_RELEASES_API)
-            .header(reqwest::header::USER_AGENT, USER_AGENT)
-            .send()
-            .await
-            .expect("release list request completes");
-        assert!(
-            response.status().is_success(),
-            "release list status {}",
-            response.status()
+    #[test]
+    fn the_release_index_parses_entries_and_keeps_version_tags() {
+        let body = r#"{
+            "generated": "2027-01-02T00:00:00Z",
+            "releases": [
+                {"tag": "v0.2.0-alpha.17", "version": "0.2.0-alpha.17"},
+                {"tag": "v0.2.0", "version": "0.2.0"},
+                {"tag": "nightly", "version": "nightly"}
+            ]
+        }"#;
+        let releases = parse_release_index(body).expect("index parses");
+        let tags: Vec<&str> = releases
+            .iter()
+            .map(|release| release.tag.as_str())
+            .collect();
+        assert_eq!(tags, vec!["v0.2.0-alpha.17", "v0.2.0", "nightly"]);
+        assert_eq!(releases[0].version(), Some(version("0.2.0-alpha.17")));
+        assert!(releases[2].version().is_none());
+        assert!(parse_release_index("not json").is_err());
+    }
+
+    #[test]
+    fn stable_builds_are_only_offered_stable_releases() {
+        let current = version("0.2.0");
+        let releases = vec![
+            release("v0.2.1"),
+            release("v0.2.2-alpha.1"),
+            release("v0.2.2"),
+            release("v0.3.0-alpha.1"),
+        ];
+        assert_eq!(
+            select_stable_release(&current, &releases).map(|release| release.tag.as_str()),
+            Some("v0.2.2")
         );
     }
 
     #[test]
-    fn a_prerelease_manifest_is_retagged_to_its_own_release() {
-        let url = manifest_url(
-            UpdateSource::Github,
-            "v0.2.0-alpha.4",
-            "https://github.com/fluxy-rs/fluxy/releases/latest/download/latest.json",
-        );
+    fn prerelease_builds_move_within_their_base_and_take_stable_when_it_lands() {
+        let current = version("0.2.0-alpha.16");
+        let other_base = vec![release("v0.3.0-alpha.1")];
+        assert!(select_release(&current, &other_base).is_none());
+
+        let same_base = vec![
+            release("v0.2.0-alpha.15"),
+            release("v0.2.0-alpha.17"),
+            release("v0.2.0-alpha.9"),
+        ];
         assert_eq!(
-            url,
-            "https://github.com/fluxy-rs/fluxy/releases/download/v0.2.0-alpha.4/latest.json"
+            select_release(&current, &same_base).map(|release| release.tag.as_str()),
+            Some("v0.2.0-alpha.17")
+        );
+
+        let with_stable = vec![release("v0.2.0-alpha.17"), release("v0.2.0")];
+        assert_eq!(
+            select_release(&current, &with_stable).map(|release| release.tag.as_str()),
+            Some("v0.2.0")
+        );
+
+        let newer_stable_base = vec![release("v0.3.0")];
+        assert_eq!(
+            select_release(&current, &newer_stable_base).map(|release| release.tag.as_str()),
+            Some("v0.3.0")
+        );
+    }
+
+    #[test]
+    fn non_versions_build_metadata_and_older_releases_are_not_updates() {
+        let current = version("0.2.0");
+        let releases = vec![
+            release("nightly"),
+            release("v0.2.0"),
+            release("v0.2.0+build.1"),
+            release("v0.1.9"),
+        ];
+        assert!(select_stable_release(&current, &releases).is_none());
+        assert!(select_release(&current, &releases).is_none());
+
+        let prerelease = version("0.2.0-alpha.16");
+        let same_base_build = vec![release("v0.2.0-alpha.16+build.1")];
+        assert!(select_release(&prerelease, &same_base_build).is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires network; manual updater HTTPS smoke"]
+    async fn live_update_client_reaches_gitcode_release_index() {
+        let client = update_http_client(Duration::from_secs(30)).expect("updater client builds");
+        let response = client
+            .get(GITCODE_RELEASE_INDEX)
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .send()
+            .await
+            .expect("release index request completes");
+        assert!(
+            response.status().is_success(),
+            "release index status {}",
+            response.status()
+        );
+        let body = response.text().await.expect("release index body reads");
+        let releases = parse_release_index(&body).expect("release index parses");
+        assert!(
+            releases.iter().any(|release| release.version().is_some()),
+            "release index contains a versioned release"
         );
     }
 }

@@ -103,7 +103,7 @@ pub async fn check(
     else {
         return Ok(None);
     };
-    let url = manifest_url(source, &release.tag, &release.github_manifest);
+    let url = manifest_url(source, &release.tag);
     let manifest = fetch_manifest(&url).await?;
     let target = Target {
         abi: current_abi(),
