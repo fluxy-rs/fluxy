@@ -256,12 +256,14 @@ pub(crate) fn is_grouped_4_4_4(raw: &str) -> bool {
 }
 
 /// Nearby payment-card wording for a contiguous 12-digit card number.
+///
+/// ASCII words are whole-word matched; Chinese labels are substring matched.
 pub(crate) fn has_card_context(text: &str, start: usize, end: usize) -> bool {
     has_context(
         text,
         start,
         end,
-        &["card", "maestro", "debit", "credit"],
+        &["card", "cards", "mastercard", "maestro", "debit", "credit"],
         &["银行卡", "卡号", "信用卡", "借记卡"],
     )
 }

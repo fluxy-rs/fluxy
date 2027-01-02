@@ -139,7 +139,7 @@ fn aadhaar_candidates(text: &str) -> Vec<Candidate> {
     candidates
 }
 
-/// End of a 4-4-4 grouped Aadhaar starting at \`start\`, or None.
+/// End of a 4-4-4 grouped Aadhaar starting at `start`, or None.
 fn grouped_aadhaar_end(bytes: &[u8], start: usize) -> Option<usize> {
     let end = start.checked_add(14)?;
     if end > bytes.len()
@@ -160,15 +160,32 @@ fn grouped_aadhaar_end(bytes: &[u8], start: usize) -> Option<usize> {
 }
 
 fn adjacent_group_before(bytes: &[u8], start: usize) -> bool {
-    start >= 2
-        && matches!(bytes[start - 1], b' ' | b'-' | b'.')
-        && bytes[start - 2].is_ascii_digit()
+    if start < 2
+        || !matches!(bytes[start - 1], b' ' | b'-' | b'.')
+        || !bytes[start - 2].is_ascii_digit()
+    {
+        return false;
+    }
+    let mut run_start = start - 2;
+    while run_start > 0 && bytes[run_start - 1].is_ascii_digit() {
+        run_start -= 1;
+    }
+    run_start == 0
+        || !(bytes[run_start - 1].is_ascii_alphanumeric() || bytes[run_start - 1] == b'_')
 }
 
 fn adjacent_group_after(bytes: &[u8], end: usize) -> bool {
-    end + 1 < bytes.len()
-        && matches!(bytes[end], b' ' | b'-' | b'.')
-        && bytes[end + 1].is_ascii_digit()
+    if end + 1 >= bytes.len()
+        || !matches!(bytes[end], b' ' | b'-' | b'.')
+        || !bytes[end + 1].is_ascii_digit()
+    {
+        return false;
+    }
+    let mut run_end = end + 1;
+    while run_end < bytes.len() && bytes[run_end].is_ascii_digit() {
+        run_end += 1;
+    }
+    run_end == bytes.len() || !(bytes[run_end].is_ascii_alphanumeric() || bytes[run_end] == b'_')
 }
 
 fn has_aadhaar_context(text: &str, start: usize, end: usize) -> bool {
@@ -176,29 +193,35 @@ fn has_aadhaar_context(text: &str, start: usize, end: usize) -> bool {
         text,
         start,
         end,
-        &["aadhaar", "aadhar", "uidai", "uid"],
+        &["aadhaar", "aadhaars", "aadhar", "uidai", "uid", "uids"],
         &["आधार"],
     )
 }
 
-/// A canonical 8-4-4-4-12 UUID can end in twelve digits that happen to pass
-/// the Verhoeff check; it is an identifier, not an Aadhaar. Reject a candidate
-/// that is the final group of such a UUID.
+/// A canonical 8-4-4-4-12 UUID can contain a Verhoeff-valid contiguous tail
+/// or a 4-4-4-looking interior; it is an identifier, not an Aadhaar. Reject any
+/// candidate that lies wholly inside such a UUID.
 fn inside_canonical_uuid(text: &str, start: usize, end: usize) -> bool {
-    if start < 24 || end - start != 12 {
+    let bytes = text.as_bytes();
+    if bytes.len() < 36 || start >= end || end - start > 36 {
         return false;
     }
-    let uuid_start = start - 24;
-    text.as_bytes()[uuid_start..end]
-        .iter()
-        .enumerate()
-        .all(|(index, &byte)| {
-            if matches!(index, 8 | 13 | 18 | 23) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_hexdigit()
-            }
-        })
+    let first_start = end.saturating_sub(36);
+    let last_start = start.min(bytes.len() - 36);
+    (first_start..=last_start).any(|uuid_start| {
+        start >= uuid_start
+            && end <= uuid_start + 36
+            && bytes[uuid_start..uuid_start + 36]
+                .iter()
+                .enumerate()
+                .all(|(index, &byte)| {
+                    if matches!(index, 8 | 13 | 18 | 23) {
+                        byte == b'-'
+                    } else {
+                        byte.is_ascii_hexdigit()
+                    }
+                })
+    })
 }
 
 /// Whether the raw run is a 12-digit Aadhaar in contiguous or 4-4-4 form.

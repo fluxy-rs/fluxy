@@ -31,8 +31,19 @@ fn aadhaar_contiguous_and_grouped_forms_are_detected_and_hidden() {
         ("आधार 234123412346", "आधार [••••••••]"),
         ("aadhaar 234123412346 2024", "aadhaar [••••••••] 2024"),
         ("2024 234123412346 aadhaar", "2024 [••••••••] aadhaar"),
+        ("UIDs: 234123412346", "UIDs: [••••••••]"),
+        ("aadhaars 234123412346", "aadhaars [••••••••]"),
     ] {
         assert_one_raw(text, "234123412346", NationalId, masked);
+    }
+    // A digit attached to a preceding word does not make the following
+    // 4-4-4 group part of a longer space-separated number.
+    for (text, masked) in [
+        ("Ref1 2341 2341 2346", "Ref1 [••••••••]"),
+        ("aadhaar Ref1 2341 2341 2346", "aadhaar Ref1 [••••••••]"),
+        ("2341 2341 2346 Ref1", "[••••••••] Ref1"),
+    ] {
+        assert_one_raw(text, "2341 2341 2346", NationalId, masked);
     }
     assert_eq!(mask_kind("234123412346", NationalId), HIDDEN);
     assert_eq!(mask_kind("2341 2341 2346", NationalId), HIDDEN);
@@ -56,6 +67,8 @@ fn aadhaar_invalid_checksum_leading_digit_and_embedded_forms_are_rejected() {
         "234123412346x",
         "A2341 2341 2346B",
         "123e4567-e89b-12d3-a456-426614174000", // UUID ending in 12 digits
+        "1234567a-2341-2341-2346-a12345678901", // 4-4-4 group inside a canonical UUID
+        "1234 2341 2341 2346",                  // follows a standalone space-separated number
         "1.234123412346",                       // tail of a decimal number
         "234123412346.5",                       // head of a decimal number
     ];

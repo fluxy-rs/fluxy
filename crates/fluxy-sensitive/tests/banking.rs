@@ -194,8 +194,10 @@ fn contiguous_twelve_digit_maestro_cards_need_card_context() {
     }
     for (text, mask) in [
         ("maestro 505260181597", "maestro [•••• 1597]"),
+        ("Mastercard 505260181597", "Mastercard [•••• 1597]"),
         ("信用卡 505260181597", "信用卡 [•••• 1597]"),
         ("debit 560830166131", "debit [•••• 6131]"),
+        ("cards: 560830166131", "cards: [•••• 6131]"),
     ] {
         let raw = if text.contains("5052") {
             "505260181597"
