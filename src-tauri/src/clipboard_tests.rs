@@ -1,9 +1,10 @@
 use super::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 struct FakeClipboard {
     text: Mutex<String>,
     writes: AtomicUsize,
+    fail_writes: AtomicBool,
 }
 
 impl FakeClipboard {
@@ -11,7 +12,12 @@ impl FakeClipboard {
         Self {
             text: Mutex::new(String::new()),
             writes: AtomicUsize::new(0),
+            fail_writes: AtomicBool::new(false),
         }
+    }
+
+    fn fail_writes(&self, fail: bool) {
+        self.fail_writes.store(fail, Ordering::SeqCst);
     }
 }
 
@@ -21,6 +27,9 @@ impl TextClipboard for FakeClipboard {
     }
 
     fn write_text(&self, text: &str) -> Result<(), String> {
+        if self.fail_writes.load(Ordering::SeqCst) {
+            return Err("clipboard operation timed out".into());
+        }
         *self.text.lock().unwrap() = text.to_string();
         self.writes.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -1189,6 +1198,48 @@ fn self_written_rule_copy_survives_expiry_eviction_and_rebind() {
 
     // A different clipboard value clears the remembered self-written text.
     let other = *blake3::hash(b"other clipboard text").as_bytes();
+    assert!(!state.is_self_written_current(&other));
+    assert!(!state.is_self_written_current(&digest));
+}
+
+#[test]
+fn failed_or_timed_out_writes_keep_self_written_suppression() {
+    let (backend, state) = fixture();
+    let json = r#"{"version":1,"rules":[]}"#;
+    let digest = *blake3::hash(json.as_bytes()).as_bytes();
+    backend.fail_writes(true);
+    assert!(state.write_local_suppressed(json).is_err());
+    // The failed write may still have reached the clipboard later, so the
+    // digest stays suppressed and the watcher never offers it.
+    assert!(state.is_self_written_current(&digest));
+    let ignored = |digest: &[u8; 32]| {
+        let recent = state.is_recent_applied(digest);
+        let self_written = state.is_self_written_current(digest);
+        recent || self_written
+    };
+    let mut watcher = ClipboardWatcher::new();
+    let start = Instant::now();
+    assert!(watcher.poll(json, start, &ignored).is_none());
+    assert!(
+        watcher
+            .poll(json, start + CLIPBOARD_DEBOUNCE * 10, &ignored)
+            .is_none()
+    );
+
+    // A previous self-written value is not exposed when a later write fails.
+    backend.fail_writes(false);
+    let earlier = "earlier app-written value";
+    state.write_local(earlier).unwrap();
+    let earlier_digest = *blake3::hash(earlier.as_bytes()).as_bytes();
+    backend.fail_writes(true);
+    let later = "later write that timed out";
+    assert!(state.write_local(later).is_err());
+    assert!(state.is_self_written_current(&earlier_digest));
+    assert!(state.is_self_written_current(blake3::hash(later.as_bytes()).as_bytes()));
+
+    // A different external clipboard value clears the guard so a manual copy
+    // of any of those texts is ordinary input again.
+    let other = *blake3::hash(b"typed elsewhere").as_bytes();
     assert!(!state.is_self_written_current(&other));
     assert!(!state.is_self_written_current(&digest));
 }
