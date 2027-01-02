@@ -244,6 +244,33 @@ describe("ClipboardRules", () => {
     expect(success).toHaveBeenCalledWith("已保存规则。");
   });
 
+  it("renders and offers the IBAN and high-entropy kind labels", async () => {
+    renderRules({
+      clipboardRulesList: vi.fn(async () => [
+        makeClipboardRule({ id: "rule-iban", name: "Bank account", kind: "iban" }),
+        makeClipboardRule({
+          id: "rule-entropy",
+          name: "Random token",
+          pattern: "TOKEN",
+          kind: "high_entropy",
+        }),
+      ]),
+    });
+    await settle();
+
+    expect(await screen.findByText("Bank account")).toBeInTheDocument();
+    expect(screen.getByText("IBAN")).toBeInTheDocument();
+    expect(screen.getByText("Random token")).toBeInTheDocument();
+    expect(screen.getByText("高熵令牌")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑规则：Bank account" }));
+    const dialog = await screen.findByRole("dialog");
+    const kindSelect = within(dialog).getByLabelText("标记类型");
+    expect(within(kindSelect).getByRole("option", { name: "IBAN" })).toBeInTheDocument();
+    expect(within(kindSelect).getByRole("option", { name: "高熵令牌" })).toBeInTheDocument();
+    expect(kindSelect).toHaveValue("iban");
+  });
+
   it("deletes a rule", async () => {
     const success = vi.spyOn(toast, "success").mockReturnValue("toast-1");
     const first = makeClipboardRule({ id: "rule-1", name: "First rule" });

@@ -4,6 +4,7 @@ import type { AppSnapshot } from "../../../bindings";
 import {
   makeClipboardReportInfo,
   makeClipboardRule,
+  makeSettings,
   makeShare,
   makeSnapshot,
 } from "../../../test/fixtures";
@@ -23,6 +24,7 @@ vi.mock("../../../api/engine", () => ({
   openClipboardReports: vi.fn(),
   reportClipboardFalsePositive: vi.fn(),
   rejectClipboard: vi.fn(),
+  setClipboardHighEntropyDetection: vi.fn(),
   setClipboardPolicy: vi.fn(),
   shareClipboard: vi.fn(),
 }));
@@ -36,6 +38,7 @@ import {
   markClipboardCurrent,
   markClipboardShare,
   reportClipboardFalsePositive,
+  setClipboardHighEntropyDetection,
 } from "../../../api/engine";
 import { createClipboardCommands } from "./clipboard";
 
@@ -168,5 +171,45 @@ describe("createClipboardCommands", () => {
 
     await expect(commands.clipboardRulesExport()).resolves.toBe(exported);
     expect(clipboardRulesExport).toHaveBeenCalledWith();
+  });
+
+  it("forwards the high-entropy switch and adopts the returned settings", async () => {
+    const settings = makeSettings({ clipboard_high_entropy_detection: true });
+    vi.mocked(setClipboardHighEntropyDetection).mockResolvedValueOnce(settings);
+    const [snapshot, setSnapshot] = createSignal<AppSnapshot | null>(makeSnapshot());
+    const refresh = vi.fn(async () => {});
+    const commands = createClipboardCommands({
+      store: { setSnapshot, snapshot, refresh: vi.fn() },
+      refresh,
+    });
+
+    await expect(commands.setClipboardHighEntropyDetection(true)).resolves.toBe(settings);
+    flush();
+
+    expect(setClipboardHighEntropyDetection).toHaveBeenCalledWith(true);
+    expect(refresh).toHaveBeenCalled();
+    expect(snapshot()?.settings).toBe(settings);
+  });
+
+  it("keeps a missing snapshot missing when saving the high-entropy switch", async () => {
+    const settings = makeSettings({ clipboard_high_entropy_detection: false });
+    vi.mocked(setClipboardHighEntropyDetection).mockResolvedValueOnce(settings);
+    const setSnapshot = vi.fn();
+    const commands = createClipboardCommands({
+      store: {
+        setSnapshot: setSnapshot as unknown as Setter<AppSnapshot | null>,
+        snapshot: () => null,
+        refresh: vi.fn(),
+      },
+      refresh: vi.fn(async () => {}),
+    });
+
+    await commands.setClipboardHighEntropyDetection(false);
+
+    const update = setSnapshot.mock.calls[0][0] as (
+      previous: AppSnapshot | null,
+    ) => AppSnapshot | null;
+    expect(update(null)).toBeNull();
+    expect(setClipboardHighEntropyDetection).toHaveBeenCalledWith(false);
   });
 });

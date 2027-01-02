@@ -83,6 +83,7 @@ export type EngineContextValue = {
   markClipboardShare: (offerId: string, mark: ClipboardManualMark) => Promise<ClipboardShareView>;
   setClipboardDetectSensitive: (enabled: boolean) => Promise<SettingsSnapshot>;
   setClipboardRedactSensitive: (enabled: boolean) => Promise<SettingsSnapshot>;
+  setClipboardHighEntropyDetection: (enabled: boolean) => Promise<SettingsSnapshot>;
   clipboardReportsInfo: () => Promise<ClipboardReportInfo>;
   clipboardRulesList: () => Promise<ClipboardCustomRule[]>;
   clipboardRulesSave: (rules: ClipboardCustomRule[]) => Promise<ClipboardCustomRule[]>;

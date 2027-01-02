@@ -150,15 +150,30 @@ pub(crate) fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<Sensitiv
 
 /// Pick the mask for one uncovered piece of a candidate.
 ///
-/// A clipped `KeepEnds` candidate must not start revealing characters at a
-/// new fragment boundary: only the piece that still owns the original match's
-/// start may reveal its `head`, and only the piece that owns the original end
-/// may reveal its `tail`. Every other piece is hidden completely. This keeps
-/// keep-ends from exposing interior characters when a built-in or
-/// higher-priority span splits the match. Non-custom candidates (`mask: None`)
-/// keep their kind's normal per-fragment mask as before.
+/// A clipped candidate must not start revealing characters at a new fragment
+/// boundary. For a custom `KeepEnds` rule, only the piece that still owns the
+/// original match's start may reveal its `head`, and only the piece that owns
+/// the original end may reveal its `tail`; every other piece is hidden. For a
+/// built-in candidate with no override (`mask: None`), the normal type mask is
+/// only safe on the whole value: a clipped bank-card or IBAN fragment must not
+/// recompute "last four characters" at the new boundary, so clipped pieces are
+/// hidden completely.
 fn fragment_mask(candidate: &Candidate, start: usize, end: usize) -> Option<MaskStyle> {
-    let mask = candidate.mask?;
+    let Some(mask) = candidate.mask else {
+        let clipped = start != candidate.start || end != candidate.end;
+        // Only types whose normal mask exposes characters from a specific end
+        // of the whole value need an override when clipped. Hidden-only kinds
+        // (JWT, private key, high entropy, ...) already render as [••••••••].
+        if clipped
+            && matches!(
+                candidate.kind,
+                SensitivityKind::Iban | SensitivityKind::BankCard | SensitivityKind::ApiKey
+            )
+        {
+            return Some(MaskStyle::Hidden);
+        }
+        return None;
+    };
     if start == candidate.start && end == candidate.end {
         return Some(mask);
     }

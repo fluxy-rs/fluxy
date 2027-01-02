@@ -41,6 +41,7 @@ export function makeSettings(overrides: Partial<SettingsSnapshot> = {}): Setting
     auto_clipboard: false,
     clipboard_detect_sensitive: true,
     clipboard_redact_sensitive: false,
+    clipboard_high_entropy_detection: false,
     max_active_transfers: 2,
     notifications: true,
     debug_logging: false,

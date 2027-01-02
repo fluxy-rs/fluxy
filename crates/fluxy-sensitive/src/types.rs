@@ -71,7 +71,8 @@ pub enum SensitivityKind {
     Otp = 5,
     /// A Luhn-valid payment card number.
     BankCard = 6,
-    /// A Chinese resident identity number.
+    /// A national identity number: Chinese resident ID, Indian Aadhaar, or
+    /// Brazilian CPF.
     NationalId = 7,
     /// The password inside a `scheme://user:password@host` URL.
     CredentialUrl = 8,
@@ -81,6 +82,10 @@ pub enum SensitivityKind {
     Custom = 10,
     /// Anything else marked sensitive.
     Other = 11,
+    /// An ISO 13616 international bank account number (IBAN).
+    Iban = 12,
+    /// A high-entropy token found by the opt-in high-entropy heuristic.
+    HighEntropy = 13,
 }
 
 impl TryFrom<i32> for SensitivityKind {
@@ -100,6 +105,8 @@ impl TryFrom<i32> for SensitivityKind {
             9 => Ok(Self::SecretAssignment),
             10 => Ok(Self::Custom),
             11 => Ok(Self::Other),
+            12 => Ok(Self::Iban),
+            13 => Ok(Self::HighEntropy),
             other => Err(other),
         }
     }
@@ -113,9 +120,12 @@ impl From<SensitivityKind> for i32 {
 
 /// How a custom-rule span is rendered by [`crate::apply_masks`].
 ///
-/// Built-in, source-marker, and manual spans leave [`SensitiveSpan::mask`] as
-/// `None` and use the normal mask for their kind. A custom rule may override
-/// that with one of these styles. The serialized shape is the tagged form
+/// Built-in, source-marker, and manual spans normally leave
+/// [`SensitiveSpan::mask`] as `None` and use the normal mask for their kind. A
+/// built-in fragment clipped by a higher-priority span may carry `Some(Hidden)`
+/// when its normal mask would reveal characters at the broken boundary (IBAN,
+/// bank card, API key), and a custom rule may choose either style. The
+/// serialized shape is the tagged form
 /// `{"type":"hidden"}` or `{"type":"keep_ends","head":2,"tail":2}`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -142,8 +152,10 @@ pub struct SensitiveSpan {
     pub end: usize,
     /// What kind of sensitive content the span holds.
     pub kind: SensitivityKind,
-    /// Mask chosen by the custom rule that produced this span; `None` uses
-    /// the normal mask for `kind`.
+    /// Mask override for this span: chosen by a custom rule, or `Some(Hidden)`
+    /// when a built-in fragment was clipped at a boundary where its normal
+    /// mask would expose or recompute a prefix/suffix. `None` uses the normal
+    /// mask for `kind`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<MaskStyle>,
 }

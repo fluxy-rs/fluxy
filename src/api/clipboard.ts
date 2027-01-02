@@ -24,6 +24,16 @@ export async function setClipboardRedactSensitive(enabled: boolean): Promise<Set
   return unwrap(await commands.setClipboardRedactSensitive(enabled));
 }
 
+/**
+ * Enable the opt-in low-confidence high-entropy heuristic. Off by default and
+ * ignored while detection is off.
+ */
+export async function setClipboardHighEntropyDetection(
+  enabled: boolean,
+): Promise<SettingsSnapshot> {
+  return unwrap(await commands.setClipboardHighEntropyDetection(enabled));
+}
+
 /** The saved user-defined clipboard detection rules, in stored order. */
 export async function clipboardRulesList(): Promise<ClipboardCustomRule[]> {
   return unwrap(await commands.clipboardRulesList());

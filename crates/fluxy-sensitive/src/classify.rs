@@ -13,6 +13,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::api_key::{self, ApiKeyRule};
+use crate::banking;
+use crate::regional_ids;
 use crate::scan::ScanIndex;
 use crate::select::{Candidate, select};
 use crate::types::{SensitiveSpan, SensitivityKind, SensitivityLevel, SensitivityReport};
@@ -116,14 +118,18 @@ static ASSIGNMENT_RE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Classify clipboard text.
 ///
-/// Rules run in this order: private key, JWT, API key, credential URL,
-/// national ID, bank card, OTP, secret assignment. A candidate that overlaps a
-/// span already selected by an earlier rule loses the overlapping part to the
-/// more specific kind; any uncovered part of the candidate is still masked.
-/// National ID runs before bank card so a Luhn-valid 18-digit ID keeps the
-/// stronger no-character mask instead of exposing its last four digits. The
-/// returned spans are sorted by start and never overlap. Every offset is a
-/// byte offset on a UTF-8 character boundary.
+/// Rules run in this order: private key, JWT, API key, credential URL, IBAN,
+/// Chinese national ID, other regional national IDs (Indian Aadhaar, Brazilian
+/// CPF), bank card, OTP, secret assignment. A candidate that overlaps a span
+/// already selected by an earlier rule loses the overlapping part to the more
+/// specific kind; any uncovered part of the candidate is still masked.
+/// National IDs run before bank card so a Luhn-valid 18-digit ID keeps the
+/// stronger no-character mask instead of exposing its last four digits, and a
+/// 12-digit value that is both a Maestro-shaped card and a valid Aadhaar keeps
+/// the ID mask. IBAN runs before bank card as well: an IBAN can contain a long
+/// Luhn-valid digit run, and the IBAN rule owns the whole value. The returned
+/// spans are sorted by start and never overlap. Every offset is a byte offset
+/// on a UTF-8 character boundary.
 ///
 /// This is the built-in detector alone: it is exactly
 /// [`crate::classify_with_rules`] with no rules and no source marker, so
@@ -144,7 +150,9 @@ pub(crate) fn builtin_spans(text: &str) -> Vec<SensitiveSpan> {
         jwt_candidates(text),
         api_key_candidates(text),
         credential_url_candidates(text),
+        banking::iban_candidates(text),
         national_id_candidates(text),
+        regional_ids::regional_id_candidates(text),
         bank_card_candidates(text),
         otp_candidates(text),
         secret_assignment_candidates(text),
@@ -189,8 +197,11 @@ pub(crate) fn level_for(kind: SensitivityKind) -> SensitivityLevel {
         | SensitivityKind::CredentialUrl
         | SensitivityKind::SecretAssignment
         | SensitivityKind::Custom
-        | SensitivityKind::Other => SensitivityLevel::Secret,
-        SensitivityKind::BankCard | SensitivityKind::NationalId => SensitivityLevel::Personal,
+        | SensitivityKind::Other
+        | SensitivityKind::HighEntropy => SensitivityLevel::Secret,
+        SensitivityKind::BankCard | SensitivityKind::NationalId | SensitivityKind::Iban => {
+            SensitivityLevel::Personal
+        }
         SensitivityKind::Otp => SensitivityLevel::Ephemeral,
         SensitivityKind::Unspecified => SensitivityLevel::Normal,
     }
@@ -389,6 +400,14 @@ fn credential_url_candidates(text: &str) -> Vec<Candidate> {
 // Bank cards
 // ---------------------------------------------------------------------------
 
+/// Payment card candidates.
+///
+/// Cards of 13..=19 digits pass with Luhn (covering Visa, Mastercard, Amex,
+/// Discover, JCB, UnionPay, and similar issuers). A 12-digit value is accepted
+/// only with a known Maestro/issuer prefix (50 or 56..=69) and Luhn, and — to
+/// avoid international phone numbers such as +57/+58/+60 — either printed in
+/// 4-4-4 groups or accompanied by nearby card/Maestro wording. Single spaces or
+/// hyphens between digits are allowed and included in the span.
 fn bank_card_candidates(text: &str) -> Vec<Candidate> {
     let bytes = text.as_bytes();
     let mut candidates = Vec::new();
@@ -423,7 +442,12 @@ fn bank_card_candidates(text: &str) -> Vec<Candidate> {
         let end = cursor;
 
         let bounded = !preceded_by_alnum(text, start) && !followed_by_alnum(text, end);
-        if bounded && (13..=19).contains(&digits.len()) && luhn_valid(&digits) {
+        let raw = &text[start..end];
+        let twelve_digit_card = digits.len() == 12
+            && banking::is_maestro_prefix(&digits)
+            && (banking::is_grouped_4_4_4(raw) || banking::has_card_context(text, start, end));
+        let valid_length = (13..=19).contains(&digits.len()) || twelve_digit_card;
+        if bounded && valid_length && luhn_valid(&digits) {
             candidates.push(Candidate::new(start, end, SensitivityKind::BankCard));
         }
         index = end;

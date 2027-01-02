@@ -266,6 +266,16 @@ impl ChatRuntime {
         self.clipboard.write_local_suppressed(text)
     }
 
+    /// Whether the opt-in high-entropy heuristic is enabled. Falls back to off
+    /// when the engine lock is unavailable, matching the config default.
+    pub fn clipboard_high_entropy_detection(&self) -> bool {
+        self.engine
+            .lock()
+            .ok()
+            .map(|engine| engine.config().clipboard_high_entropy_detection)
+            .unwrap_or(false)
+    }
+
     /// One share record, for the local false-positive report command.
     pub fn clipboard_share(&self, offer_id: &str) -> Option<ClipboardShareView> {
         Uuid::parse_str(offer_id)

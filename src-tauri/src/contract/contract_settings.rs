@@ -182,7 +182,8 @@ impl AppState {
             })?;
         let provenance = self.chat.clipboard_provenance(offer_id);
         let rules = self.chat.clipboard_custom_rules();
-        crate::clipboard_reports::append_report(&dir, &share, provenance, &rules)
+        let high_entropy = self.chat.clipboard_high_entropy_detection();
+        crate::clipboard_reports::append_report(&dir, &share, provenance, &rules, high_entropy)
     }
 
     pub fn status(&self) -> Result<EngineStatusView, IpcError> {
@@ -403,6 +404,20 @@ impl AppState {
         let config = {
             let mut engine = self.lock_engine()?;
             engine.set_clipboard_redact_sensitive(enabled)?
+        };
+        self.hub.bump_snapshot();
+        Ok(self.settings_view(&config))
+    }
+
+    /// Persist the opt-in high-entropy heuristic switch. Off by default and
+    /// ignored while detection is off; the next local classification reads it.
+    pub fn set_clipboard_high_entropy_detection(
+        &self,
+        enabled: bool,
+    ) -> Result<SettingsSnapshot, IpcError> {
+        let config = {
+            let mut engine = self.lock_engine()?;
+            engine.set_clipboard_high_entropy_detection(enabled)?
         };
         self.hub.bump_snapshot();
         Ok(self.settings_view(&config))

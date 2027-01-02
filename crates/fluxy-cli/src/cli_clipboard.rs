@@ -2,44 +2,32 @@
 
 use super::*;
 
-pub(super) async fn clipboard(
-    paths: AppPaths,
-    addr: SocketAddr,
-    device: Uuid,
+/// A classified clipboard offer plus the payload needed after acceptance.
+struct PreparedClipboard {
+    offer: ClipboardShareOffer,
+    payload: String,
+    digest: [u8; 32],
+}
+
+/// Classify and mask one CLI clipboard value using the persisted switches.
+fn prepare_clipboard_offer(
+    config: &AppConfig,
     text: String,
-    dev_loopback: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if addr.ip().is_loopback() && !dev_loopback {
-        return Err("loopback target requires --dev-loopback".into());
-    }
-    if text.is_empty() {
-        return Err("clipboard text cannot be empty".into());
-    }
-    if text.len() > fluxy_net::MAX_CLIPBOARD_BYTES {
-        return Err(format!(
-            "clipboard text exceeds {} bytes",
-            fluxy_net::MAX_CLIPBOARD_BYTES
-        )
-        .into());
-    }
-    paths.ensure()?;
-    let config = AppConfig::load_or_default(&paths.config_file)?;
+    offer_id: Uuid,
+    origin_id: Uuid,
+) -> Result<PreparedClipboard, Box<dyn std::error::Error>> {
     let detect = config.clipboard_detect_sensitive;
     let redact = config.clipboard_redact_sensitive;
-    let identity = IdentityStore::load_or_create(&paths.identity_file)?;
-    let mut trust = TrustStore::load_or_default(&paths.trust_file)?;
-    let client_tls =
-        TlsIdentity::load_or_create(&paths.tls_cert_file, &paths.tls_key_file, "fluxy-desktop")?;
-    let mut session = connect_trusted(addr, device, &identity, &client_tls, &mut trust).await?;
-    let peer = session.peer();
-    println!("resumed device={} name={}", peer.device_id, peer.name);
-
-    let offer_id = Uuid::now_v7();
     // Honor the same persisted detection/redaction switches as the desktop
     // app. With detection off the CLI behaves like the pre-feature sender;
     // with redaction on it sends only the masked payload and no raw preview.
     let report = if detect {
-        fluxy_sensitive::classify_with_rules(&text, &config.clipboard_custom_rules, false)
+        fluxy_sensitive::classify_with_options(
+            &text,
+            &config.clipboard_custom_rules,
+            false,
+            config.clipboard_high_entropy_detection,
+        )
     } else {
         fluxy_sensitive::SensitivityReport::default()
     };
@@ -66,7 +54,6 @@ pub(super) async fn clipboard(
         .into());
     }
     let digest = *blake3::hash(payload.as_bytes()).as_bytes();
-    let origin_id = identity.device_id();
     let offer = ClipboardShareOffer {
         offer_id,
         size_bytes: payload.len() as u64,
@@ -80,6 +67,25 @@ pub(super) async fn clipboard(
         content_redacted,
         raw_preview,
     };
+    Ok(PreparedClipboard {
+        offer,
+        payload,
+        digest,
+    })
+}
+
+/// Send the offer and wait for consent, sending the payload only after an
+/// accepted acknowledgement.
+async fn send_and_wait_clipboard(
+    mut session: ControlSession,
+    prepared: PreparedClipboard,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let PreparedClipboard {
+        offer,
+        payload,
+        digest,
+    } = prepared;
+    let offer_id = offer.offer_id;
     session.send_clipboard_offer(offer).await?;
     println!(
         "clipboard-offer id={offer_id} size={} waiting-for-consent",
@@ -153,4 +159,38 @@ pub(super) async fn clipboard(
             | SessionEvent::TransferResume { .. } => {}
         }
     }
+}
+
+pub(super) async fn clipboard(
+    paths: AppPaths,
+    addr: SocketAddr,
+    device: Uuid,
+    text: String,
+    dev_loopback: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if addr.ip().is_loopback() && !dev_loopback {
+        return Err("loopback target requires --dev-loopback".into());
+    }
+    if text.is_empty() {
+        return Err("clipboard text cannot be empty".into());
+    }
+    if text.len() > fluxy_net::MAX_CLIPBOARD_BYTES {
+        return Err(format!(
+            "clipboard text exceeds {} bytes",
+            fluxy_net::MAX_CLIPBOARD_BYTES
+        )
+        .into());
+    }
+    paths.ensure()?;
+    let config = AppConfig::load_or_default(&paths.config_file)?;
+    let identity = IdentityStore::load_or_create(&paths.identity_file)?;
+    let mut trust = TrustStore::load_or_default(&paths.trust_file)?;
+    let client_tls =
+        TlsIdentity::load_or_create(&paths.tls_cert_file, &paths.tls_key_file, "fluxy-desktop")?;
+    let session = connect_trusted(addr, device, &identity, &client_tls, &mut trust).await?;
+    let peer = session.peer();
+    println!("resumed device={} name={}", peer.device_id, peer.name);
+
+    let prepared = prepare_clipboard_offer(&config, text, Uuid::now_v7(), identity.device_id())?;
+    send_and_wait_clipboard(session, prepared).await
 }

@@ -105,6 +105,15 @@ describe("ClipboardPreview", () => {
               raw_preview: "raw fallback",
             })}
           />
+          <ClipboardPreview
+            share={makeShare({
+              offer_id: "offer-new-kinds",
+              sensitivity: "normal",
+              sensitivity_kinds: ["iban", "high_entropy"],
+              preview: "masked new kinds",
+              raw_preview: "raw new kinds",
+            })}
+          />
         </div>
       ),
       engine,
@@ -112,8 +121,30 @@ describe("ClipboardPreview", () => {
 
     expect(screen.getByText("敏感内容 · API key、JWT")).toBeInTheDocument();
     expect(screen.getByText("敏感内容")).toBeInTheDocument();
+    expect(screen.getByText("敏感内容 · IBAN、高熵令牌")).toBeInTheDocument();
     expect(screen.getByText("masked kinds")).toBeInTheDocument();
     expect(screen.queryByText("raw kinds")).not.toBeInTheDocument();
+  });
+
+  it("offers sensitive marking on a redacted IBAN that keeps its last four", () => {
+    renderWithEngine(
+      () => (
+        <ClipboardPreview
+          share={makeShare({
+            preview: "[•••• 1234]",
+            raw_preview: null,
+            sensitivity: "secret",
+            sensitivity_kinds: ["iban"],
+            content_redacted: true,
+          })}
+        />
+      ),
+      createMockEngine(),
+    );
+
+    expect(screen.getByText("敏感内容 · IBAN")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "标记为敏感" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记为不敏感" })).not.toBeInTheDocument();
   });
 
   it("explains a redacted share and never offers a reveal button", () => {

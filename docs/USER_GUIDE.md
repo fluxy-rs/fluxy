@@ -51,8 +51,18 @@ auto-apply for that device.
 
 Fluxy classifies clipboard text locally before sending. Recognised sensitive
 content includes private keys, JWTs, API keys, credential URLs, secret
-assignments, bank card numbers, Chinese resident ID numbers, and verification
-codes with context. Detection also reads platform source markers left by the
+assignments, bank card numbers (including 12-digit Maestro forms with a known
+issuer prefix; a contiguous 12-digit number also needs nearby card wording —
+`card`, `cards`, `mastercard`, `maestro`, `debit`, `credit`, or the Chinese
+labels `银行卡`/`卡号`/`信用卡`/`借记卡` — while the printed 4-4-4 grouping is
+accepted directly), IBANs, Chinese resident ID numbers, Indian Aadhaar numbers
+(a contiguous 12-digit number needs nearby `aadhaar`, `aadhaars`, `aadhar`,
+`uidai`, `uid`, `uids`, or `आधार`; the 4-4-4 grouping is accepted directly),
+Brazilian CPF numbers, and verification codes with context. ASCII context words
+are matched as whole words; the Chinese and Hindi labels are substring matches.
+IBANs are checked against the 89-country ISO 13616 length table and mod-97,
+Aadhaar against its Verhoeff check digit, and CPF against both mod-11 check
+digits (a bare 11-digit CPF additionally needs nearby `cpf` context). Detection also reads platform source markers left by the
 copying app: `x-kde-passwordManagerHint=secret` on Linux X11,
 `org.nspasteboard.ConcealedType` (or its legacy spelling) on macOS, the
 clipboard history/cloud exclusion formats on Windows, and `EXTRA_IS_SENSITIVE`
@@ -60,6 +70,21 @@ on Android. A marked value is treated as confidential as a whole: content
 rules keep their specific masks and the remaining text is masked as a password.
 These markers are best effort; apps that do not set them fall back to the
 content rules, and `fluxy clipboard` cannot read them.
+
+**Detect high-entropy tokens** is an opt-in switch under **Clipboard →
+Sensitive content**, off by default. When on, it flags prefixless tokens of 24–128 characters total (including up to
+two trailing `=` padding bytes) whose other characters are from
+`A-Za-z0-9+_-`, that contain both letters and digits and have an entropy of at
+least 4.0 bits per character, and hides them completely. A `/` splits tokens and
+is not part of one (use a custom rule for slash-containing base64). It excludes
+pure hexadecimal hashes, canonical UUIDs, URL/path/e-mail context (URL context
+still applies across commas, semicolons and CJK punctuation when a URL scheme or
+`www.` precedes the token in the same whitespace-delimited run), and ordinary
+words, and it runs after built-in and custom rules so stronger matches
+win. Like the other switches it has no effect while sensitive-content detection
+is off. Because this is a low-confidence heuristic, ordinary random-looking
+strings can be reported as sensitive; use **Report false positive** when that
+happens.
 
 For such content the offer's preview is masked and labelled
 ("Sensitive content · type") and only the masked preview is shown by default;
@@ -156,9 +181,10 @@ open the file (a desktop action), or clear it; the section explains that the
 file may contain clipboard content. The app never uploads it: review the file,
 remove anything sensitive, and attach it to an issue manually. Each JSON line
 uses report schema 2 and records the share's sensitivity kinds, the spans found
-by re-classifying the stored preview with the built-in and currently enabled
-custom rules (so marker-only or manually marked spans can be absent), the
-platform, and `source_mark` / `manual_mark` when classification used one.
+by re-classifying the stored preview with the built-in rules, currently enabled
+custom rules and the high-entropy heuristic when enabled (so marker-only or
+manually marked spans can be absent), the platform, and `source_mark` /
+`manual_mark` when classification used one.
 
 | Per-device policy | Behaviour |
 | --- | --- |

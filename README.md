@@ -377,7 +377,7 @@ Clipboard sharing is a two-step exchange. The sender classifies the text
 locally and offers a default display preview in which detected sensitive spans
 are masked and labelled; text outside those spans is kept, and a mask retains
 only the type-specific safe part (for example an API-key prefix plus its last
-four characters, or a card's last four digits). Classification also honours a
+four characters, a card's or IBAN's last four digits/characters). Classification also honours a
 platform source marker left by the copying application (Linux X11
 `x-kde-passwordManagerHint=secret`, macOS `org.nspasteboard.ConcealedType`,
 Windows clipboard history/cloud exclusion formats, Android
@@ -407,8 +407,9 @@ cargo run -p fluxy-cli -- clipboard 127.0.0.1:xxxxx \
 `clipboard` waits up to 90 seconds for the receiver's decision, then prints
 `clipboard-applied` only after the final ACK. The text is capped at 1 MiB and is
 never written to disk or logs; the CLI reads the same config file, so the
-detection and redaction switches apply to `fluxy clipboard` too (with detection
-off it sends a plain offer; with redaction on it sends only masked text). The
+detection, redaction and high-entropy switches apply to `fluxy clipboard` too
+(with detection off it sends a plain offer; with redaction on it sends only masked
+text). The
 CLI receives its text as an argument rather than reading the system clipboard,
 so platform source markers and UI manual marks do not apply to it. The headless
 `serve` log omits previews entirely. A headless `serve` has no consent
@@ -524,10 +525,22 @@ The clipboard route lists online trusted peers and sends the current system
 clipboard only after **Send current clipboard** is clicked. The sender reads the
 clipboard at that moment and classifies it locally: recognised sensitive
 content (private keys, JWTs, API keys, credential URLs, secret assignments,
-bank card numbers, Chinese resident ID numbers, and contextual verification
-codes) has its preview masked and labelled "Sensitive content · type", while
-ordinary text keeps its first 160 characters, plus a trailing ellipsis in the
-desktop app when truncated. Incoming offers show the peer, the default (masked
+bank card numbers including 12-digit Maestro forms (contiguous 12-digit values
+need nearby card wording such as `card`, `cards`, `Mastercard`, `Maestro`,
+`debit`, `credit`, or Chinese card labels; 4-4-4 grouping is accepted
+directly), IBANs, Chinese resident ID numbers, Indian Aadhaar (contiguous
+12-digit values need nearby `aadhaar`, `aadhaars`, `aadhar`, `uidai`, `uid`,
+`uids`, or `आधार` wording; 4-4-4 grouping is accepted directly), Brazilian
+CPF, and contextual verification codes) has
+its preview masked and labelled "Sensitive content · type", while ordinary
+text keeps its first 160 characters, plus a trailing ellipsis in the desktop app
+when truncated. An off-by-default **Detect high-entropy tokens** switch adds a
+conservative heuristic for prefixless random tokens of 24–128 characters total
+(including up to two trailing `=` padding bytes), whose other characters come
+from `A-Za-z0-9+_-` (a `/` splits tokens and is not part of one), containing
+letters and digits with entropy at least 4.0 bits per character, excluding pure
+hex hashes, UUIDs and URL/path/e-mail context; it runs after built-in and custom
+rules and hides matches completely. Incoming offers show the peer, the default (masked
 when sensitive) preview, size, a countdown, and a **Show / Hide** action that
 toggles the raw preview when the sender included one; nothing is written to the
 system clipboard until **Accept**. With the global **Redact sensitive content
@@ -538,8 +551,9 @@ Detection and masking can be turned off entirely; custom rules are managed under
 config. False-positive reports are appended to a local file only on an explicit
 **Report false positive** action and are never uploaded automatically. Report
 entries (schema 2) carry the share's sensitivity kinds, the spans found by
-re-classifying the stored preview with the built-in and enabled custom rules (so
-marker-only or manually marked spans can be absent), the platform, and
+re-classifying the stored preview with the built-in rules, enabled custom rules
+and the high-entropy heuristic when enabled (so marker-only or manually marked
+spans can be absent), the platform, and
 `source_mark` / `manual_mark` provenance when the classification used one. Accepted
 text is verified against the offer digest, and the history keeps only in-memory
 previews and status. Each trusted device has a persisted receive policy: **Ask**
@@ -566,8 +580,8 @@ id and a hop count, a receiver never forwards, and a digest that the local
 clipboard applied from a peer is never offered back - so a device that just
 received text does not echo it to the sender even though it is now on its
 clipboard. The same content is never auto-sent twice, only text is synced, and
-the 1 MiB cap still applies. Platform source markers and a session manual mark
-for the same text are applied to auto-sent offers when present, but a manual
+the 1 MiB cap still applies. Platform source markers, the high-entropy switch, custom rules and a session
+manual mark for the same text are applied to auto-sent offers when present, but a manual
 mark cannot beat the debounce for an unprefixed secret copied while auto send
 is already on; turn auto send off before copying if you need to mark it.
 Turning the switch

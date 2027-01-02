@@ -18,6 +18,8 @@ export const RULE_KINDS: ClipboardSensitivityKind[] = [
   "secret_assignment",
   "custom",
   "other",
+  "iban",
+  "high_entropy",
 ];
 
 const KIND_KEYS: Record<ClipboardSensitivityKind, string> = {
@@ -32,6 +34,8 @@ const KIND_KEYS: Record<ClipboardSensitivityKind, string> = {
   secret_assignment: "clipboard.sensitivityKind.secretAssignment",
   custom: "clipboard.sensitivityKind.custom",
   other: "clipboard.sensitivityKind.other",
+  iban: "clipboard.sensitivityKind.iban",
+  high_entropy: "clipboard.sensitivityKind.highEntropy",
 };
 
 const MODE_KEYS: Record<ClipboardRuleMatch, string> = {

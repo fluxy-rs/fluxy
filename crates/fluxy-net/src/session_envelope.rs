@@ -31,6 +31,12 @@ pub(super) enum StopReason {
 }
 
 #[allow(clippy::too_many_arguments)]
+// Exception to the 100-line limit: this is the single-pass envelope dispatcher
+// for every message kind, and all arms share the same session/seen/event/stop
+// state and validation/return rules. Extracting an arm would thread a dozen
+// borrowed parameters and duplicate those rules, making ordering and stop
+// semantics harder to audit. This change only replaced the kind-decoding
+// expression inside the clipboard arm.
 pub(super) async fn handle_envelope(
     send: &mut SendStream,
     identity: &Identity,
@@ -157,12 +163,7 @@ pub(super) async fn handle_envelope(
             }
             let sensitivity = SensitivityLevel::try_from(offer.sensitivity)
                 .unwrap_or(SensitivityLevel::Unspecified);
-            let sensitivity_kinds: Vec<SensitivityKind> = offer
-                .sensitivity_kinds
-                .iter()
-                .filter_map(|kind| SensitivityKind::try_from(*kind).ok())
-                .take(32)
-                .collect();
+            let sensitivity_kinds = decode_sensitivity_kinds(&offer.sensitivity_kinds);
             // A redacted offer has no raw preview to reveal, whatever a
             // malformed or malicious sender put in the field.
             let raw_preview = if offer.content_redacted {
@@ -264,5 +265,73 @@ pub(super) async fn handle_envelope(
             false
         }
         _ => true,
+    }
+}
+
+/// Local sensitivity kinds for the wire values a peer sent.
+///
+/// Unknown discriminants (for example from a newer peer) are dropped instead
+/// of failing the whole offer, and at most 32 kinds are kept. New kinds are
+/// appended to the proto enum, so older values keep their numbers and old
+/// peers simply ignore the ones they do not know.
+fn decode_sensitivity_kinds(raw: &[i32]) -> Vec<SensitivityKind> {
+    raw.iter()
+        .filter_map(|kind| SensitivityKind::try_from(*kind).ok())
+        .take(32)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fluxy_proto::SensitivityKind as ProtoKind;
+
+    #[test]
+    fn local_and_proto_kind_numbers_match_for_every_kind() {
+        let pairs = [
+            (SensitivityKind::Unspecified, ProtoKind::Unspecified),
+            (SensitivityKind::Password, ProtoKind::Password),
+            (SensitivityKind::ApiKey, ProtoKind::ApiKey),
+            (SensitivityKind::PrivateKey, ProtoKind::PrivateKey),
+            (SensitivityKind::Jwt, ProtoKind::Jwt),
+            (SensitivityKind::Otp, ProtoKind::Otp),
+            (SensitivityKind::BankCard, ProtoKind::BankCard),
+            (SensitivityKind::NationalId, ProtoKind::NationalId),
+            (SensitivityKind::CredentialUrl, ProtoKind::CredentialUrl),
+            (
+                SensitivityKind::SecretAssignment,
+                ProtoKind::SecretAssignment,
+            ),
+            (SensitivityKind::Custom, ProtoKind::Custom),
+            (SensitivityKind::Other, ProtoKind::Other),
+            (SensitivityKind::Iban, ProtoKind::Iban),
+            (SensitivityKind::HighEntropy, ProtoKind::HighEntropy),
+        ];
+        for (local, proto) in pairs {
+            assert_eq!(local as i32, proto as i32, "{local:?} vs {proto:?}");
+        }
+    }
+
+    #[test]
+    fn new_kinds_decode_and_unknown_wire_values_are_skipped() {
+        let raw = [11, 12, 13, 14, -1, 0, 12];
+        assert_eq!(
+            decode_sensitivity_kinds(&raw),
+            vec![
+                SensitivityKind::Other,
+                SensitivityKind::Iban,
+                SensitivityKind::HighEntropy,
+                SensitivityKind::Unspecified,
+                SensitivityKind::Iban,
+            ]
+        );
+    }
+
+    #[test]
+    fn decoded_kind_list_is_capped_at_thirty_two() {
+        let raw = vec![12; 40];
+        let decoded = decode_sensitivity_kinds(&raw);
+        assert_eq!(decoded.len(), 32);
+        assert!(decoded.iter().all(|kind| *kind == SensitivityKind::Iban));
     }
 }

@@ -45,6 +45,7 @@ fn outgoing_report(
     source_mark: ClipboardSourceMark,
     manual_mark: Option<ClipboardManualMark>,
     rules: &[CustomRule],
+    high_entropy: bool,
 ) -> SensitivityReport {
     if !detect {
         return SensitivityReport::default();
@@ -52,8 +53,8 @@ fn outgoing_report(
     match manual_mark {
         Some(ClipboardManualMark::NotSensitive) => SensitivityReport::default(),
         Some(ClipboardManualMark::Sensitive) => manual_sensitive_report(text),
-        None if source_mark.is_marked() => classify_with_rules(text, rules, true),
-        None => classify_with_rules(text, rules, false),
+        None if source_mark.is_marked() => classify_with_options(text, rules, true, high_entropy),
+        None => classify_with_options(text, rules, false, high_entropy),
     }
 }
 
@@ -128,6 +129,7 @@ impl ClipboardState {
             OutgoingPolicy {
                 detect,
                 redact,
+                high_entropy: false,
                 source_mark: ClipboardSourceMark::None,
                 rules: &[],
             },
@@ -156,6 +158,7 @@ impl ClipboardState {
             OutgoingPolicy {
                 detect,
                 redact,
+                high_entropy: false,
                 source_mark,
                 rules: &[],
             },
@@ -174,6 +177,7 @@ impl ClipboardState {
         let OutgoingPolicy {
             detect,
             redact,
+            high_entropy,
             source_mark,
             rules,
         } = policy;
@@ -184,7 +188,7 @@ impl ClipboardState {
         } else {
             None
         };
-        let report = outgoing_report(&text, detect, source_mark, manual_mark, rules);
+        let report = outgoing_report(&text, detect, source_mark, manual_mark, rules, high_entropy);
         let sensitive = detect && report.is_sensitive();
         let masked = if sensitive {
             apply_masks(&text, &report)
@@ -285,7 +289,7 @@ impl ClipboardState {
         preview: String,
         ttl_ms: u64,
     ) -> Vec<ClipboardEvent> {
-        let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(&preview, &[]);
+        let (masked, meta) = IncomingOfferMeta::classify_legacy_preview(&preview, &[], false);
         self.receive_offer_with_meta(
             device_id,
             IncomingOffer {
