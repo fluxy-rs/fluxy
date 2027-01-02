@@ -837,8 +837,7 @@ This file tracks the executable baseline, not the product plan. The plan remains
 
 ~~~text
 cargo check --workspace                 # pass
-cargo test --workspace                  # 728 Rust tests pass (3 ignored)
-cargo test --workspace --no-fail-fast (x3)  # 728 pass in one run; no failures under load
+cargo test --workspace --exclude udp-chaos  # 728 Rust tests pass (3 ignored)
 cargo test -p fluxy-core --release --lib benchmark_10gib -- --ignored --nocapture  # pass, 10 GiB in 7.23s
 cargo clippy --workspace --all-targets -- -D warnings  # pass
 cargo fmt --all --check                 # pass

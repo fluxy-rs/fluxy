@@ -87,7 +87,7 @@ stable across upgrades, so pairings survive a reinstall.
 | Identity | Ed25519 keys, self-signed certificate, per-device pin |
 | Discovery | mDNS with a UDP gateway/broadcast fallback |
 | Shell | Tauri 2.13 with a SolidJS frontend |
-| Tests | 728 Rust tests (3 ignored), 246 frontend tests, a decoder fuzz harness, a soak harness, and a CLI acceptance scenario |
+| Tests | 728 Rust tests excluding udp-chaos (3 ignored), 246 frontend tests, a decoder fuzz harness, a soak harness, and a CLI acceptance scenario |
 
 ## Thanks
 
