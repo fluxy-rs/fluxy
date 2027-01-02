@@ -414,6 +414,28 @@ so platform source markers and UI manual marks do not apply to it. The headless
 `serve` log omits previews entirely. A headless `serve` has no consent
 UI and rejects offers with `cli_no_consent`.
 
+**Custom rules** extend the detector locally. The settings page under
+**Clipboard → Sensitive content → Custom rules** manages up to 64 rules, each
+with a Rust regular expression or a literal keyword, a reported sensitivity
+kind, a mask that either hides the whole match or keeps 0–8 characters at each
+end, an enabled switch, and a priority from -100 to 100. Built-in spans always
+win an overlap; custom rules then run from highest to lowest priority (ties keep
+their saved order), and a platform source marker still masks every byte no rule
+covered. Rules run only while detection is on. Wherever this device classifies
+text locally (sending, or classifying a preview from an older or Normal
+sender), their spans feed the same preview masking, send-time redaction,
+labels, explicit reveal, false-positive reports, and CLI path described here;
+`fluxy clipboard` loads the same rules from `config.json`. A preview a peer
+already classified with its own rules is trusted as sent, so custom rules are
+local to each device. A rule can overmatch and a keep-ends mask reveals the
+characters the user chose, so rules are the user's responsibility. The list is
+stored only in the local `config.json` and never synced; import and export use a
+versioned JSON envelope (`{"version":1,"rules":[...]}`). Importing replaces
+the whole list, and an invalid file is rejected without changing the saved
+rules. A rule that matches more than 4096 times switches to a fail-closed
+fallback that hides everything from the first over-limit match to the end of
+the text. Exported files contain the patterns, so review them before sharing.
+
 File transfer is a receiver-driven pull over the same session. `transfer-send`
 offers one file, `transfer-recv` accepts it and reports the final root hash:
 
@@ -499,13 +521,14 @@ toggles the raw preview when the sender included one; nothing is written to the
 system clipboard until **Accept**. With the global **Redact sensitive content
 when sending** switch (off by default) on, the sender masks the payload and
 preview and sends no raw preview, so the receiver only gets the masked text.
-Detection and masking can be turned off entirely; false-positive reports are
-appended to a local file only on an explicit
+Detection and masking can be turned off entirely; custom rules are managed under
+**Clipboard → Sensitive content → Custom rules** and stored only in the local
+config. False-positive reports are appended to a local file only on an explicit
 **Report false positive** action and are never uploaded automatically. Report
 entries (schema 2) carry the share's sensitivity kinds, the spans found by
-re-classifying the stored preview (so marker-only or manually marked spans can
-be absent), the platform, and `source_mark` / `manual_mark` provenance when the
-classification used one. Accepted
+re-classifying the stored preview with the built-in and enabled custom rules (so
+marker-only or manually marked spans can be absent), the platform, and
+`source_mark` / `manual_mark` provenance when the classification used one. Accepted
 text is verified against the offer digest, and the history keeps only in-memory
 previews and status. Each trusted device has a persisted receive policy: **Ask**
 (default) shows the incoming queue, **Auto** requires an explicit per-device

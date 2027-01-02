@@ -224,6 +224,8 @@ because it arrived.
    `sensitivity_kinds` (password, API key, private key, JWT, OTP, bank card,
    national ID, credential URL, secret assignment, custom, other),
    `content_redacted`, and `raw_preview`. Older peers ignore these fields.
+   Custom rules are a local classification input only: they add no wire field,
+   and exported rule files are user-managed JSON that is never sent in an offer.
    - `preview` is the default display value. For a sensitive text a newer
      sender masks the identified spans, so the preview no longer contains the
      secret; for ordinary text it remains the first 160 characters. A value of
