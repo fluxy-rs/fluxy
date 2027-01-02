@@ -47,7 +47,7 @@ see the known issues below.
   quarantined macOS bundle.
 - Four dependencies are unmaintained upstream (no known vulnerabilities). Two
   are build-time macros (`paste` on Android, `zvariant_derive` on Linux); two
-  ship only in the Linux notification stack; each has a documented re-check
+  ship only in the Linux Tauri-plugin stack; each has a documented re-check
   trigger in docs/SECURITY_AUDIT.md.
 - A folder that contains no files cannot be sent on its own (empty directories
   inside a batch are fine).
