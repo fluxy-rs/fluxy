@@ -5,7 +5,7 @@ mod common;
 
 use common::{check, find_once};
 use fluxy_sensitive::{
-    SensitiveSpan, SensitivityKind,
+    MaskStyle, SensitiveSpan, SensitivityKind,
     SensitivityKind::*,
     SensitivityLevel,
     SensitivityLevel::{Ephemeral, Normal, Personal, Secret},
@@ -140,6 +140,7 @@ fn reports_and_spans_round_trip_through_serde() {
         start: 9,
         end: 16,
         kind: SecretAssignment,
+        mask: None,
     };
     let span_json = "{\"start\":9,\"end\":16,\"kind\":\"secret_assignment\"}";
     assert_eq!(serde_json::to_string(&span).unwrap(), span_json);
@@ -180,6 +181,7 @@ fn is_sensitive_is_true_when_level_is_not_normal_or_a_span_exists() {
         start: 0,
         end: 1,
         kind: Otp,
+        mask: None,
     };
     assert!(
         SensitivityReport {
@@ -288,4 +290,62 @@ fn secret_outranks_personal_and_ephemeral_regardless_of_order() {
         assert_eq!(report.level, level, "{text:?}");
         check(text, &report);
     }
+}
+
+#[test]
+fn mask_style_serde_and_default_match_the_config_shape() {
+    assert_eq!(MaskStyle::default(), MaskStyle::Hidden);
+    assert_eq!(
+        serde_json::to_string(&MaskStyle::Hidden).unwrap(),
+        "{\"type\":\"hidden\"}"
+    );
+    let hidden: MaskStyle = serde_json::from_str("{\"type\":\"hidden\"}").unwrap();
+    assert_eq!(hidden, MaskStyle::Hidden);
+
+    let keep = MaskStyle::KeepEnds { head: 2, tail: 3 };
+    let json = "{\"type\":\"keep_ends\",\"head\":2,\"tail\":3}";
+    assert_eq!(serde_json::to_string(&keep).unwrap(), json);
+    assert_eq!(serde_json::from_str::<MaskStyle>(json).unwrap(), keep);
+
+    // Structurally valid but outside policy: validation rejects it, not serde.
+    assert_eq!(
+        serde_json::from_str::<MaskStyle>("{\"type\":\"keep_ends\",\"head\":0,\"tail\":0}")
+            .unwrap(),
+        MaskStyle::KeepEnds { head: 0, tail: 0 }
+    );
+}
+
+#[test]
+fn span_mask_round_trips_and_is_omitted_when_none() {
+    let hidden = SensitiveSpan {
+        start: 1,
+        end: 4,
+        kind: Custom,
+        mask: Some(MaskStyle::Hidden),
+    };
+    let json = "{\"start\":1,\"end\":4,\"kind\":\"custom\",\"mask\":{\"type\":\"hidden\"}}";
+    assert_eq!(serde_json::to_string(&hidden).unwrap(), json);
+    assert_eq!(serde_json::from_str::<SensitiveSpan>(json).unwrap(), hidden);
+
+    let keep = SensitiveSpan {
+        start: 0,
+        end: 5,
+        kind: Other,
+        mask: Some(MaskStyle::KeepEnds { head: 1, tail: 2 }),
+    };
+    let json = "{\"start\":0,\"end\":5,\"kind\":\"other\",\"mask\":{\"type\":\"keep_ends\",\"head\":1,\"tail\":2}}";
+    assert_eq!(serde_json::to_string(&keep).unwrap(), json);
+    assert_eq!(serde_json::from_str::<SensitiveSpan>(json).unwrap(), keep);
+
+    // A span written before masks existed loads with no override and keeps
+    // its old serialized shape.
+    let old = SensitiveSpan {
+        start: 0,
+        end: 1,
+        kind: Otp,
+        mask: None,
+    };
+    let json = "{\"start\":0,\"end\":1,\"kind\":\"otp\"}";
+    assert_eq!(serde_json::from_str::<SensitiveSpan>(json).unwrap(), old);
+    assert_eq!(serde_json::to_string(&old).unwrap(), json);
 }

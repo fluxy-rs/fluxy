@@ -1,9 +1,12 @@
-//! Rule-based detection and overlap resolution.
+//! Built-in detection rules and report assembly.
 //!
 //! Every rule returns candidate spans in candidate-priority order. A rule's
-//! candidates are filtered against the spans already selected, which is what
-//! makes a specific mask win over a generic one (an API key assigned to
-//! API_KEY= is one ApiKey span, not an assignment).
+//! candidates are filtered against the spans already selected by `select.rs`,
+//! which is what makes a specific mask win over a generic one (an API key
+//! assigned to API_KEY= is one ApiKey span, not an assignment). Custom rules
+//! live in `rules.rs` and reuse the same selection; this module exposes
+//! [`builtin_spans`] and [`finish_report`] so the rule-aware entry point
+//! composes built-in spans, custom spans, and source-marker gaps identically.
 
 use std::sync::LazyLock;
 
@@ -11,6 +14,7 @@ use regex::Regex;
 
 use crate::api_key::{self, ApiKeyRule};
 use crate::scan::ScanIndex;
+use crate::select::{Candidate, select};
 use crate::types::{SensitiveSpan, SensitivityKind, SensitivityLevel, SensitivityReport};
 
 /// The minimum and maximum OTP length in ASCII digits.
@@ -61,20 +65,6 @@ const ASSIGNMENT_PAIRS: &[[&str; 2]] = &[
     ["client", "secret"],
 ];
 
-/// A candidate span produced by one rule before overlap resolution.
-#[derive(Debug, Clone, Copy)]
-struct Candidate {
-    start: usize,
-    end: usize,
-    kind: SensitivityKind,
-}
-
-impl Candidate {
-    fn new(start: usize, end: usize, kind: SensitivityKind) -> Self {
-        Self { start, end, kind }
-    }
-}
-
 static PRIVATE_KEY_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"-----BEGIN (?P<begin>PGP PRIVATE KEY BLOCK|(?:RSA |EC |OPENSSH |ENCRYPTED |DSA )?PRIVATE KEY)-----",
@@ -124,40 +114,6 @@ static ASSIGNMENT_RE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("assignment pattern compiles")
 });
 
-/// Test-only work counters so regression tests can assert that repeated
-/// inputs reuse cached scans instead of walking a suffix or selected spans
-/// once per match. Thread-local keeps parallel tests independent.
-#[cfg(test)]
-mod work {
-    use std::cell::Cell;
-
-    thread_local! {
-        static ASSIGNMENT_VALUE_CALLS: Cell<usize> = const { Cell::new(0) };
-        static OVERLAP_YIELDS: Cell<usize> = const { Cell::new(0) };
-    }
-
-    pub(super) fn reset() {
-        ASSIGNMENT_VALUE_CALLS.with(|cell| cell.set(0));
-        OVERLAP_YIELDS.with(|cell| cell.set(0));
-    }
-
-    pub(super) fn assignment_value_calls() -> usize {
-        ASSIGNMENT_VALUE_CALLS.with(Cell::get)
-    }
-
-    pub(super) fn overlap_yields() -> usize {
-        OVERLAP_YIELDS.with(Cell::get)
-    }
-
-    pub(super) fn bump_assignment_value_calls() {
-        ASSIGNMENT_VALUE_CALLS.with(|cell| cell.set(cell.get() + 1));
-    }
-
-    pub(super) fn bump_overlap_yields() {
-        OVERLAP_YIELDS.with(|cell| cell.set(cell.get() + 1));
-    }
-}
-
 /// Classify clipboard text.
 ///
 /// Rules run in this order: private key, JWT, API key, credential URL,
@@ -168,11 +124,20 @@ mod work {
 /// stronger no-character mask instead of exposing its last four digits. The
 /// returned spans are sorted by start and never overlap. Every offset is a
 /// byte offset on a UTF-8 character boundary.
+///
+/// This is the built-in detector alone: it is exactly
+/// [`crate::classify_with_rules`] with no rules and no source marker, so
+/// callers that have custom rules use that entry point instead.
 pub fn classify(text: &str) -> SensitivityReport {
-    if text.is_empty() {
-        return SensitivityReport::default();
-    }
+    finish_report(builtin_spans(text))
+}
 
+/// The spans found by the built-in rules alone, sorted by start and
+/// non-overlapping.
+pub(crate) fn builtin_spans(text: &str) -> Vec<SensitiveSpan> {
+    if text.is_empty() {
+        return Vec::new();
+    }
     let mut spans = Vec::new();
     for candidates in [
         private_key_candidates(text),
@@ -187,7 +152,15 @@ pub fn classify(text: &str) -> SensitivityReport {
         select(candidates, &mut spans);
     }
     spans.sort_unstable_by_key(|span| span.start);
+    spans
+}
 
+/// Build a report from non-overlapping spans.
+///
+/// Spans are sorted by start first; kinds are listed in order of first
+/// appearance and the level is the highest severity among the spans.
+pub(crate) fn finish_report(mut spans: Vec<SensitiveSpan>) -> SensitivityReport {
+    spans.sort_unstable_by_key(|span| span.start);
     let mut kinds = Vec::new();
     let mut level = SensitivityLevel::Normal;
     for span in &spans {
@@ -204,121 +177,6 @@ pub fn classify(text: &str) -> SensitivityReport {
         level,
         kinds,
         spans,
-    }
-}
-
-/// Merge candidates into `selected`, keeping it sorted by start and
-/// non-overlapping.
-///
-/// A candidate that overlaps an already-selected span is not dropped as a
-/// whole: the uncovered parts of a broader candidate are still masked. That
-/// matters when a generic rule (for example a quoted secret assignment) sees
-/// more than a specific rule inside it (for example a card number): the
-/// specific mask is kept for the overlapping part and the surrounding secret
-/// characters are masked with the candidate's kind. A candidate fully covered
-/// by existing spans adds nothing.
-///
-/// Both lists are kept sorted so overlap lookup is a binary search, and the
-/// per-rule additions are merged once. Candidates arrive sorted by start, and
-/// after a candidate is processed every byte in its range is covered (by
-/// selected spans or additions). Tracking the end of that coverage lets later
-/// candidates skip any prefix an earlier candidate of the same rule already
-/// handled, instead of enumerating its spans and additions again. A large
-/// clipboard with thousands of assignments therefore stays O(n log n) instead
-/// of comparing every candidate against every selected span.
-fn select(mut candidates: Vec<Candidate>, selected: &mut Vec<SensitiveSpan>) {
-    // Stable order: earliest first, and for equal starts the longer span
-    // first, so a value that contains another candidate masks the whole value.
-    candidates.sort_by(|left, right| {
-        left.start
-            .cmp(&right.start)
-            .then_with(|| right.end.cmp(&left.end))
-    });
-    let mut additions: Vec<SensitiveSpan> = Vec::new();
-    // End of the contiguous coverage produced by the latest processed
-    // candidate in this rule. Later candidates have a start >= that
-    // candidate's start, so anything before this point in their range is
-    // either a higher-priority span or already masked by an earlier candidate.
-    let mut covered_until = 0usize;
-    for candidate in candidates {
-        if candidate.start >= candidate.end {
-            continue;
-        }
-        let start = candidate.start.max(covered_until);
-        if start >= candidate.end {
-            continue;
-        }
-        let mut covered: Vec<(usize, usize)> = Vec::new();
-        overlapping_ranges(selected, start, candidate.end, &mut covered);
-        if covered.is_empty() {
-            additions.push(SensitiveSpan {
-                start,
-                end: candidate.end,
-                kind: candidate.kind,
-            });
-            covered_until = candidate.end;
-            continue;
-        }
-        covered.sort_unstable();
-        let mut cursor = start;
-        for (overlap_start, overlap_end) in covered {
-            if overlap_start > cursor {
-                additions.push(SensitiveSpan {
-                    start: cursor,
-                    end: overlap_start.min(candidate.end),
-                    kind: candidate.kind,
-                });
-            }
-            cursor = cursor.max(overlap_end);
-            if cursor >= candidate.end {
-                break;
-            }
-        }
-        if cursor < candidate.end {
-            additions.push(SensitiveSpan {
-                start: cursor,
-                end: candidate.end,
-                kind: candidate.kind,
-            });
-        }
-        covered_until = candidate.end;
-    }
-    if additions.is_empty() {
-        return;
-    }
-    // Both lists are sorted by start and internally non-overlapping. Additions
-    // are produced in candidate order, and uncovered pieces never overlap an
-    // earlier addition, so a single linear merge is enough.
-    let mut merged = Vec::with_capacity(selected.len() + additions.len());
-    let (mut left, mut right) = (0usize, 0usize);
-    while left < selected.len() && right < additions.len() {
-        if selected[left].start <= additions[right].start {
-            merged.push(selected[left].clone());
-            left += 1;
-        } else {
-            merged.push(additions[right].clone());
-            right += 1;
-        }
-    }
-    merged.extend_from_slice(&selected[left..]);
-    merged.extend_from_slice(&additions[right..]);
-    *selected = merged;
-}
-
-/// Collect the parts of [`start`, `end`) already covered by a sorted,
-/// non-overlapping list, clamping each overlap to the candidate.
-fn overlapping_ranges(
-    sorted: &[SensitiveSpan],
-    start: usize,
-    end: usize,
-    out: &mut Vec<(usize, usize)>,
-) {
-    let mut index = sorted.partition_point(|span| span.end <= start);
-    while index < sorted.len() && sorted[index].start < end {
-        #[cfg(test)]
-        work::bump_overlap_yields();
-        out.push((sorted[index].start.max(start), sorted[index].end.min(end)));
-        index += 1;
     }
 }
 
@@ -1076,7 +934,7 @@ fn bounded_line_end(text: &str, from: usize, limit: usize) -> usize {
 /// empty value, a placeholder, or a scheme with no token masks nothing.
 fn assignment_value(text: &str, start: usize, index: &ScanIndex) -> ValueScan {
     #[cfg(test)]
-    work::bump_assignment_value_calls();
+    crate::work::bump_assignment_value_calls();
     let Some(first) = byte_at(text, start) else {
         return ValueScan::Nothing;
     };

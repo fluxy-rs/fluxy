@@ -4,9 +4,12 @@
 //! Short secrets reveal no characters at all. The only characters a mask may
 //! keep are a known API-key prefix, the last four digits of a card number, or
 //! the known API-key suffix; an OTP mask reveals only its digit count.
+//! A custom rule may override that shape per span with a [`MaskStyle`]:
+//! either the fixed hidden mask or the first and last few characters around
+//! six bullets. A mask never reveals the whole value.
 
 use crate::api_key;
-use crate::types::{SensitiveSpan, SensitivityKind, SensitivityReport};
+use crate::types::{MaskStyle, SensitiveSpan, SensitivityKind, SensitivityReport};
 
 /// Eight bullets: the fixed, character-free mask used for every kind that
 /// must not reveal anything about the value.
@@ -17,9 +20,10 @@ const BULLET: &str = "•";
 
 /// Render the mask for one raw span value.
 ///
-/// This is the single source of truth for mask shapes; [apply_masks] calls it
-/// for every span. The value is expected to be the raw span itself, but the
-/// function is total and never reveals characters of an unexpected value:
+/// This is the single source of truth for the normal mask of each kind;
+/// [apply_masks] calls it for spans without a [`MaskStyle`] override. The
+/// value is expected to be the raw span itself, but the function is total and
+/// never reveals characters of an unexpected value:
 ///
 /// - Password, PrivateKey, Jwt, NationalId, SecretAssignment, Custom, Other,
 ///   and Unspecified: [••••••••].
@@ -80,13 +84,39 @@ fn mask_otp(value: &str) -> String {
     format!("[{}]", BULLET.repeat(digits))
 }
 
+/// Render one span's mask: its custom-rule override when it has one, otherwise
+/// the normal mask for its kind.
+fn mask_span(value: &str, span: &SensitiveSpan) -> String {
+    match span.mask {
+        None => mask_kind(value, span.kind),
+        Some(MaskStyle::Hidden) => HIDDEN.to_string(),
+        Some(MaskStyle::KeepEnds { head, tail }) => mask_keep_ends(value, head, tail),
+    }
+}
+
+/// Keep the first `head` and last `tail` Unicode characters around six
+/// bullets. Reveals nothing when both ends are zero or when the value has at
+/// most `head + tail` characters, so the mask never exposes the whole value.
+fn mask_keep_ends(value: &str, head: u8, tail: u8) -> String {
+    let head = usize::from(head);
+    let tail = usize::from(tail);
+    let chars: Vec<char> = value.chars().collect();
+    if head + tail == 0 || chars.len() <= head + tail {
+        return HIDDEN.to_string();
+    }
+    let kept_head: String = chars[..head].iter().collect();
+    let kept_tail: String = chars[chars.len() - tail..].iter().collect();
+    format!("{kept_head}••••••{kept_tail}")
+}
+
 /// Replace every sensitive span in text with its mask.
 ///
 /// Everything outside the spans is kept byte-for-byte. Spans are applied left
 /// to right; a span that is out of range, not on a UTF-8 character boundary,
 /// empty, or overlapping an already-applied span is skipped, so a stale
-/// report can never panic or corrupt the text. Spans from [classify] are
-/// always valid and non-overlapping, so none are skipped for them.
+/// report can never panic or corrupt the text. Spans from [`crate::classify`] are
+/// always valid and non-overlapping, so none are skipped for them. Each span's
+/// [`SensitiveSpan::mask`] overrides the normal mask for its kind when set.
 pub fn apply_masks(text: &str, report: &SensitivityReport) -> String {
     let mut spans: Vec<&SensitiveSpan> = report
         .spans
@@ -113,7 +143,7 @@ pub fn apply_masks(text: &str, report: &SensitivityReport) -> String {
             continue;
         }
         masked.push_str(&text[cursor..span.start]);
-        masked.push_str(&mask_kind(&text[span.start..span.end], span.kind));
+        masked.push_str(&mask_span(&text[span.start..span.end], span));
         cursor = span.end;
     }
     masked.push_str(&text[cursor..]);

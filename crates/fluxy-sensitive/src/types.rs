@@ -111,6 +111,24 @@ impl From<SensitivityKind> for i32 {
     }
 }
 
+/// How a custom-rule span is rendered by [`crate::apply_masks`].
+///
+/// Built-in, source-marker, and manual spans leave [`SensitiveSpan::mask`] as
+/// `None` and use the normal mask for their kind. A custom rule may override
+/// that with one of these styles. The serialized shape is the tagged form
+/// `{"type":"hidden"}` or `{"type":"keep_ends","head":2,"tail":2}`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum MaskStyle {
+    /// Replace the whole value with the fixed `[••••••••]` mask.
+    #[default]
+    Hidden,
+    /// Keep the first `head` and last `tail` Unicode characters and hide the
+    /// middle with six bullets. A value with at most `head + tail` characters
+    /// is hidden completely instead, so a mask never reveals the whole value.
+    KeepEnds { head: u8, tail: u8 },
+}
+
 /// One classified region of the original text.
 ///
 /// `start` and `end` are byte offsets into the classified text, with `end`
@@ -124,6 +142,10 @@ pub struct SensitiveSpan {
     pub end: usize,
     /// What kind of sensitive content the span holds.
     pub kind: SensitivityKind,
+    /// Mask chosen by the custom rule that produced this span; `None` uses
+    /// the normal mask for `kind`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<MaskStyle>,
 }
 
 /// The result of classifying one piece of text.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::work;
 
 fn digits(text: &str) -> Vec<u8> {
     text.bytes().map(|byte| byte - b'0').collect()
