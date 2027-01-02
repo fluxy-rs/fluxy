@@ -230,13 +230,16 @@ because it arrived.
    kinds, so adding them did not change the wire layout. National ID covers the
    existing Chinese resident ID plus Aadhaar and CPF detection; IBAN adds its
    own kind. The high-entropy heuristic is an opt-in local classification input
-   on the sender; its kind is only metadata on the wire.
+   on the sender, and on a receiver when that receiver locally classifies a
+   legacy or Normal preview; its kind is only metadata on the wire.
    Custom rules are a local classification input only: they add no wire field,
    and exported rule JSON is user-managed data rather than part of the clipboard
    protocol. The export Copy action writes it as self-written text that the
    automatic clipboard watcher ignores while it remains on the clipboard and does
-   not treat as recent/duplicate content; once the clipboard moves on, text
-   copied manually is ordinary clipboard content and follows the auto-send rules.
+   not treat as recent/duplicate content; once the watcher has seen the clipboard
+   move on, text copied manually is ordinary clipboard content and follows the
+   auto-send rules (a failed or timed-out Copy can keep that JSON conservatively
+   ignored for the session while its queued write might still land).
    - `preview` is the default display value. For a sensitive text a newer
      sender masks the identified spans, so the preview no longer contains the
      secret; for ordinary text it remains the first 160 characters. A value of

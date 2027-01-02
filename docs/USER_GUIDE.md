@@ -67,10 +67,12 @@ content rules, and `fluxy clipboard` cannot read them.
 
 **Detect high-entropy tokens** is an opt-in switch under **Clipboard →
 Sensitive content**, off by default. When on, it flags prefixless tokens of
-24–128 base64/URL-safe characters that contain both letters and digits and have
-an entropy of at least 4.0 bits per character, and hides them completely. It
-excludes pure hexadecimal hashes, canonical UUIDs, URL/path/e-mail context, and
-ordinary words, and it runs after built-in and custom rules so stronger matches
+24–128 characters from `A-Za-z0-9+_-`, optionally followed by one or two `=`
+padding bytes, that contain both letters and digits and have an entropy of at
+least 4.0 bits per character, and hides them completely. A `/` splits tokens and
+is not part of one (use a custom rule for slash-containing base64). It excludes
+pure hexadecimal hashes, canonical UUIDs, URL/path/e-mail context, and ordinary
+words, and it runs after built-in and custom rules so stronger matches
 win. Like the other switches it has no effect while sensitive-content detection
 is off. Because this is a low-confidence heuristic, ordinary random-looking
 strings can be reported as sensitive; use **Report false positive** when that

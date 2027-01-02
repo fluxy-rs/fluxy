@@ -239,10 +239,12 @@ is not a claim that any risk is eliminated.
   and while detection is off both senders transmit the original text even if the
   redaction preference remains on. An opt-in high-entropy heuristic is off by
   default (`clipboard_high_entropy_detection`, UI switch, ignored while detection
-  is off). When enabled it flags prefixless 24–128-character base64/URL-safe
-  tokens containing letters and digits with Shannon entropy of at least 4.0
-  bits/character, excluding pure hex hashes, canonical UUIDs, URL/path/e-mail
-  context, and ordinary words. It runs only after built-in and custom-rule
+  is off). When enabled it flags prefixless 24–128-character tokens over
+  `A-Za-z0-9+_-`, optionally followed by one or two `=` padding bytes (`/` is not
+  a token byte and splits runs), containing letters and digits with Shannon
+  entropy of at least 4.0 bits/character, excluding pure hex hashes, canonical
+  UUIDs, URL/path/e-mail context (the whole delimiter-bounded segment is
+  checked), and ordinary words. It runs only after built-in and custom-rule
   matches so stronger spans keep precedence, and hides matches completely. It is
   a low-confidence heuristic that may overmatch; false-positive reporting is the
   correction path. The new IBAN (12) and high-entropy (13) kind values are
@@ -274,7 +276,10 @@ is not a claim that any risk is eliminated.
   masks intentionally reveal the chosen characters of each match, so that
   exposure is the user's choice; a match short enough to be fully hidden is
   resolved to Hidden before overlap resolution, so splitting never reveals its
-  ends. Exported rule JSON contains the patterns and is produced only by user
+  ends. When a higher-priority span clips a built-in kind whose mask normally
+  reveals a prefix or suffix (IBAN, bank card, API key), the clipped fragments
+  are hidden completely instead of recomputing that mask at a new boundary.
+  Exported rule JSON contains the patterns and is produced only by user
   action. The export dialog's Copy action writes through the app clipboard state,
   which tracks self-written clipboard values separately from
   recent-applied/duplicate state. The automatic clipboard watcher ignores the
