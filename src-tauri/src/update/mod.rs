@@ -87,7 +87,6 @@ pub fn source_for_timezone(timezone: Option<&str>) -> UpdateSource {
 /// The wrapper around the list in `releases.json`.
 #[derive(Debug, Clone, Deserialize)]
 struct ReleaseIndex {
-    #[serde(default)]
     releases: Vec<Release>,
 }
 
@@ -312,6 +311,8 @@ mod tests {
         assert_eq!(releases[0].version(), Some(version("0.2.0-alpha.17")));
         assert!(releases[2].version().is_none());
         assert!(parse_release_index("not json").is_err());
+        assert!(parse_release_index("{}").is_err());
+        assert!(parse_release_index(r#"{"releases": []}"#).is_ok());
     }
 
     #[test]

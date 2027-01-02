@@ -38,7 +38,9 @@ and a help page with copyable firewall rules for the ports actually in use.
 **Updates over either network.** Update checks read the mirrored version list,
 `releases.json`, from GitCode and still install only signed manifests (and, on
 Android, a signed APK). Downloads follow the clock: `Asia/Shanghai` machines use
-the GitCode mirror, everywhere else uses GitHub.
+the GitCode mirror, everywhere else uses GitHub. If the index cannot be read, a
+stable desktop build falls back to the updater's configured GitHub manifest
+endpoint; prerelease and Android builds report the error.
 
 ## Install
 

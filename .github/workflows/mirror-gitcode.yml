@@ -211,15 +211,33 @@ jobs:
           export GITCODE_TOKEN GIT_ASKPASS="$work/askpass.sh"
 
           build_index() {
-            local code
-            code=$(curl -sS -o "$work/releases.json" -w '%{http_code}' -G "$API/releases" \
-              -H 'Accept: application/json' --data-urlencode "access_token=$GITCODE_TOKEN" \
-              --data-urlencode 'per_page=100')
-            if [ "$code" != 200 ]; then
-              echo "::error::GitCode release list returned $code"
-              head -c 400 "$work/releases.json"; echo
-              exit 1
-            fi
+            # GitCode's release API defaults to ascending order and caps per_page at
+            # 100, so collect every page newest-first before filtering; one page is
+            # not the whole list once a project has more than 100 releases.
+            local page=1 count code
+            echo '[]' > "$work/all-releases.json"
+            while :; do
+              code=$(curl -sS -o "$work/page.json" -w '%{http_code}' -G "$API/releases" \
+                -H 'Accept: application/json' --data-urlencode "access_token=$GITCODE_TOKEN" \
+                --data-urlencode 'per_page=100' --data-urlencode 'direction=desc' \
+                --data-urlencode "page=$page")
+              if [ "$code" != 200 ]; then
+                echo "::error::GitCode release list page $page returned $code"
+                head -c 400 "$work/page.json"; echo
+                exit 1
+              fi
+              count=$(jq 'length' "$work/page.json")
+              jq -s '.[0] + .[1]' "$work/all-releases.json" "$work/page.json" > "$work/all-releases.next.json"
+              mv "$work/all-releases.next.json" "$work/all-releases.json"
+              if [ "$count" -lt 100 ]; then
+                break
+              fi
+              if [ "$page" -ge 100 ]; then
+                echo "::error::GitCode release list exceeds 100 pages"
+                exit 1
+              fi
+              page=$((page + 1))
+            done
 
             # Sorted newest first, by the same precedence the client uses: numeric
             # pre-release identifiers compare as numbers, so alpha.10 outranks alpha.9,
@@ -257,7 +275,7 @@ jobs:
               | sort_by(numbered, (.v.p == null), prekey)
               | reverse
               | map({ tag, version })
-            ' "$work/releases.json" > "$work/index.new.json"
+            ' "$work/all-releases.json" > "$work/index.new.json"
             jq -n --arg generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
               --slurpfile releases "$work/index.new.json" \
               '{generated: $generated, releases: $releases[0]}' > "$work/releases.json"
